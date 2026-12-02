@@ -27,12 +27,12 @@ module.exports = {
       name: "domain-purity",
       severity: "error",
       comment:
-        "modules/*/domain/ must stay pure: no node:fs, node:child_process, ts-morph, zod, commander, @modelcontextprotocol/sdk, platform/, adapters/, or composition/.",
+        "modules/*/domain/ must stay pure: only src/shared/ and same-module domain/ imports are allowed (no Node built-ins, third-party packages, platform/, workflows/, adapters/, composition/, or non-domain module code).",
       from: {
-        path: "^src/modules/[^/]+/domain/",
+        path: "^src/modules/([^/]+)/domain/",
       },
       to: {
-        path: "^(node:)?(fs|child_process)(/|$)|(^|/)node_modules/(ts-morph|zod|commander|@modelcontextprotocol/sdk)(/|$)|^(ts-morph|zod|commander|@modelcontextprotocol/sdk)(/|$)|^src/(platform|adapters|composition)/",
+        pathNot: ["^src/shared/", "^src/modules/$1/domain/"],
       },
     },
     {
@@ -45,6 +45,17 @@ module.exports = {
       },
       to: {
         path: "^src/(modules|workflows|adapters|composition)/",
+      },
+    },
+    {
+      name: "modules-layer-isolation",
+      severity: "error",
+      comment: "modules/ must not depend on workflows/ or adapters/.",
+      from: {
+        path: "^src/modules/",
+      },
+      to: {
+        path: "^src/(workflows|adapters)/",
       },
     },
     {
@@ -64,6 +75,19 @@ module.exports = {
       },
     },
     {
+      name: "no-unregistered-cross-module-import",
+      severity: "error",
+      comment:
+        "Cross-module imports between modules/<A> and modules/<B>/public.ts must be explicitly registered in ARCHITECTURE.md and allowed here (currently none).",
+      from: {
+        path: "^src/modules/([^/]+)/",
+      },
+      to: {
+        path: "^src/modules/[^/]+/public\\.(ts|js)$",
+        pathNot: "^src/modules/$1/",
+      },
+    },
+    {
       name: "no-external-module-deep-import",
       severity: "error",
       comment:
@@ -75,6 +99,28 @@ module.exports = {
       to: {
         path: "^src/modules/[^/]+/",
         pathNot: "^src/modules/[^/]+/public\\.(ts|js)$",
+      },
+    },
+    {
+      name: "workflows-layer-isolation",
+      severity: "error",
+      comment: "workflows/ must not depend on platform/ or adapters/.",
+      from: {
+        path: "^src/workflows/",
+      },
+      to: {
+        path: "^src/(platform|adapters)/",
+      },
+    },
+    {
+      name: "adapters-no-platform",
+      severity: "error",
+      comment: "adapters/ must not import platform/ directly.",
+      from: {
+        path: "^src/adapters/",
+      },
+      to: {
+        path: "^src/platform/",
       },
     },
     {

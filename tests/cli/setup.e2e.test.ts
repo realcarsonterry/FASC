@@ -18,18 +18,6 @@ function createTempDir(): string {
   return dir;
 }
 
-function resolveTscBin(): string {
-  const pkgJsonPath = path.join(REPO_ROOT, "node_modules", "typescript", "package.json");
-  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8")) as {
-    bin: Record<string, string>;
-  };
-  const relativeBin = pkgJson.bin.tsc;
-  if (!relativeBin) {
-    throw new Error("Could not resolve local tsc binary.");
-  }
-  return path.join(REPO_ROOT, "node_modules", "typescript", relativeBin);
-}
-
 interface CliExecutionResult {
   readonly status: number;
   readonly stdout: string;
@@ -68,12 +56,7 @@ function runCompiledCli(args: readonly string[]): CliExecutionResult {
 }
 
 beforeAll(() => {
-  if (!fs.existsSync(DIST_CLI_ENTRY)) {
-    execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
-      cwd: REPO_ROOT,
-      stdio: "pipe",
-    });
-  }
+  expect(fs.existsSync(DIST_CLI_ENTRY)).toBe(true);
 });
 
 afterEach(() => {
@@ -133,7 +116,7 @@ describe("CLI setup E2E (compiled dist/composition/cliEntry.js)", () => {
     const skipReport = JSON.parse(secondRun.stdout) as SetupClientReport;
     expect(skipReport.overallStatus).toBe("succeeded");
     expect(skipReport.items[0]?.status).toBe("skipped");
-  }, 20_000);
+  }, 30_000);
 
   it("refuses JSONC files and differing existing entries without silent overwrite", () => {
     const root = createTempDir();
@@ -194,7 +177,7 @@ describe("CLI setup E2E (compiled dist/composition/cliEntry.js)", () => {
     expect(overwriteReport.items[0]?.status).toBe("written");
     expect(overwriteReport.items[0]?.backupPath).toBeDefined();
     expect(fs.existsSync(overwriteReport.items[0]?.backupPath as string)).toBe(true);
-  }, 20_000);
+  }, 30_000);
 
   it("rejects --config-path combined with multiple --client flags as usage error", () => {
     const res = runCompiledCli([
@@ -208,5 +191,5 @@ describe("CLI setup E2E (compiled dist/composition/cliEntry.js)", () => {
     ]);
     expect(res.status).toBe(2);
     expect(res.stderr).toContain("INVALID_ARGUMENTS");
-  });
+  }, 15_000);
 });

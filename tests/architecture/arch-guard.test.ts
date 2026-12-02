@@ -188,4 +188,60 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     );
     expect(hasExportAllViolation, JSON.stringify(messages)).toBe(true);
   });
+
+  it("rejects modules importing workflows", () => {
+    const result = withTempWorkspace(
+      {
+        "src/workflows/run.ts": "export const run = (): number => 1;\n",
+        "src/modules/alpha/service.ts":
+          'import { run } from "../../workflows/run.js";\nexport const value = run();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("modules-layer-isolation");
+  });
+
+  it("rejects unregistered cross-module imports even through public.ts", () => {
+    const result = withTempWorkspace(
+      {
+        "src/modules/beta/public.ts": "export const exposed = 1;\n",
+        "src/modules/alpha/service.ts":
+          'import { exposed } from "../beta/public.js";\nexport const value = exposed;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("no-unregistered-cross-module-import");
+  });
+
+  it("rejects workflows importing platform directly", () => {
+    const result = withTempWorkspace(
+      {
+        "src/platform/fs/helper.ts": "export const helper = (): number => 1;\n",
+        "src/workflows/demo/run.ts":
+          'import { helper } from "../../platform/fs/helper.js";\nexport const value = helper();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("workflows-layer-isolation");
+  });
+
+  it("rejects adapters importing platform directly", () => {
+    const result = withTempWorkspace(
+      {
+        "src/platform/fs/helper.ts": "export const helper = (): number => 1;\n",
+        "src/adapters/cli/cmd.ts":
+          'import { helper } from "../../platform/fs/helper.js";\nexport const value = helper();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("adapters-no-platform");
+  });
 });

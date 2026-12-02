@@ -17,18 +17,6 @@ const DIST_CLI_ENTRY = path.join(REPO_ROOT, "dist", "composition", "cliEntry.js"
 
 const tempDirsToCleanup: string[] = [];
 
-function resolveTscBin(): string {
-  const pkgJsonPath = path.join(REPO_ROOT, "node_modules", "typescript", "package.json");
-  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8")) as {
-    bin: Record<string, string>;
-  };
-  const relativeBin = pkgJson.bin.tsc;
-  if (!relativeBin) {
-    throw new Error("Could not resolve local tsc binary.");
-  }
-  return path.join(REPO_ROOT, "node_modules", "typescript", relativeBin);
-}
-
 function runGit(cwd: string, args: readonly string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -204,13 +192,9 @@ afterEach(() => {
 
 describe("MCP Server protocol E2E", () => {
   beforeAll(() => {
-    execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
-      cwd: REPO_ROOT,
-      stdio: "pipe",
-    });
     expect(fs.existsSync(DIST_MCP_ENTRY)).toBe(true);
     expect(fs.existsSync(DIST_CLI_ENTRY)).toBe(true);
-  }, 30_000);
+  });
 
   it("runs full read -> safe refactor -> cache invalidation -> rollback -> evidence -> concurrency -> validation -> shutdown over InMemoryTransport", async () => {
     const { repoDir, managedTempRoot, initialSha } = createTempMcpGitRepo();

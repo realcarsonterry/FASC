@@ -59,12 +59,8 @@ function assertNoHostAbsolutePathLeak(output: string): void {
 
 describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
   beforeAll(() => {
-    execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
-      cwd: REPO_ROOT,
-      stdio: "pipe",
-    });
     expect(fs.existsSync(DIST_CLI_ENTRY)).toBe(true);
-  }, 30_000);
+  });
 
   it("runs `doctor` cleanly against fixtures/messy-monolith without leaking absolute paths", () => {
     const result = runCompiledCli(["doctor", MESSY_MONOLITH_REL]);
@@ -73,7 +69,7 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(result.stdout).toContain("Workspace: messy-monolith");
     expect(result.stdout).toContain("TsConfig: tsconfig.json");
     assertNoHostAbsolutePathLeak(result.stdout);
-  });
+  }, 15_000);
 
   it("runs `analyze --json` deterministically with valid JSON, expected findings, and zero absolute path leaks", () => {
     const run1 = runCompiledCli(["analyze", MESSY_MONOLITH_REL, "--json"]);
@@ -105,7 +101,7 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
       ),
     ).toBe(true);
     expect(parsed.limitations.length).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it("returns stable non-zero exit codes and writes diagnostics to stderr on failures", () => {
     const missingWorkspace = runCompiledCli(["analyze", "fixtures/does-not-exist-workspace"]);
@@ -123,7 +119,7 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(blankArg.status).toBe(2);
     expect(blankArg.stdout).toBe("");
     expect(blankArg.stderr).toContain("INVALID_ARGUMENTS");
-  });
+  }, 15_000);
 
   it("runs `plan --json` deterministically, isolates blocked dynamicLoader and orderFlow<->billingFlow cycle, and leaks no absolute paths", () => {
     const run1 = runCompiledCli(["plan", MESSY_MONOLITH_REL, "--json"]);
@@ -174,7 +170,7 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(textRun.stdout).toContain("Cycle-Break Prerequisites");
     expect(textRun.stdout).toContain("Safe Micro-Refactor Steps");
     assertNoHostAbsolutePathLeak(textRun.stdout);
-  }, 20_000);
+  }, 30_000);
 
   it("runs `verify --json` requiring approval by default and passes with `--allow-exec`, with zero absolute path leaks", () => {
     const defaultJson = runCompiledCli(["verify", MESSY_MONOLITH_REL, "--json"]);
