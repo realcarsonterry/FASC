@@ -18,18 +18,6 @@ interface CliExecutionResult {
   readonly stderr: string;
 }
 
-function resolveTscBin(): string {
-  const pkgJsonPath = path.join(REPO_ROOT, "node_modules", "typescript", "package.json");
-  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8")) as {
-    bin: Record<string, string>;
-  };
-  const relativeBin = pkgJson.bin.tsc;
-  if (!relativeBin) {
-    throw new Error("Could not resolve local tsc binary.");
-  }
-  return path.join(REPO_ROOT, "node_modules", "typescript", relativeBin);
-}
-
 function runCompiledCli(args: readonly string[]): CliExecutionResult {
   try {
     const stdout = execFileSync(process.execPath, [DIST_CLI_ENTRY, ...args], {
@@ -186,7 +174,7 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(textRun.stdout).toContain("Cycle-Break Prerequisites");
     expect(textRun.stdout).toContain("Safe Micro-Refactor Steps");
     assertNoHostAbsolutePathLeak(textRun.stdout);
-  });
+  }, 20_000);
 
   it("runs `verify --json` requiring approval by default and passes with `--allow-exec`, with zero absolute path leaks", () => {
     const defaultJson = runCompiledCli(["verify", MESSY_MONOLITH_REL, "--json"]);

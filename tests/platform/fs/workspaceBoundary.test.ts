@@ -155,4 +155,60 @@ describe("WorkspaceBoundary", () => {
       expect(notDir.error.code).toBe("WORKSPACE_ROOT_NOT_DIRECTORY");
     }
   });
+
+  it("handles OS root path aliases (e.g. Windows 8.3 RUNNER~1 or macOS /var -> /private/var)", () => {
+    const parentDir = createTempDir("refact-alias-");
+    const aliasWorkspace = path.join(parentDir, "RUNNER~1", "workspace");
+    const canonicalWorkspace = path.join(parentDir, "runneradmin", "workspace");
+    const aliasFile = path.join(aliasWorkspace, "src", "nested", "sample.ts");
+    const canonicalFile = path.join(canonicalWorkspace, "src", "nested", "sample.ts");
+    const outsideFile = path.join(parentDir, "RUNNER~1", "outside", "leak.ts");
+    const canonicalOutside = path.join(parentDir, "runneradmin", "outside", "leak.ts");
+
+    fs.mkdirSync(path.dirname(aliasFile), { recursive: true });
+    fs.mkdirSync(path.dirname(canonicalFile), { recursive: true });
+    fs.mkdirSync(path.dirname(outsideFile), { recursive: true });
+    fs.writeFileSync(aliasFile, "export const ok = 1;\n", "utf8");
+    fs.writeFileSync(canonicalFile, "export const ok = 1;\n", "utf8");
+    fs.writeFileSync(outsideFile, "export const secret = 1;\n", "utf8");
+
+    const originalRealpath = fs.realpathSync.native;
+    const realAliasWorkspace = originalRealpath(aliasWorkspace);
+    const realAliasFile = originalRealpath(aliasFile);
+    const realCanonicalWorkspace = originalRealpath(canonicalWorkspace);
+    const realCanonicalFile = originalRealpath(canonicalFile);
+    const realOutsideFile = originalRealpath(outsideFile);
+
+    vi.spyOn(fs.realpathSync, "native").mockImplementation((targetPath) => {
+      const normalized = path.resolve(String(targetPath));
+      if (normalized.toLowerCase() === realAliasWorkspace.toLowerCase()) {
+        return realCanonicalWorkspace;
+      }
+      if (normalized.toLowerCase() === realAliasFile.toLowerCase()) {
+        return realCanonicalFile;
+      }
+      if (normalized.toLowerCase() === realOutsideFile.toLowerCase()) {
+        return canonicalOutside;
+      }
+      return originalRealpath(targetPath);
+    });
+
+    const boundaryResult = createWorkspaceBoundary(aliasWorkspace);
+    expect(boundaryResult.ok).toBe(true);
+    if (!boundaryResult.ok) {
+      return;
+    }
+
+    const insideViaAlias = boundaryResult.value.toWorkspacePath(aliasFile);
+    expect(insideViaAlias.ok).toBe(true);
+    if (insideViaAlias.ok) {
+      expect(insideViaAlias.value).toBe("src/nested/sample.ts");
+    }
+
+    const outsideViaAlias = boundaryResult.value.toWorkspacePath(outsideFile);
+    expect(outsideViaAlias.ok).toBe(false);
+    if (!outsideViaAlias.ok) {
+      expect(outsideViaAlias.error.code).toBe("PATH_OUTSIDE_WORKSPACE");
+    }
+  });
 });

@@ -117,6 +117,7 @@ function toPosixWorkspacePath(
 
 function resolveTargetInside(
   canonicalRoot: string,
+  resolvedRoot: string,
   targetPath: string,
 ): Result<ResolvedBoundaryPath, FsBoundaryError> {
   if (targetPath.length === 0 || targetPath.includes("\0")) {
@@ -125,8 +126,13 @@ function resolveTargetInside(
     );
   }
 
+  const targetIsAbsolute = path.isAbsolute(targetPath);
   const lexicalTarget = path.resolve(canonicalRoot, targetPath);
-  if (!isContainedInRoot(canonicalRoot, lexicalTarget)) {
+  const isLexicallyContained =
+    isContainedInRoot(canonicalRoot, lexicalTarget) ||
+    (targetIsAbsolute && isContainedInRoot(resolvedRoot, lexicalTarget));
+
+  if (!targetIsAbsolute && !isLexicallyContained) {
     return err(
       makeBoundaryError("PATH_OUTSIDE_WORKSPACE", "Target path resolves outside the workspace boundary."),
     );
@@ -141,7 +147,9 @@ function resolveTargetInside(
 
   if (!isContainedInRoot(canonicalRoot, realTarget)) {
     return err(
-      makeBoundaryError("SYMLINK_ESCAPE", "Target path escapes the workspace boundary via symlink."),
+      isLexicallyContained
+        ? makeBoundaryError("SYMLINK_ESCAPE", "Target path escapes the workspace boundary via symlink.")
+        : makeBoundaryError("PATH_OUTSIDE_WORKSPACE", "Target path resolves outside the workspace boundary."),
     );
   }
 
@@ -191,13 +199,14 @@ export function createWorkspaceBoundary(
   return ok({
     canonicalRoot,
     rootName,
-    resolveInside: (targetPath: string) => resolveTargetInside(canonicalRoot, targetPath),
+    resolveInside: (targetPath: string) =>
+      resolveTargetInside(canonicalRoot, resolvedRoot, targetPath),
     toAbsolutePath: (relativePath: WorkspacePath) => {
-      const resolved = resolveTargetInside(canonicalRoot, relativePath);
+      const resolved = resolveTargetInside(canonicalRoot, resolvedRoot, relativePath);
       return resolved.ok ? ok(resolved.value.absolutePath) : resolved;
     },
     toWorkspacePath: (targetPath: string) => {
-      const resolved = resolveTargetInside(canonicalRoot, targetPath);
+      const resolved = resolveTargetInside(canonicalRoot, resolvedRoot, targetPath);
       return resolved.ok ? ok(resolved.value.workspacePath) : resolved;
     },
   });
