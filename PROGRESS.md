@@ -14,6 +14,43 @@
 | M3 | 受控子进程与 Git Worktree 事务状态机 | 已完成 | 70 模块 0 架构违规、63 项测试（含真实临时 Git 仓库集成与进程树强杀）及完整 `npm run check` 全部通过 |
 | M4 | 多证据验证引擎与 CLI `verify` | 已完成 | 86 模块 0 架构违规、91 项测试（含 5×5×5 纯聚合矩阵、三道门禁、真实子进程超时/截断隔离与 CLI `verify` E2E）及完整 `npm run check` 全部通过 |
 | M5 | 保守式 AST 原子变换引擎——`moveSymbol` | 已完成 | 102 模块 0 架构违规、103 项测试（含 `messy-monolith` 真实移动 + `tsc`/`node --test` 验证、3 种扩展名策略、`verbatimModuleSyntax` 与全量 fail-closed 拒绝矩阵）及完整 `npm run check` 全部通过 |
+| M6 | 安全重构事务闭环与轻量证据系统 | 已完成 | 121 模块 0 架构违规、120 项测试（含 Evidence 淘汰/脱敏、行为型 Fake 顺序/异常/审批单测与真实临时 Git 仓库正负向 E2E）及完整 `npm run check` 全部通过 |
+
+---
+
+## M6：安全重构事务闭环与轻量证据系统
+
+### 交付范围
+- `src/workflows/evidence/`（零 `platform/` / `node:fs` 依赖，实例级零全局状态）：
+  - `types.ts` + `ports.ts`：定义窄接口 `EvidenceStorePort`（`save` / `getById` / `listSummary`）、`RefactorEvidenceRecord`（显式 `schemaVersion: "1.0"`）、分页边界与清理诊断模型；
+  - `evidenceSanitizer.ts`：白名单结构投影（严禁保存完整源码、环境变量值或密钥）+ 双路径脱敏（同时对 `workspaceRoot` 与 `worktreePath` 兼容 Windows 反斜杠/盘符大小写以及通用本机绝对路径进行脱敏）；
+  - `inMemoryEvidenceStore.ts` + `getEvidence.ts` + `index.ts`：可配置 `maxEntries` 与 `fifo`/`lru` 淘汰策略的有界内存存储，及 `runGetEvidence` / `runListEvidenceSummaries` 边界校验。
+- `src/workflows/execute-safe-step/`（薄协调器 + 高内聚协作者，无上帝函数，全函数 `<= 70` 行、复杂度 `<= 15`）：
+  - `types.ts` + `ports.ts`：判别联合 `transform: { kind: "moveSymbol", ... }`（为 M7 `renameSymbol` 预留无缝扩展）、`UnknownApprovalRecord`、`SafeRefactorOutcome` 判别联合与稳定错误码；
+  - `approvalVerifier.ts`：关联 `blocking` unknown 默认阻断，审批严格绑定 `unknownId + sourceFingerprint + scope`（源码改动即失效、兼容新建目标文件 `null` 指纹边界、无万能 `force: true` 绕过）；
+  - `preflightCheck.ts`：校验工作区健康、tsconfig、Git 洁净状态、可选 `expectedRevision`、规划 `TransformPlan` 并执行 unknown 审批检查；
+  - `baselineCapture.ts`：在主工作区以独立只读 `AnalysisSession` 采集基线诊断与 Public API 快照并在 `finally` 立即释放；
+  - `candidateRunner.ts`：严格先执行 `tx.markExecuting()`（遵循 M3 状态机 `prepared -> executing -> verified -> committing`），在 Worktree 内应用变换并**新建独立 candidate TS Project** 执行多证据门禁，在 `finally` 优先 `dispose(candidateProject)`；
+  - `transactionFinalizer.ts` + `outcomeAssembler.ts` + `executeSafeRefactorStep.ts`：严格保证释放顺序 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence`；原始异常不被 `finally`/rollback 异常覆盖（合并记入 `cleanupDiagnostics`）；合并成功但清理失败严格返回 `committed_with_cleanup_warning`（绝不误报 `rolled_back`），每次执行均持久化 Evidence 并返回 `evidenceId`。
+- `src/platform/fs/atomicWrite.ts`：`computeContentFingerprint` 归一化 `\r\n -> \n`，修复 Windows `core.autocrlf=true` 下主仓库与临时 Worktree 检出换行符差异引发的误报 `STALE_PLAN_FINGERPRINT`。
+- `src/composition/createApplication.ts` + `src/adapters/cli/`：
+  - 组合根按应用实例装配 `SandboxManager`、`InMemoryEvidenceStore`、`executeSafeRefactorStep`、`getEvidence` 与 `listEvidenceSummaries`；
+  - CLI 新增 `refactor move <workspace> --symbol <id> --to <path> [--dry-run] [--allow-exec] [--no-reexport] [--expected-revision <sha>] [--approve-unknown <json>] [--commit-message <msg>] [--json]`（新增 `types.ts`、`refactorCommand.ts`、`refactorFormatter.ts`，保持 `runCli.ts` 无环且 `< 350` 行，`committed_with_cleanup_warning` 返回退出码 `0` 并醒目输出清理告警与 `manualRecovery`）。
+- 测试：
+  - `tests/workflows/evidence/inMemoryEvidenceStore.test.ts`（4 项：FIFO/LRU 淘汰、分页边界校验、双路径与敏感字段脱敏）；
+  - `tests/workflows/execute-safe-step/executeSafeRefactorStep.unit.test.ts`（9 项行为型 Fake Ports 单测：全绿闭环、`dryRun`、`blocking` unknown 拦截/审批放行/指纹失效/范围不匹配/新建文件空指纹边界、门禁 `failed`/`inconclusive`/`needs_approval` 绝不提交并回滚、顺序断言 `tx.markExecuting -> applyTransformPlan -> candidateProject.dispose -> commit/rollback -> evidenceStore.save`、原始异常 + rollback 异常双保留、`committed_with_cleanup_warning`、`merge_conflict` 与脏工作区/锁冲突）；
+  - `tests/workflows/execute-safe-step/executeSafeRefactorStep.e2e.test.ts`（4 项真实临时 Git 仓库 E2E：成功移动 `godService.ts` 的 `buildCustomerNotice` 合并 +1 commit 且离线 `node --test` 5/5 通过、破坏 Public API 自动回滚且主分支 HEAD 与原文件字节级零变化、Worktree 引入真实 TS2322 类型错误自动回滚且主分支零变化、CLI `refactor move` `--dry-run` / 未授权阻断 / `--allow-exec` 提交全流程）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (121 modules, 596 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓满足 `max-lines <= 350`、`max-lines-per-function <= 70`、`complexity <= 15`） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 26 files, 120 passed（含 17 项新增 M6 Evidence、行为型 Fake 与真实临时 Git 仓库 E2E 测试） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
+| `node dist/composition/cliEntry.js refactor move fixtures/messy-monolith --symbol "sym:v1|src/godService.ts|function|buildCustomerNotice" --to src/customerNotice.ts --dry-run` | PASSED | 退出码 0，输出 `Status: dry_run_ready`、`Evidence ID` 与规范化计划摘要，无绝对路径泄漏 |
 
 ---
 

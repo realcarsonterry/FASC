@@ -1,0 +1,139 @@
+import type { TransformReceipt } from "../../modules/refactoring/public.js";
+import type {
+  ManualRecoveryInfo,
+  SandboxTransactionStatus,
+} from "../../modules/sandbox/public.js";
+import type {
+  VerificationDecision,
+  VerificationReport,
+} from "../../modules/verification/public.js";
+import type { WorkspaceRevision } from "../../modules/workspace/public.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+
+export const EVIDENCE_SCHEMA_VERSION = "1.0" as const;
+export const DEFAULT_EVIDENCE_MAX_ENTRIES = 100;
+export const DEFAULT_EVIDENCE_LIST_LIMIT = 20;
+export const MAX_EVIDENCE_LIST_LIMIT = 100;
+
+export type EvidenceEvictionPolicy = "fifo" | "lru";
+
+export type EvidenceOperationKind = "moveSymbol";
+
+export type EvidenceOutcomeStatus =
+  | "dry_run_ready"
+  | "committed"
+  | "committed_with_cleanup_warning"
+  | "rolled_back"
+  | "blocked"
+  | "failed";
+
+export type CleanupDiagnosticStage =
+  | "baseline_session_dispose"
+  | "candidate_session_dispose"
+  | "sandbox_commit_cleanup"
+  | "sandbox_rollback"
+  | "evidence_save";
+
+export interface CleanupDiagnostic {
+  readonly stage: CleanupDiagnosticStage;
+  readonly severity: "warning" | "error";
+  readonly message: string;
+}
+
+export type ApprovalEvaluationStatus =
+  | "approved"
+  | "missing_approval"
+  | "fingerprint_mismatch"
+  | "scope_mismatch"
+  | "invalid_metadata";
+
+export interface ApprovalVerificationSummary {
+  readonly unknownId: string;
+  readonly file: WorkspacePath;
+  readonly status: ApprovalEvaluationStatus;
+  readonly expectedFingerprint: string | null;
+  readonly reason: string;
+}
+
+export interface EvidenceFailureDetail {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface EvidenceTargetSummary {
+  readonly symbolId: string;
+  readonly sourceFile: WorkspacePath | null;
+  readonly targetFile: WorkspacePath | null;
+  readonly preserveReExport: boolean;
+}
+
+export interface PathSanitizationContext {
+  readonly workspaceRoot?: string;
+  readonly worktreePath?: string;
+}
+
+export interface RefactorEvidenceRecord {
+  readonly schemaVersion: typeof EVIDENCE_SCHEMA_VERSION;
+  readonly evidenceId: string;
+  readonly createdAt: string;
+  readonly workspaceId: string | null;
+  readonly workspaceName: string | null;
+  readonly operation: EvidenceOperationKind;
+  readonly dryRun: boolean;
+  readonly outcome: EvidenceOutcomeStatus;
+  readonly target: EvidenceTargetSummary;
+  readonly baseRevision: WorkspaceRevision | null;
+  readonly baseSha: string | null;
+  readonly mergedCommitSha: string | null;
+  readonly planFingerprint: string | null;
+  readonly approvalsEvaluated: readonly ApprovalVerificationSummary[];
+  readonly transformReceipt: TransformReceipt | null;
+  readonly gateReport: VerificationReport | null;
+  readonly transactionState: SandboxTransactionStatus | null;
+  readonly manualRecovery: ManualRecoveryInfo | null;
+  readonly error: EvidenceFailureDetail | null;
+  readonly cleanupDiagnostics: readonly CleanupDiagnostic[];
+  readonly limitations: readonly string[];
+}
+
+export interface EvidenceSummaryItem {
+  readonly schemaVersion: typeof EVIDENCE_SCHEMA_VERSION;
+  readonly evidenceId: string;
+  readonly createdAt: string;
+  readonly workspaceId: string | null;
+  readonly operation: EvidenceOperationKind;
+  readonly dryRun: boolean;
+  readonly outcome: EvidenceOutcomeStatus;
+  readonly symbolId: string;
+  readonly sourceFile: WorkspacePath | null;
+  readonly targetFile: WorkspacePath | null;
+  readonly planFingerprint: string | null;
+  readonly baseSha: string | null;
+  readonly mergedCommitSha: string | null;
+  readonly transactionState: SandboxTransactionStatus | null;
+  readonly gateDecision: VerificationDecision | null;
+  readonly errorCode: string | null;
+  readonly cleanupDiagnosticCount: number;
+}
+
+export interface ListEvidenceSummaryInput {
+  readonly offset?: number;
+  readonly limit?: number;
+}
+
+export interface EvidenceSummaryPage {
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly items: readonly EvidenceSummaryItem[];
+}
+
+export type EvidenceErrorCode =
+  | "EVIDENCE_NOT_FOUND"
+  | "INVALID_EVIDENCE_ID"
+  | "INVALID_PAGINATION";
+
+export interface EvidenceError {
+  readonly code: EvidenceErrorCode;
+  readonly message: string;
+}

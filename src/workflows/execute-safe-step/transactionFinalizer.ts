@@ -1,0 +1,263 @@
+import type { TransformPlan } from "../../modules/refactoring/public.js";
+import type {
+  CommitOutcome,
+  ManualRecoveryInfo,
+  SandboxTransactionState,
+  SandboxTransactionStatus,
+} from "../../modules/sandbox/public.js";
+import type {
+  VerificationDecision,
+  VerificationReport,
+} from "../../modules/verification/public.js";
+import type { CleanupDiagnostic } from "../evidence/index.js";
+import type { SafeRefactorTransactionPort } from "./ports.js";
+import type { SafeRefactorErrorCode, SafeRefactorFailureDetail } from "./types.js";
+
+export interface CommitMetadataInput {
+  readonly plan: TransformPlan;
+  readonly commitMessage?: string;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export type TransactionFinalizationResult =
+  | {
+      readonly kind: "committed";
+      readonly mergedCommitSha: string;
+      readonly transactionState: "committed";
+    }
+  | {
+      readonly kind: "committed_with_cleanup_warning";
+      readonly mergedCommitSha: string;
+      readonly transactionState: "committed_with_cleanup_pending";
+      readonly manualRecovery: ManualRecoveryInfo;
+    }
+  | {
+      readonly kind: "rolled_back";
+      readonly transactionState: SandboxTransactionStatus;
+      readonly failure: SafeRefactorFailureDetail;
+    }
+  | {
+      readonly kind: "failed";
+      readonly transactionState: SandboxTransactionStatus;
+      readonly manualRecovery: ManualRecoveryInfo | null;
+      readonly failure: SafeRefactorFailureDetail;
+    };
+
+function mapDecisionToErrorCode(decision: VerificationDecision): SafeRefactorErrorCode {
+  switch (decision) {
+    case "blocked":
+      return "VERIFICATION_BLOCKED";
+    case "requires_human_approval":
+      return "VERIFICATION_REQUIRES_APPROVAL";
+    case "inconclusive":
+      return "VERIFICATION_INCONCLUSIVE";
+    case "safe_to_commit":
+      return "UNEXPECTED_EXECUTION_ERROR";
+  }
+}
+
+function buildDefaultCommitMessage(plan: TransformPlan): string {
+  return `refactor: move ${plan.symbolName} from ${plan.sourceFile} to ${plan.targetFile}`;
+}
+
+function extractManualRecovery(state: SandboxTransactionState): ManualRecoveryInfo | null {
+  if (state.status === "committed_with_cleanup_pending") {
+    return state.manualRecovery;
+  }
+  if (state.status === "failed") {
+    return state.manualRecovery ?? null;
+  }
+  return null;
+}
+
+function checkAlreadyCommitted(
+  state: SandboxTransactionState,
+): TransactionFinalizationResult | null {
+  if (state.status === "committed") {
+    return {
+      kind: "committed",
+      mergedCommitSha: state.mergedCommitSha,
+      transactionState: "committed",
+    };
+  }
+  if (state.status === "committed_with_cleanup_pending") {
+    return {
+      kind: "committed_with_cleanup_warning",
+      mergedCommitSha: state.mergedCommitSha,
+      transactionState: "committed_with_cleanup_pending",
+      manualRecovery: state.manualRecovery,
+    };
+  }
+  return null;
+}
+
+async function rollbackPreservingPrimaryError(
+  tx: SafeRefactorTransactionPort,
+  primaryFailure: SafeRefactorFailureDetail,
+  cleanupDiagnostics: CleanupDiagnostic[],
+): Promise<TransactionFinalizationResult> {
+  const alreadyCommitted = checkAlreadyCommitted(tx.getState());
+  if (alreadyCommitted !== null) {
+    return alreadyCommitted;
+  }
+
+  try {
+    const rollbackResult = await tx.rollback();
+    if (!rollbackResult.ok) {
+      cleanupDiagnostics.push({
+        stage: "sandbox_rollback",
+        severity: "error",
+        message: `Sandbox rollback failed [${rollbackResult.error.code}]: ${rollbackResult.error.message}`,
+      });
+      const currentState = tx.getState();
+      const errorRecovery =
+        "recovery" in rollbackResult.error ? rollbackResult.error.recovery : undefined;
+      return {
+        kind: "failed",
+        transactionState: currentState.status,
+        manualRecovery: errorRecovery ?? extractManualRecovery(currentState),
+        failure: primaryFailure,
+      };
+    }
+
+    const rolledBackState = rollbackResult.value;
+    if (rolledBackState.status === "rolled_back") {
+      for (const warning of rolledBackState.cleanupWarnings) {
+        cleanupDiagnostics.push({
+          stage: "sandbox_rollback",
+          severity: "warning",
+          message: warning,
+        });
+      }
+    }
+
+    return {
+      kind: "rolled_back",
+      transactionState: rolledBackState.status,
+      failure: primaryFailure,
+    };
+  } catch (rollbackError: unknown) {
+    const detail =
+      rollbackError instanceof Error ? rollbackError.message : "Unknown rollback exception.";
+    cleanupDiagnostics.push({
+      stage: "sandbox_rollback",
+      severity: "error",
+      message: `Sandbox rollback threw unexpectedly: ${detail}`,
+    });
+    const currentState = tx.getState();
+    return {
+      kind: "failed",
+      transactionState: currentState.status,
+      manualRecovery: extractManualRecovery(currentState),
+      failure: primaryFailure,
+    };
+  }
+}
+
+async function handleCommitOutcome(
+  tx: SafeRefactorTransactionPort,
+  outcome: CommitOutcome,
+  cleanupDiagnostics: CleanupDiagnostic[],
+): Promise<TransactionFinalizationResult> {
+  if (outcome.kind === "committed") {
+    return {
+      kind: "committed",
+      mergedCommitSha: outcome.state.mergedCommitSha,
+      transactionState: "committed",
+    };
+  }
+
+  if (outcome.kind === "committed_with_cleanup_pending") {
+    for (const cleanupErr of outcome.state.cleanupErrors) {
+      cleanupDiagnostics.push({
+        stage: "sandbox_commit_cleanup",
+        severity: "warning",
+        message: cleanupErr,
+      });
+    }
+    return {
+      kind: "committed_with_cleanup_warning",
+      mergedCommitSha: outcome.state.mergedCommitSha,
+      transactionState: "committed_with_cleanup_pending",
+      manualRecovery: outcome.state.manualRecovery,
+    };
+  }
+
+  return rollbackPreservingPrimaryError(
+    tx,
+    {
+      code: "MERGE_CONFLICT",
+      message: outcome.state.reason,
+    },
+    cleanupDiagnostics,
+  );
+}
+
+export async function finalizeAfterVerification(
+  tx: SafeRefactorTransactionPort,
+  gateReport: VerificationReport,
+  commitMeta: CommitMetadataInput,
+  cleanupDiagnostics: CleanupDiagnostic[],
+): Promise<TransactionFinalizationResult> {
+  if (gateReport.decision !== "safe_to_commit") {
+    return rollbackPreservingPrimaryError(
+      tx,
+      {
+        code: mapDecisionToErrorCode(gateReport.decision),
+        message: gateReport.decisionReason,
+      },
+      cleanupDiagnostics,
+    );
+  }
+
+  tx.markVerified();
+  const stagedPaths = commitMeta.plan.fileChanges.map((change) => change.file);
+  const commitMessage =
+    commitMeta.commitMessage !== undefined && commitMeta.commitMessage.trim().length > 0
+      ? commitMeta.commitMessage.trim()
+      : buildDefaultCommitMessage(commitMeta.plan);
+
+  try {
+    const commitResult = await tx.commit({
+      stagedPaths,
+      commitMessage,
+      ...(commitMeta.authorName !== undefined ? { authorName: commitMeta.authorName } : {}),
+      ...(commitMeta.authorEmail !== undefined ? { authorEmail: commitMeta.authorEmail } : {}),
+      ...(commitMeta.signal !== undefined ? { signal: commitMeta.signal } : {}),
+    });
+
+    if (!commitResult.ok) {
+      return rollbackPreservingPrimaryError(
+        tx,
+        {
+          code: commitResult.error.code,
+          message: commitResult.error.message,
+        },
+        cleanupDiagnostics,
+      );
+    }
+
+    return handleCommitOutcome(tx, commitResult.value, cleanupDiagnostics);
+  } catch (commitError: unknown) {
+    const detail =
+      commitError instanceof Error ? commitError.message : "Unexpected commit exception.";
+    return rollbackPreservingPrimaryError(
+      tx,
+      {
+        code: "UNEXPECTED_EXECUTION_ERROR",
+        message: detail,
+      },
+      cleanupDiagnostics,
+    );
+  }
+}
+
+export async function finalizeAfterExecutionFailure(
+  tx: SafeRefactorTransactionPort,
+  primaryFailure: SafeRefactorFailureDetail,
+  cleanupDiagnostics: CleanupDiagnostic[],
+): Promise<TransactionFinalizationResult> {
+  return rollbackPreservingPrimaryError(tx, primaryFailure, cleanupDiagnostics);
+}

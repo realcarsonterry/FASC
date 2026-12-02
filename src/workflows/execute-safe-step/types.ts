@@ -1,0 +1,168 @@
+import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
+import type {
+  RefactoringErrorCode,
+  TransformPlan,
+  TransformReceipt,
+} from "../../modules/refactoring/public.js";
+import type {
+  ManualRecoveryInfo,
+  SandboxErrorCode,
+  SandboxTransactionStatus,
+  WorktreeDependencyStrategy,
+} from "../../modules/sandbox/public.js";
+import type {
+  ExecutionAuthorization as VerificationExecutionAuthorization,
+  VerificationPolicy,
+  VerificationReport,
+} from "../../modules/verification/public.js";
+import type {
+  WorkspaceDescriptor,
+  WorkspaceErrorCode,
+} from "../../modules/workspace/public.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type {
+  ApprovalVerificationSummary,
+  CleanupDiagnostic,
+} from "../evidence/index.js";
+
+export type SafeRefactorTransformRequest = {
+  readonly kind: "moveSymbol";
+  readonly symbolId: string;
+  readonly targetFile: string;
+  readonly preserveReExport?: boolean;
+};
+
+export interface UnknownApprovalScope {
+  readonly operation: SafeRefactorTransformRequest["kind"];
+  readonly symbolId: string;
+  readonly sourceFile: WorkspacePath;
+  readonly targetFile: WorkspacePath;
+}
+
+export interface UnknownApprovalRecord {
+  readonly unknownId: string;
+  readonly sourceFingerprint: string;
+  readonly scope: UnknownApprovalScope;
+  readonly approvedBy: string;
+  readonly reason: string;
+  readonly approvedAt?: string;
+}
+
+export interface ExecuteSafeRefactorStepInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+  readonly transform: SafeRefactorTransformRequest;
+  readonly dryRun?: boolean;
+  readonly expectedRevision?: string;
+  readonly approvals?: readonly UnknownApprovalRecord[];
+  readonly dependencyStrategy?: WorktreeDependencyStrategy;
+  readonly verificationPolicy?: VerificationPolicy;
+  readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly executionAuthorization?: VerificationExecutionAuthorization;
+  readonly commitMessage?: string;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export type WorkflowSpecificRefactorErrorCode =
+  | "TSCONFIG_NOT_FOUND"
+  | "GIT_REQUIRED_FOR_TRANSACTION"
+  | "SUBDIRECTORY_WORKSPACE_UNSUPPORTED"
+  | "REVISION_MISMATCH"
+  | "BLOCKING_UNKNOWN_REQUIRES_APPROVAL"
+  | "APPROVAL_FINGERPRINT_MISMATCH"
+  | "APPROVAL_SCOPE_MISMATCH"
+  | "APPROVAL_METADATA_INVALID"
+  | "VERIFICATION_BLOCKED"
+  | "VERIFICATION_REQUIRES_APPROVAL"
+  | "VERIFICATION_INCONCLUSIVE"
+  | "MERGE_CONFLICT"
+  | "SANDBOX_ROLLBACK_FAILED"
+  | "UNEXPECTED_EXECUTION_ERROR";
+
+export type SafeRefactorErrorCode =
+  | WorkflowSpecificRefactorErrorCode
+  | WorkspaceErrorCode
+  | AnalysisErrorCode
+  | RefactoringErrorCode
+  | SandboxErrorCode;
+
+export interface SafeRefactorFailureDetail {
+  readonly code: SafeRefactorErrorCode;
+  readonly message: string;
+}
+
+interface SafeRefactorOutcomeBase {
+  readonly schemaVersion: "1.0";
+  readonly evidenceId: string;
+  readonly workspace: WorkspaceDescriptor | null;
+  readonly approvals: readonly ApprovalVerificationSummary[];
+  readonly cleanupDiagnostics: readonly CleanupDiagnostic[];
+  readonly limitations: readonly string[];
+}
+
+export interface SafeRefactorDryRunOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "dry_run_ready";
+  readonly workspace: WorkspaceDescriptor;
+  readonly plan: TransformPlan;
+}
+
+export interface SafeRefactorCommittedOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "committed";
+  readonly workspace: WorkspaceDescriptor;
+  readonly baseSha: string;
+  readonly mergedCommitSha: string;
+  readonly plan: TransformPlan;
+  readonly receipt: TransformReceipt;
+  readonly gateReport: VerificationReport;
+  readonly transactionState: "committed";
+}
+
+export interface SafeRefactorCommittedWithWarningOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "committed_with_cleanup_warning";
+  readonly workspace: WorkspaceDescriptor;
+  readonly baseSha: string;
+  readonly mergedCommitSha: string;
+  readonly plan: TransformPlan;
+  readonly receipt: TransformReceipt;
+  readonly gateReport: VerificationReport;
+  readonly transactionState: "committed_with_cleanup_pending";
+  readonly manualRecovery: ManualRecoveryInfo;
+}
+
+export interface SafeRefactorRolledBackOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "rolled_back";
+  readonly workspace: WorkspaceDescriptor;
+  readonly baseSha: string;
+  readonly plan: TransformPlan;
+  readonly receipt: TransformReceipt | null;
+  readonly gateReport: VerificationReport | null;
+  readonly transactionState: SandboxTransactionStatus;
+  readonly reason: SafeRefactorFailureDetail;
+}
+
+export interface SafeRefactorBlockedOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "blocked";
+  readonly plan: TransformPlan | null;
+  readonly reason: SafeRefactorFailureDetail;
+}
+
+export interface SafeRefactorFailedOutcome extends SafeRefactorOutcomeBase {
+  readonly status: "failed";
+  readonly baseSha: string | null;
+  readonly plan: TransformPlan | null;
+  readonly receipt: TransformReceipt | null;
+  readonly gateReport: VerificationReport | null;
+  readonly transactionState: SandboxTransactionStatus | null;
+  readonly manualRecovery: ManualRecoveryInfo | null;
+  readonly reason: SafeRefactorFailureDetail;
+}
+
+export type SafeRefactorOutcome =
+  | SafeRefactorDryRunOutcome
+  | SafeRefactorCommittedOutcome
+  | SafeRefactorCommittedWithWarningOutcome
+  | SafeRefactorRolledBackOutcome
+  | SafeRefactorBlockedOutcome
+  | SafeRefactorFailedOutcome;

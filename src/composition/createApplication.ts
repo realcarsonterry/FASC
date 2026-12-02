@@ -1,4 +1,7 @@
 import { openAnalysisSession } from "../modules/analysis/public.js";
+import { applyTransformPlan, planMoveSymbol } from "../modules/refactoring/public.js";
+import { createSandboxManager } from "../modules/sandbox/public.js";
+import type { SandboxManagerOptions } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { Result } from "../shared/result.js";
@@ -14,6 +17,25 @@ import type {
   WorkflowError,
   WorkspaceDoctorReport,
 } from "../workflows/analyze-workspace/index.js";
+import {
+  createInMemoryEvidenceStore,
+  runGetEvidence,
+  runListEvidenceSummaries,
+} from "../workflows/evidence/index.js";
+import type {
+  EvidenceError,
+  EvidenceSummaryPage,
+  GetEvidenceInput,
+  InMemoryEvidenceStoreOptions,
+  ListEvidenceSummaryInput,
+  RefactorEvidenceRecord,
+} from "../workflows/evidence/index.js";
+import { executeSafeRefactorStep } from "../workflows/execute-safe-step/index.js";
+import type {
+  ExecuteSafeRefactorPorts,
+  ExecuteSafeRefactorStepInput,
+  SafeRefactorOutcome,
+} from "../workflows/execute-safe-step/index.js";
 import { runPlanRefactor } from "../workflows/plan-refactor/index.js";
 import type {
   PlanRefactorInput,
@@ -29,6 +51,11 @@ import type {
   VerifyWorkspaceReport,
 } from "../workflows/verify-workspace/index.js";
 
+export interface CreateApplicationOptions {
+  readonly sandboxOptions?: SandboxManagerOptions;
+  readonly evidenceStoreOptions?: InMemoryEvidenceStoreOptions;
+}
+
 export interface Application {
   doctorWorkspace(
     input: DoctorWorkspaceInput,
@@ -42,9 +69,21 @@ export interface Application {
   verifyWorkspace(
     input: VerifyWorkspaceInput,
   ): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;
+  executeSafeRefactorStep(
+    input: ExecuteSafeRefactorStepInput,
+  ): Promise<SafeRefactorOutcome>;
+  getEvidence(
+    input: GetEvidenceInput,
+  ): Result<RefactorEvidenceRecord, EvidenceError>;
+  listEvidenceSummaries(
+    input?: ListEvidenceSummaryInput,
+  ): Result<EvidenceSummaryPage, EvidenceError>;
 }
 
-export function createApplication(): Application {
+export function createApplication(options?: CreateApplicationOptions): Application {
+  const sandboxManager = createSandboxManager(options?.sandboxOptions);
+  const evidenceStore = createInMemoryEvidenceStore(options?.evidenceStoreOptions);
+
   const analyzePorts: AnalyzeWorkspacePorts = {
     inspectWorkspace,
     openAnalysisSession,
@@ -58,11 +97,23 @@ export function createApplication(): Application {
     openAnalysisSession,
     runVerificationPipeline,
   };
+  const safeRefactorPorts: ExecuteSafeRefactorPorts = {
+    inspectWorkspace,
+    openAnalysisSession,
+    planMoveSymbol,
+    applyTransformPlan,
+    sandboxManager,
+    runVerificationPipeline,
+    evidenceStore,
+  };
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
     analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
     planRefactor: (input) => runPlanRefactor(planPorts, input),
     verifyWorkspace: (input) => runVerifyWorkspace(verifyPorts, input),
+    executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),
+    getEvidence: (input) => runGetEvidence(evidenceStore, input),
+    listEvidenceSummaries: (input) => runListEvidenceSummaries(evidenceStore, input),
   };
 }

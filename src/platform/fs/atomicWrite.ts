@@ -26,7 +26,10 @@ export interface WorkspaceFileWriter {
 }
 
 export function computeContentFingerprint(content: string): string {
-  return crypto.createHash("sha256").update(content, "utf8").digest("hex");
+  // Normalize CRLF -> LF so fingerprints stay consistent across Git worktree checkouts
+  // when Windows core.autocrlf converts line endings without changing source semantics.
+  const normalized = content.replace(/\r\n/g, "\n");
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
 function mapBoundaryError(error: FsBoundaryError): AtomicWriteError {

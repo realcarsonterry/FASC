@@ -1,0 +1,83 @@
+import type { SafeRefactorOutcome } from "../../workflows/execute-safe-step/index.js";
+
+function appendGateLines(outcome: SafeRefactorOutcome, lines: string[]): void {
+  if (!("gateReport" in outcome) || outcome.gateReport === null) {
+    return;
+  }
+  const { gateReport } = outcome;
+  lines.push(`Verification: ${gateReport.decision} — ${gateReport.decisionReason}`);
+  for (const gate of gateReport.gates) {
+    lines.push(
+      `  - ${gate.gateId}: [${gate.status.toUpperCase()}] (${gate.reasonCode}) ${gate.summary}`,
+    );
+  }
+}
+
+function appendApprovalLines(outcome: SafeRefactorOutcome, lines: string[]): void {
+  if (outcome.approvals.length === 0) {
+    return;
+  }
+  lines.push("Approvals Evaluated:");
+  for (const item of outcome.approvals) {
+    lines.push(`  - ${item.unknownId} (${item.file}): [${item.status}] ${item.reason}`);
+  }
+}
+
+function appendCleanupAndRecoveryLines(outcome: SafeRefactorOutcome, lines: string[]): void {
+  if (outcome.status === "committed_with_cleanup_warning") {
+    lines.push(
+      "[WARNING] Commit was merged onto main, but sandbox cleanup did not finish cleanly. Do NOT assume rollback.",
+    );
+  }
+  if (outcome.cleanupDiagnostics.length > 0) {
+    lines.push("Cleanup Diagnostics:");
+    for (const diag of outcome.cleanupDiagnostics) {
+      lines.push(`  - [${diag.severity.toUpperCase()}] (${diag.stage}) ${diag.message}`);
+    }
+  }
+  if ("manualRecovery" in outcome && outcome.manualRecovery !== null) {
+    lines.push(
+      `Manual Recovery (branch=${outcome.manualRecovery.tempBranch}, worktree=${outcome.manualRecovery.worktreeRelativeHint}):`,
+    );
+    for (const cmd of outcome.manualRecovery.suggestedCommands) {
+      lines.push(`  $ ${cmd}`);
+    }
+  }
+}
+
+export function formatSafeRefactorOutcomeText(outcome: SafeRefactorOutcome): string {
+  const lines: string[] = [
+    `Status: ${outcome.status}`,
+    `Evidence ID: ${outcome.evidenceId}`,
+  ];
+
+  if (outcome.workspace !== null) {
+    lines.push(`Workspace: ${outcome.workspace.name} (${outcome.workspace.workspaceId})`);
+  }
+
+  if (outcome.plan !== null) {
+    lines.push(
+      `Plan: move ${outcome.plan.symbolName} (${outcome.plan.sourceFile} -> ${outcome.plan.targetFile}) | fingerprint=${outcome.plan.planFingerprint}`,
+    );
+    lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
+  }
+
+  if (outcome.status === "committed" || outcome.status === "committed_with_cleanup_warning") {
+    lines.push(`Base SHA: ${outcome.baseSha} -> Merged SHA: ${outcome.mergedCommitSha}`);
+  } else if ("reason" in outcome) {
+    lines.push(`Reason [${outcome.reason.code}]: ${outcome.reason.message}`);
+  }
+
+  appendApprovalLines(outcome, lines);
+  appendGateLines(outcome, lines);
+  appendCleanupAndRecoveryLines(outcome, lines);
+
+  if (outcome.limitations.length > 0) {
+    lines.push("Limitations:");
+    for (const limitation of outcome.limitations) {
+      lines.push(`  - ${limitation}`);
+    }
+  }
+
+  return `${lines.join("\n")}\n`;
+}

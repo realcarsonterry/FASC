@@ -48,9 +48,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M5）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M6）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M5）
+### 当前真实模块依赖图（M6）
 
 ```mermaid
 flowchart LR
@@ -59,12 +59,18 @@ flowchart LR
   createApp --> wfAnalyze["workflows/analyze-workspace"]
   createApp --> wfPlan["workflows/plan-refactor"]
   createApp --> wfVerify["workflows/verify-workspace"]
+  createApp --> wfEvidence["workflows/evidence"]
+  createApp --> wfSafeStep["workflows/execute-safe-step"]
   createApp --> wsPub["modules/workspace/public.ts"]
   createApp --> anPub["modules/analysis/public.ts"]
+  createApp --> rfPub["modules/refactoring/public.ts"]
+  createApp --> sbPub["modules/sandbox/public.ts"]
   createApp --> vfPub["modules/verification/public.ts"]
   cli --> wfAnalyze
   cli --> wfPlan
   cli --> wfVerify
+  cli --> wfEvidence
+  cli --> wfSafeStep
   wfAnalyze -. "type-only" .-> wsPub
   wfAnalyze -. "type-only" .-> anPub
   wfPlan -. "type-only" .-> wsPub
@@ -72,15 +78,25 @@ flowchart LR
   wfVerify -. "type-only" .-> wsPub
   wfVerify -. "type-only" .-> anPub
   wfVerify --> vfPub
+  wfEvidence -. "type-only" .-> wsPub
+  wfEvidence -. "type-only" .-> rfPub
+  wfEvidence -. "type-only" .-> sbPub
+  wfEvidence -. "type-only" .-> vfPub
+  wfSafeStep --> wfEvidence
+  wfSafeStep -. "type-only" .-> wsPub
+  wfSafeStep -. "type-only" .-> anPub
+  wfSafeStep -. "type-only" .-> rfPub
+  wfSafeStep -. "type-only" .-> sbPub
+  wfSafeStep --> vfPub
   wsPub --> platFs["platform/fs"]
   wsPub --> platGit["platform/git-cli"]
   anPub --> anDomain["modules/analysis/domain"]
   anPub --> platFs
   anPub --> platTs["platform/ts-project"]
-  rfPub["modules/refactoring/public.ts"] --> rfDomain["modules/refactoring/domain"]
+  rfPub --> rfDomain["modules/refactoring/domain"]
   rfPub --> platFs
   rfPub --> platTs
-  sbPub["modules/sandbox/public.ts"] --> sbDomain["modules/sandbox/domain"]
+  sbPub --> sbDomain["modules/sandbox/domain"]
   sbPub --> platFs
   sbPub --> platGit
   vfPub --> vfDomain["modules/verification/domain"]
@@ -99,6 +115,8 @@ flowchart LR
   wfAnalyze --> shared
   wfPlan --> shared
   wfVerify --> shared
+  wfEvidence --> shared
+  wfSafeStep --> shared
   cli --> shared
 ```
 
@@ -122,8 +140,11 @@ flowchart LR
   - `src/modules/verification/`：
     - 纯领域层（`domain/verificationTypes.ts` 门禁 5 态与汇总 4 态决策、`VerificationPolicy`、`ExecutionAuthorization` 能力令牌；`domain/aggregateDecision.ts` 零 I/O 严格聚合规则；`domain/typeCheckDiff.ts` 行号无关稳定键多重集诊断 diff；`domain/publicApiDiff.ts` 编译器指纹校验与 `added`/`removed`/`changed` 分类）；
     - 三道独立门禁与流水线（`ports.ts` 结构化窄端口、`gates/typeCheckGate.ts`、`gates/publicApiGate.ts`、`gates/projectTestScriptInspector.ts` + `gates/projectTestGate.ts` 跨平台无 shell `npm-cli.js` 定位与 `platform/process` 受控执行、`verificationPipeline.ts` 顺序调度/fail-fast 短路/异常隔离，唯一公开出口 `public.ts`）。
-  - `src/workflows/`：`analyze-workspace/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常。
-  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
+  - `src/workflows/`：
+    - `analyze-workspace/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常；
+    - `evidence/`：轻量有界内存 Evidence 子域（`EvidenceStorePort`、`InMemoryEvidenceStore` 支持可配置 `maxEntries` 与 `fifo`/`lru` 淘汰、`schemaVersion: "1.0"`、双路径 `workspaceRoot`/`worktreePath` 脱敏且严禁存源码与环境变量值）；
+    - `execute-safe-step/`：安全重构事务闭环（极薄协调器 `executeSafeRefactorStep` + `preflightCheck` / `approvalVerifier` / `baselineCapture` / `candidateRunner` / `transactionFinalizer` / `outcomeAssembler`，预留判别联合 `transform` 供 M7 扩展 `renameSymbol`，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）。
+  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move --symbol ... --to ... [--dry-run] [--allow-exec] [--no-reexport] [--approve-unknown <json>] [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入独立实例化 `SandboxManager` 与 `InMemoryEvidenceStore` 的 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
 
 ---
 

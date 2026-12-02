@@ -1,55 +1,25 @@
 import { Command, CommanderError } from "commander";
-import type { Result } from "../../shared/result.js";
 import type {
   AnalyzeWorkspaceInput,
-  AnalyzeWorkspaceReport,
   DoctorWorkspaceInput,
-  WorkflowError,
-  WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
-import type {
-  PlanRefactorInput,
-  PlanRefactorReport,
-  PlanWorkflowError,
-} from "../../workflows/plan-refactor/index.js";
-import type {
-  VerifyWorkflowError,
-  VerifyWorkspaceInput,
-  VerifyWorkspaceReport,
-} from "../../workflows/verify-workspace/index.js";
+import type { PlanRefactorInput } from "../../workflows/plan-refactor/index.js";
+import type { VerifyWorkspaceInput } from "../../workflows/verify-workspace/index.js";
 import {
   formatAnalyzeReportText,
   formatDoctorReportText,
   formatJson,
 } from "./formatters.js";
 import { formatPlanReportText } from "./planFormatter.js";
+import { registerRefactorCommand } from "./refactorCommand.js";
 import { verifyCommandArgsSchema, workspaceCommandArgsSchema } from "./schemas.js";
 import type { VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
+import type { CliApplication, CliIo } from "./types.js";
 import { formatVerifyReportText } from "./verifyFormatter.js";
 
-export const EXIT_OK = 0;
-export const EXIT_OPERATIONAL_ERROR = 1;
-export const EXIT_USAGE_ERROR = 2;
-
-export interface CliApplication {
-  doctorWorkspace(
-    input: DoctorWorkspaceInput,
-  ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
-  analyzeWorkspace(
-    input: AnalyzeWorkspaceInput,
-  ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
-  planRefactor(
-    input: PlanRefactorInput,
-  ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
-  verifyWorkspace(
-    input: VerifyWorkspaceInput,
-  ): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;
-}
-
-export interface CliIo {
-  writeStdout(text: string): void;
-  writeStderr(text: string): void;
-}
+export { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
+export type { CliApplication, CliIo } from "./types.js";
 
 const DEFAULT_IO: CliIo = {
   writeStdout: (text: string) => {
@@ -282,6 +252,8 @@ function createProgram(
         setExitCode(await handleVerify(app, io, workspace, options));
       },
     );
+
+  registerRefactorCommand(program, app, io, setExitCode);
 
   return program;
 }
