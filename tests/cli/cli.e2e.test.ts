@@ -1,0 +1,137 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { AnalyzeWorkspaceReport } from "../../src/workflows/analyze-workspace/index.js";
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(THIS_DIR, "../..");
+const DIST_CLI_ENTRY = path.join(REPO_ROOT, "dist", "composition", "cliEntry.js");
+const MESSY_MONOLITH_REL = path.join("fixtures", "messy-monolith");
+
+interface CliExecutionResult {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+function resolveTscBin(): string {
+  const pkgJsonPath = path.join(REPO_ROOT, "node_modules", "typescript", "package.json");
+  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8")) as {
+    bin: Record<string, string>;
+  };
+  const relativeBin = pkgJson.bin.tsc;
+  if (!relativeBin) {
+    throw new Error("Could not resolve local tsc binary.");
+  }
+  return path.join(REPO_ROOT, "node_modules", "typescript", relativeBin);
+}
+
+function runCompiledCli(args: readonly string[]): CliExecutionResult {
+  try {
+    const stdout = execFileSync(process.execPath, [DIST_CLI_ENTRY, ...args], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return { status: 0, stdout, stderr: "" };
+  } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      "stdout" in error &&
+      "stderr" in error
+    ) {
+      const err = error as {
+        status: number | null;
+        stdout: string | Buffer;
+        stderr: string | Buffer;
+      };
+      return {
+        status: err.status ?? 1,
+        stdout: String(err.stdout),
+        stderr: String(err.stderr),
+      };
+    }
+    throw error;
+  }
+}
+
+function assertNoHostAbsolutePathLeak(output: string): void {
+  const canonicalRoot = fs.realpathSync.native(REPO_ROOT);
+  const posixRoot = canonicalRoot.split(path.sep).join("/");
+  expect(output.toLowerCase()).not.toContain(canonicalRoot.toLowerCase());
+  expect(output.toLowerCase()).not.toContain(posixRoot.toLowerCase());
+  expect(output).not.toMatch(/[a-zA-Z]:\\/);
+}
+
+describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
+  beforeAll(() => {
+    execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
+      cwd: REPO_ROOT,
+      stdio: "pipe",
+    });
+    expect(fs.existsSync(DIST_CLI_ENTRY)).toBe(true);
+  }, 30_000);
+
+  it("runs `doctor` cleanly against fixtures/messy-monolith without leaking absolute paths", () => {
+    const result = runCompiledCli(["doctor", MESSY_MONOLITH_REL]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toContain("Workspace: messy-monolith");
+    expect(result.stdout).toContain("TsConfig: tsconfig.json");
+    assertNoHostAbsolutePathLeak(result.stdout);
+  });
+
+  it("runs `analyze --json` deterministically with valid JSON, expected findings, and zero absolute path leaks", () => {
+    const run1 = runCompiledCli(["analyze", MESSY_MONOLITH_REL, "--json"]);
+    const run2 = runCompiledCli(["analyze", MESSY_MONOLITH_REL, "--json"]);
+
+    expect(run1.status, run1.stderr).toBe(0);
+    expect(run1.stderr).toBe("");
+    expect(run2.status, run2.stderr).toBe(0);
+    expect(run1.stdout).toBe(run2.stdout);
+
+    assertNoHostAbsolutePathLeak(run1.stdout);
+
+    const parsed = JSON.parse(run1.stdout) as AnalyzeWorkspaceReport;
+    expect(parsed.schemaVersion).toBe("1.0");
+    expect(parsed.workspace.name).toBe("messy-monolith");
+    expect(parsed.dependencyGraph.cycles).toHaveLength(1);
+    expect(parsed.dependencyGraph.cycles[0]?.files).toEqual([
+      "src/billingFlow.ts",
+      "src/orderFlow.ts",
+    ]);
+    expect(
+      parsed.unknowns.items.some(
+        (item) => item.category === "dynamic_import" && item.file === "src/dynamicLoader.ts",
+      ),
+    ).toBe(true);
+    expect(
+      parsed.unknowns.items.some(
+        (item) => item.category === "explicit_any" && item.file === "src/legacyTypes.ts",
+      ),
+    ).toBe(true);
+    expect(parsed.limitations.length).toBeGreaterThan(0);
+  });
+
+  it("returns stable non-zero exit codes and writes diagnostics to stderr on failures", () => {
+    const missingWorkspace = runCompiledCli(["analyze", "fixtures/does-not-exist-workspace"]);
+    expect(missingWorkspace.status).toBe(1);
+    expect(missingWorkspace.stdout).toBe("");
+    expect(missingWorkspace.stderr).toContain("WORKSPACE_ROOT_NOT_FOUND");
+    assertNoHostAbsolutePathLeak(missingWorkspace.stderr);
+
+    const missingArg = runCompiledCli(["analyze"]);
+    expect(missingArg.status).toBe(2);
+    expect(missingArg.stdout).toBe("");
+    expect(missingArg.stderr.length).toBeGreaterThan(0);
+
+    const blankArg = runCompiledCli(["analyze", "   "]);
+    expect(blankArg.status).toBe(2);
+    expect(blankArg.stdout).toBe("");
+    expect(blankArg.stderr).toContain("INVALID_ARGUMENTS");
+  });
+});

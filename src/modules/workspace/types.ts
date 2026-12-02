@@ -1,0 +1,59 @@
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+
+export type WorkspaceErrorCode =
+  | "WORKSPACE_ROOT_NOT_FOUND"
+  | "WORKSPACE_ROOT_NOT_DIRECTORY"
+  | "INVALID_TSCONFIG_PATH"
+  | "SYMLINK_ESCAPE"
+  | "WORKSPACE_IO_ERROR";
+
+export interface WorkspaceError {
+  readonly code: WorkspaceErrorCode;
+  readonly message: string;
+}
+
+export type WorkspaceHealthStatus = "healthy" | "degraded" | "unhealthy";
+
+export type WorkspaceRevisionDegradedReason =
+  | "not_a_git_repository"
+  | "git_unavailable"
+  | "git_command_failed";
+
+export type WorkspaceRevision =
+  | {
+      readonly kind: "git";
+      readonly value: string;
+      readonly dirty: boolean;
+      readonly gitScope: "repo-root" | "subdirectory";
+    }
+  | {
+      readonly kind: "content-hash";
+      readonly value: string;
+      readonly degradedReason: WorkspaceRevisionDegradedReason;
+    };
+
+export interface WorkspaceDescriptor {
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly tsconfigPath: WorkspacePath | null;
+  readonly revision: WorkspaceRevision;
+}
+
+export type WorkspaceHealthCheckId = "workspace_root" | "tsconfig" | "git_repository";
+
+export interface WorkspaceHealthCheck {
+  readonly id: WorkspaceHealthCheckId;
+  readonly status: "pass" | "warn" | "fail";
+  readonly message: string;
+}
+
+export interface WorkspaceDoctorReport {
+  readonly descriptor: WorkspaceDescriptor;
+  readonly status: WorkspaceHealthStatus;
+  readonly checks: readonly WorkspaceHealthCheck[];
+}
+
+export interface InspectWorkspaceInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+}
