@@ -1,0 +1,27 @@
+{
+  "name": "refact-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only architecture analysis and conservative rollback-safe micro-refactoring tool for TypeScript projects.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:arch": "depcruise src --config .dependency-cruiser.cjs && eslint --no-error-on-unmatched-pattern \"src/**/public.ts\"",
+    "test": "vitest run",
+    "check": "npm run lint:arch && npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "dependency-cruiser": "^18.9.0",
+    "eslint": "^10.16.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

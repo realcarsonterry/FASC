@@ -1,0 +1,80 @@
+# ARCHITECTURE.md — `refact-mcp` 活架构文档
+
+> 本文档与 [AGENTS.md](./AGENTS.md) 保持一致，记录 `refact-mcp` 的模块拓扑、单向依赖规则、公开 API 契约与 v1 边界。若文档与代码发生冲突，以代码为准并同步修正文档。
+
+---
+
+## 1. 模块拓扑
+
+```text
+src/
+├── shared/                 # 极小值对象（WorkspacePath, SymbolId, Result），零外部依赖
+├── platform/               # 纯技术底座（无业务规则，可被多模块复用）
+│   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、原子写入
+│   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
+│   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
+│   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
+│   └── config/             # 客户端配置文件读写与备份
+├── modules/                # 5 个高内聚业务模块（跨模块仅允许经由 public.ts 访问）
+│   ├── workspace/          # 工作区身份、健康检查、revision 指纹
+│   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown
+│   ├── refactoring/        # 支持/拒绝矩阵、Move/Rename 计划生成、AST 应用与回执
+│   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
+│   └── verification/       # 验证策略、Typecheck / Public API / Project Test 门禁与报告
+├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（拥有窄端口）
+├── adapters/
+│   ├── cli/                # 薄 CLI 入口（参数校验、调用 workflows、格式化、退出码）
+│   └── mcp/                # 薄 MCP 入口（Zod 校验、调用 workflows、协议输出、stderr 日志）
+└── composition/            # 唯一组合根（装配具体基础设施实现，不含业务逻辑）
+```
+
+> **目录演进原则**：按里程碑按需创建子目录，不提前建立空壳目录或空透传文件；仅在模块存在纯算法/状态机时创建 `domain/`。
+
+---
+
+## 2. 单向依赖规则表（由 `.dependency-cruiser.cjs` 强制）
+
+| 源层 / 模块 | 允许依赖 | 明确禁止 |
+|---|---|---|
+| 全局（`src/**`） | 单向无环依赖 | 任何循环依赖（含经由 `public.ts` 形成的隐式环） |
+| `src/shared/` | 仅限 `src/shared/` 内部 | `platform/`、`modules/`、`workflows/`、`adapters/`、`composition/`、所有 Node 内置模块与第三方 npm 包 |
+| `src/platform/` | `src/shared/`、`src/platform/`、Node 与基础设施依赖 | `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/` |
+| `src/modules/*/domain/` | `src/shared/`、同模块 `domain/` 纯逻辑 | `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`src/platform/`、`src/adapters/`、`src/composition/` |
+| `src/modules/<A>/` | 同模块内部文件、`src/shared/`、`src/platform/`、登记的单向 `src/modules/<B>/public.ts` | 任何跨模块 deep import（绕过 `public.ts`）、`src/workflows/`、`src/adapters/`、`src/composition/` |
+| `src/workflows/` | `src/shared/`、`src/modules/*/public.ts`（优先依赖窄端口） | `src/modules/*/<internal>`、`src/adapters/`、`src/composition/` |
+| `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/composition/` |
+| `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/composition/` |
+| `src/composition/` | 各层具体实现与 `public.ts`（唯一装配根） | 禁止循环依赖、禁止跨模块 deep import |
+
+### 已登记的跨模块单向依赖
+
+- 当前里程碑（M0）：**无**。后续若某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+
+---
+
+## 3. 公开 API 规则（`public.ts` 契约）
+
+1. **唯一跨模块入口**：任意业务模块 `src/modules/<x>` 对外只暴露 `src/modules/<x>/public.ts`，所有外部导入必须指向该文件（对应 ESM `.js` 扩展名导入同样受校验）。
+2. **严格禁止 `export *`**：任何 `**/public.ts` 禁止出现 `export *`（`ExportAllDeclaration`），必须显式列出全部导出符号与类型，由 `eslint.config.js` 与 `npm run lint:arch` 双重强制。
+3. **禁止泄漏底层类型**：严禁在 `public.ts` 中导出 `ts-morph`、`node:fs`、Git CLI 或 MCP SDK 的类型；跨模块路径统一使用工作区相对 POSIX 路径（`/`）。
+4. **可预期失败显式建模**：跨模块接口的预期业务失败必须返回判别联合结果（Discriminated Union）或带稳定 `code` 的领域错误。
+
+---
+
+## 4. 双门禁与排除说明
+
+- **耦合门禁（`npm run lint:arch`）**：运行 `dependency-cruiser`（`.dependency-cruiser.cjs`）校验全局无环、层间隔离与 `public.ts` 封装，并对 `src/**/public.ts` 运行 ESLint `export *` 检查。
+- **内聚与复杂度门禁（`npm run lint`）**：运行 `eslint.config.js`，强制 `no-explicit-any`、`ban-ts-comment`、`no-empty`、`complexity <= 15`、`max-lines-per-function <= 70`、`max-lines <= 350`。
+- **显式排除边界**：
+  - `fixtures/`：被 `.dependency-cruiser.cjs`、`eslint.config.js`、`tsconfig.json` 排除，因其刻意包含循环依赖、动态 `import(expr)` 与显式 `any`，用于分析与重构测试夹具。
+  - `tests/`：被 `.dependency-cruiser.cjs` 与 `tsconfig.build.json` 排除（并在 ESLint 中仅放宽单文件/单函数行数上限），因其属于测试套件而非生产模块拓扑。
+
+---
+
+## 5. v1 明确非目标
+
+- 不支持 TypeScript 以外的编程语言；不承诺覆盖任意 TypeScript 语法（不确定场景一律 fail-closed 拒绝）。
+- 不声称子进程或 Git Worktree 构成操作系统级安全沙箱。
+- 不声称有限测试或 Public API 对比可以数学证明“100% 零行为变化”。
+- v1 不包含 Golden Master 独立 Worker、不做文件持久化 Evidence 迁移、不做带指纹的 Cursor 分页（归入 v2）。
+- 未经用户显式授权，不执行目标仓库的 `npm test` / `npm install` / lifecycle scripts，不自动 `git push` 或破坏性清理用户仓库。

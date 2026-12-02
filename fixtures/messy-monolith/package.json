@@ -1,0 +1,10 @@
+{
+  "name": "messy-monolith-fixture",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-contained offline TypeScript monolith fixture with deliberate architecture smells.",
+  "scripts": {
+    "test": "node --test tests/godService.test.ts"
+  }
+}
