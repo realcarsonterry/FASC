@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AnalyzeWorkspaceReport } from "../../src/workflows/analyze-workspace/index.js";
 import type { PlanRefactorReport } from "../../src/workflows/plan-refactor/index.js";
+import type { VerifyWorkspaceReport } from "../../src/workflows/verify-workspace/index.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../..");
@@ -186,4 +187,46 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(textRun.stdout).toContain("Safe Micro-Refactor Steps");
     assertNoHostAbsolutePathLeak(textRun.stdout);
   });
+
+  it("runs `verify --json` requiring approval by default and passes with `--allow-exec`, with zero absolute path leaks", () => {
+    const defaultJson = runCompiledCli(["verify", MESSY_MONOLITH_REL, "--json"]);
+    expect(defaultJson.status).toBe(1);
+    expect(defaultJson.stderr).toBe("");
+    assertNoHostAbsolutePathLeak(defaultJson.stdout);
+
+    const parsedDefault = JSON.parse(defaultJson.stdout) as VerifyWorkspaceReport;
+    expect(parsedDefault.schemaVersion).toBe("1.0");
+    expect(parsedDefault.workspace.name).toBe("messy-monolith");
+    expect(parsedDefault.verification.decision).toBe("requires_human_approval");
+    expect(parsedDefault.verification.gates.map((g) => [g.gateId, g.status])).toEqual([
+      ["typecheck", "passed"],
+      ["public_api", "skipped"],
+      ["project_tests", "needs_approval"],
+    ]);
+
+    const defaultText = runCompiledCli(["verify", MESSY_MONOLITH_REL]);
+    expect(defaultText.status).toBe(1);
+    expect(defaultText.stderr).toBe("");
+    expect(defaultText.stdout).toContain("Decision: requires_human_approval");
+    expect(defaultText.stdout).toContain("--allow-exec");
+    assertNoHostAbsolutePathLeak(defaultText.stdout);
+
+    const authorizedJson = runCompiledCli([
+      "verify",
+      MESSY_MONOLITH_REL,
+      "--allow-exec",
+      "--json",
+    ]);
+    expect(authorizedJson.status, authorizedJson.stderr).toBe(0);
+    expect(authorizedJson.stderr).toBe("");
+    assertNoHostAbsolutePathLeak(authorizedJson.stdout);
+
+    const parsedAuthorized = JSON.parse(authorizedJson.stdout) as VerifyWorkspaceReport;
+    expect(parsedAuthorized.verification.decision).toBe("safe_to_commit");
+    expect(parsedAuthorized.verification.gates.map((g) => [g.gateId, g.status])).toEqual([
+      ["typecheck", "passed"],
+      ["public_api", "skipped"],
+      ["project_tests", "passed"],
+    ]);
+  }, 30_000);
 });

@@ -48,9 +48,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M3）：**无**（`modules/workspace`、`modules/analysis` 与 `modules/sandbox` 零直接耦合；后续业务编排统一经由 `workflows/` 协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M4）：**无**（`modules/workspace`、`modules/analysis`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M3）
+### 当前真实模块依赖图（M4）
 
 ```mermaid
 flowchart LR
@@ -58,14 +58,20 @@ flowchart LR
   cliEntry --> cli["adapters/cli"]
   createApp --> wfAnalyze["workflows/analyze-workspace"]
   createApp --> wfPlan["workflows/plan-refactor"]
+  createApp --> wfVerify["workflows/verify-workspace"]
   createApp --> wsPub["modules/workspace/public.ts"]
   createApp --> anPub["modules/analysis/public.ts"]
+  createApp --> vfPub["modules/verification/public.ts"]
   cli --> wfAnalyze
   cli --> wfPlan
+  cli --> wfVerify
   wfAnalyze -. "type-only" .-> wsPub
   wfAnalyze -. "type-only" .-> anPub
   wfPlan -. "type-only" .-> wsPub
   wfPlan --> anPub
+  wfVerify -. "type-only" .-> wsPub
+  wfVerify -. "type-only" .-> anPub
+  wfVerify --> vfPub
   wsPub --> platFs["platform/fs"]
   wsPub --> platGit["platform/git-cli"]
   anPub --> anDomain["modules/analysis/domain"]
@@ -74,7 +80,10 @@ flowchart LR
   sbPub["modules/sandbox/public.ts"] --> sbDomain["modules/sandbox/domain"]
   sbPub --> platFs
   sbPub --> platGit
-  platGit --> platProc["platform/process"]
+  vfPub --> vfDomain["modules/verification/domain"]
+  vfPub --> platFs
+  vfPub --> platProc["platform/process"]
+  platGit --> platProc
   platGit --> shared["shared"]
   platProc --> shared
   platTs --> platFs
@@ -82,8 +91,10 @@ flowchart LR
   platFs --> shared
   anDomain --> shared
   sbDomain --> shared
+  vfDomain --> shared
   wfAnalyze --> shared
   wfPlan --> shared
+  wfVerify --> shared
   cli --> shared
 ```
 
@@ -100,8 +111,11 @@ flowchart LR
     - 纯领域层（`domain/transactionStateMachine.ts` 11 态判别联合与显式转移矩阵、`InvalidTransitionError`、`domain/dependencyStrategy.ts` fail-closed 策略校验）；
     - 运行期组件（实例级 `repoWriteLock.ts`、受管临时根二次校验 `managedTempRoot.ts`、`worktreeDependencyResolver.ts`、`transactionCommit.ts`、`sandboxTransaction.ts`、`sandboxManager.ts` 与纯出口 `public.ts`）；
     - 详见 [ADR-0001: Worktree 依赖解析策略与安全边界](./docs/adr/ADR-0001-worktree-dependencies.md)。
-  - `src/workflows/`：`analyze-workspace/` 与 `plan-refactor/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常。
-  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
+  - `src/modules/verification/`：
+    - 纯领域层（`domain/verificationTypes.ts` 门禁 5 态与汇总 4 态决策、`VerificationPolicy`、`ExecutionAuthorization` 能力令牌；`domain/aggregateDecision.ts` 零 I/O 严格聚合规则；`domain/typeCheckDiff.ts` 行号无关稳定键多重集诊断 diff；`domain/publicApiDiff.ts` 编译器指纹校验与 `added`/`removed`/`changed` 分类）；
+    - 三道独立门禁与流水线（`ports.ts` 结构化窄端口、`gates/typeCheckGate.ts`、`gates/publicApiGate.ts`、`gates/projectTestScriptInspector.ts` + `gates/projectTestGate.ts` 跨平台无 shell `npm-cli.js` 定位与 `platform/process` 受控执行、`verificationPipeline.ts` 顺序调度/fail-fast 短路/异常隔离，唯一公开出口 `public.ts`）。
+  - `src/workflows/`：`analyze-workspace/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常。
+  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
 
 ---
 

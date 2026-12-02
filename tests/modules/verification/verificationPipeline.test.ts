@@ -1,0 +1,136 @@
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_REFACTOR_VERIFICATION_POLICY,
+  runVerificationPipeline,
+} from "../../../src/modules/verification/public.js";
+import type {
+  VerificationDiagnosticsSnapshot,
+  VerificationPublicApiSnapshot,
+} from "../../../src/modules/verification/public.js";
+import { ok } from "../../../src/shared/result.js";
+import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
+
+const FIXTURE_DIR = path.resolve(process.cwd(), "fixtures/messy-monolith");
+
+function wsPath(raw: string) {
+  const parsed = createWorkspacePath(raw);
+  if (!parsed.ok) {
+    throw new Error(`Invalid path: ${raw}`);
+  }
+  return parsed.value;
+}
+
+const CLEAN_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
+  summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
+  diagnostics: [],
+};
+
+const FAILING_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
+  summary: { total: 1, errorCount: 1, warningCount: 0, suggestionCount: 0, messageCount: 0 },
+  diagnostics: [
+    {
+      code: 2322,
+      category: "error",
+      message: "Type 'string' is not assignable to type 'number'.",
+      file: wsPath("src/index.ts"),
+      position: { line: 1, column: 1 },
+    },
+  ],
+};
+
+const SAMPLE_API: VerificationPublicApiSnapshot = {
+  schemaVersion: "1.0",
+  entryFiles: [wsPath("src/index.ts")],
+  typeScriptVersion: "6.0.3",
+  compilerOptionsFingerprint: { hash: "same", options: { strict: true } },
+  exportCount: 1,
+  exports: [
+    {
+      entryFile: wsPath("src/index.ts"),
+      name: "hello",
+      category: "value",
+      signature: "() => string",
+    },
+  ],
+};
+
+describe("verification/verificationPipeline", () => {
+  it("runs enabled gates in order and short-circuits remaining gates when failFast is enabled", async () => {
+    const publicApiSpy = vi.fn(() => ok(SAMPLE_API));
+    const report = await runVerificationPipeline({
+      workspacePath: FIXTURE_DIR,
+      policy: {
+        ...DEFAULT_REFACTOR_VERIFICATION_POLICY,
+        failFast: true,
+      },
+      typeDiagnosticsProvider: {
+        collectBaseline: () => ok(CLEAN_DIAGNOSTICS),
+        collectCandidate: () => ok(FAILING_DIAGNOSTICS),
+      },
+      publicApiProvider: {
+        captureBaseline: () => ok(SAMPLE_API),
+        captureCandidate: publicApiSpy,
+      },
+    });
+
+    expect(report.decision).toBe("blocked");
+    expect(publicApiSpy).not.toHaveBeenCalled();
+    expect(report.gates.map((g) => [g.gateId, g.status, g.reasonCode])).toEqual([
+      ["typecheck", "failed", "NEW_TYPE_ERRORS"],
+      ["public_api", "skipped", "SHORT_CIRCUITED"],
+      ["project_tests", "skipped", "SHORT_CIRCUITED"],
+    ]);
+  });
+
+  it("captures unexpected exceptions thrown by a gate provider as structured inconclusive reports", async () => {
+    const report = await runVerificationPipeline({
+      workspacePath: FIXTURE_DIR,
+      policy: {
+        ...DEFAULT_REFACTOR_VERIFICATION_POLICY,
+        gates: {
+          typecheck: { enabled: true, required: true },
+          public_api: { enabled: true, required: true },
+          project_tests: { enabled: false, required: false },
+        },
+      },
+      typeDiagnosticsProvider: {
+        collectCandidate: () => {
+          throw new Error("Simulated compiler crash");
+        },
+      },
+      publicApiProvider: {
+        captureBaseline: () => ok(SAMPLE_API),
+        captureCandidate: () => ok(SAMPLE_API),
+      },
+    });
+
+    expect(report.decision).toBe("inconclusive");
+    expect(report.gates[0]?.gateId).toBe("typecheck");
+    expect(report.gates[0]?.status).toBe("inconclusive");
+    expect(report.gates[0]?.reasonCode).toBe("GATE_UNEXPECTED_ERROR");
+    expect(report.gates[0]?.summary).toContain("Simulated compiler crash");
+    expect(report.gates[1]?.status).toBe("passed");
+  });
+
+  it("fails closed as inconclusive when an enabled gate has no injected provider", async () => {
+    const report = await runVerificationPipeline({
+      workspacePath: FIXTURE_DIR,
+      policy: {
+        ...DEFAULT_REFACTOR_VERIFICATION_POLICY,
+        gates: {
+          typecheck: { enabled: true, required: true },
+          public_api: { enabled: true, required: true },
+          project_tests: { enabled: false, required: false },
+        },
+      },
+    });
+
+    expect(report.decision).toBe("inconclusive");
+    expect(report.gates.map((g) => g.status)).toEqual(["inconclusive", "inconclusive"]);
+    expect(report.gates.map((g) => g.reasonCode)).toEqual([
+      "DIAGNOSTICS_UNAVAILABLE",
+      "PUBLIC_API_UNAVAILABLE",
+    ]);
+  });
+});

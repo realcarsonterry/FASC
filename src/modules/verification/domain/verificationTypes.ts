@@ -1,0 +1,287 @@
+import type { WorkspacePath } from "../../../shared/workspacePath.js";
+
+export type VerificationGateId = "typecheck" | "public_api" | "project_tests";
+
+export type GateStatus =
+  | "passed"
+  | "failed"
+  | "skipped"
+  | "needs_approval"
+  | "inconclusive";
+
+export type VerificationDecision =
+  | "safe_to_commit"
+  | "blocked"
+  | "requires_human_approval"
+  | "inconclusive";
+
+export type GateReasonCode =
+  | "PASSED"
+  | "BASELINE_ERRORS_DISCLOSED"
+  | "NEW_TYPE_ERRORS"
+  | "STANDALONE_TYPE_ERRORS"
+  | "DIAGNOSTICS_UNAVAILABLE"
+  | "NO_BASELINE_SNAPSHOT"
+  | "PUBLIC_API_ENTRY_NOT_FOUND"
+  | "PUBLIC_API_UNAVAILABLE"
+  | "COMPILER_FINGERPRINT_MISMATCH"
+  | "BREAKING_PUBLIC_API_CHANGE"
+  | "PUBLIC_API_ADDED_EXPORTS"
+  | "NO_TEST_SCRIPT"
+  | "DEFAULT_NPM_PLACEHOLDER"
+  | "INVALID_PACKAGE_JSON"
+  | "EXECUTION_AUTHORIZATION_REQUIRED"
+  | "TEST_EXIT_NON_ZERO"
+  | "TEST_TIMEOUT"
+  | "TEST_ABORTED"
+  | "TEST_RUNNER_UNAVAILABLE"
+  | "WORKSPACE_BOUNDARY_ERROR"
+  | "SHORT_CIRCUITED"
+  | "GATE_UNEXPECTED_ERROR";
+
+export interface ExecutionAuthorization {
+  readonly granted: true;
+  readonly scope: "project_test_execution";
+  readonly grantedBy: string;
+  readonly reason?: string;
+}
+
+export interface GatePolicyRule {
+  readonly enabled: boolean;
+  readonly required: boolean;
+}
+
+export interface VerificationPolicy {
+  readonly gates: {
+    readonly typecheck: GatePolicyRule;
+    readonly public_api: GatePolicyRule;
+    readonly project_tests: GatePolicyRule;
+  };
+  readonly failFast: boolean;
+  readonly typecheck: {
+    readonly failOnBaselineErrors: boolean;
+  };
+  readonly publicApi: {
+    readonly failOnAddedExports: boolean;
+  };
+  readonly projectTests: {
+    readonly timeoutMs: number;
+    readonly maxStdoutBytes: number;
+    readonly maxStderrBytes: number;
+    readonly summaryMaxChars: number;
+  };
+}
+
+export const DEFAULT_REFACTOR_VERIFICATION_POLICY: VerificationPolicy = {
+  gates: {
+    typecheck: { enabled: true, required: true },
+    public_api: { enabled: true, required: true },
+    project_tests: { enabled: true, required: true },
+  },
+  failFast: false,
+  typecheck: {
+    failOnBaselineErrors: false,
+  },
+  publicApi: {
+    failOnAddedExports: false,
+  },
+  projectTests: {
+    timeoutMs: 60_000,
+    maxStdoutBytes: 256 * 1024,
+    maxStderrBytes: 256 * 1024,
+    summaryMaxChars: 4_000,
+  },
+};
+
+export const STANDALONE_VERIFY_POLICY: VerificationPolicy = {
+  ...DEFAULT_REFACTOR_VERIFICATION_POLICY,
+  gates: {
+    typecheck: { enabled: true, required: true },
+    public_api: { enabled: true, required: false },
+    project_tests: { enabled: true, required: true },
+  },
+};
+
+export const VERIFICATION_LIMITATIONS: readonly string[] = [
+  "Passing typecheck, public API diff, and project tests provides bounded evidence and cannot mathematically prove 100% behavioral equivalence.",
+  "Subprocess execution isolates environment variables and bounds output/time, but is not an OS-level security sandbox.",
+];
+
+export interface VerificationSourcePosition {
+  readonly line: number;
+  readonly column: number;
+}
+
+export type VerificationDiagnosticCategory =
+  | "error"
+  | "warning"
+  | "suggestion"
+  | "message";
+
+export interface VerificationTypeDiagnostic {
+  readonly code: number;
+  readonly category: VerificationDiagnosticCategory;
+  readonly message: string;
+  readonly file: WorkspacePath | null;
+  readonly position: VerificationSourcePosition | null;
+}
+
+export interface VerificationDiagnosticsSummary {
+  readonly total: number;
+  readonly errorCount: number;
+  readonly warningCount: number;
+  readonly suggestionCount: number;
+  readonly messageCount: number;
+}
+
+export interface VerificationDiagnosticsSnapshot {
+  readonly summary: VerificationDiagnosticsSummary;
+  readonly diagnostics: readonly VerificationTypeDiagnostic[];
+}
+
+export type VerificationExportCategory = "value" | "type" | "value-and-type";
+
+export interface VerificationPublicApiExportEntry {
+  readonly entryFile: WorkspacePath;
+  readonly name: string;
+  readonly category: VerificationExportCategory;
+  readonly signature: string;
+}
+
+export interface VerificationCompilerFingerprint {
+  readonly hash: string;
+  readonly options: object;
+}
+
+export interface VerificationPublicApiSnapshot {
+  readonly schemaVersion: "1.0";
+  readonly entryFiles: readonly WorkspacePath[];
+  readonly typeScriptVersion: string;
+  readonly compilerOptionsFingerprint: VerificationCompilerFingerprint;
+  readonly exportCount: number;
+  readonly exports: readonly VerificationPublicApiExportEntry[];
+}
+
+export interface TypeCheckDiffResult {
+  readonly mode: "diff" | "standalone";
+  readonly baselineErrorCount: number | null;
+  readonly candidateErrorCount: number;
+  readonly preExistingErrors: readonly VerificationTypeDiagnostic[];
+  readonly newErrors: readonly VerificationTypeDiagnostic[];
+  readonly resolvedErrors: readonly VerificationTypeDiagnostic[];
+  readonly candidateWarningCount: number;
+}
+
+export interface PublicApiExportChange {
+  readonly entryFile: WorkspacePath;
+  readonly name: string;
+  readonly beforeCategory: VerificationExportCategory;
+  readonly afterCategory: VerificationExportCategory;
+  readonly beforeSignature: string;
+  readonly afterSignature: string;
+}
+
+export interface CompilerMismatchInfo {
+  readonly baselineTypeScriptVersion: string;
+  readonly candidateTypeScriptVersion: string;
+  readonly baselineFingerprintHash: string;
+  readonly candidateFingerprintHash: string;
+  readonly changedCompilerOptions: readonly string[];
+}
+
+export interface PublicApiDiffResult {
+  readonly comparable: boolean;
+  readonly compilerMismatch: CompilerMismatchInfo | null;
+  readonly added: readonly VerificationPublicApiExportEntry[];
+  readonly removed: readonly VerificationPublicApiExportEntry[];
+  readonly changed: readonly PublicApiExportChange[];
+}
+
+export interface TypeCheckGateDetails {
+  readonly kind: "typecheck";
+  readonly mode: "diff" | "standalone";
+  readonly baselineErrorCount: number | null;
+  readonly candidateErrorCount: number;
+  readonly preExistingErrorCount: number;
+  readonly newErrorCount: number;
+  readonly resolvedErrorCount: number;
+  readonly newErrors: readonly VerificationTypeDiagnostic[];
+  readonly baselineDisclosed: boolean;
+}
+
+export interface PublicApiGateDetails {
+  readonly kind: "public_api";
+  readonly mode: "diff" | "baseline_missing";
+  readonly candidateExportCount: number | null;
+  readonly added: readonly VerificationPublicApiExportEntry[];
+  readonly removed: readonly VerificationPublicApiExportEntry[];
+  readonly changed: readonly PublicApiExportChange[];
+  readonly compilerMismatch: CompilerMismatchInfo | null;
+}
+
+export interface ProjectTestEnvironmentFingerprint {
+  readonly platform: string;
+  readonly nodeVersion: string;
+  readonly allowedEnvKeys: readonly string[];
+  readonly overrideEnvKeys: readonly string[];
+}
+
+export interface ProjectTestGateDetails {
+  readonly kind: "project_tests";
+  readonly scriptPresent: boolean;
+  readonly testScript: string | null;
+  readonly authorized: boolean;
+  readonly commandDisplay: string | null;
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  readonly terminationReason: "completed" | "timed_out" | "aborted" | null;
+  readonly timedOut: boolean;
+  readonly durationMs: number | null;
+  readonly stdoutTruncated: boolean;
+  readonly stderrTruncated: boolean;
+  readonly stdoutSummary: string;
+  readonly stderrSummary: string;
+  readonly environmentFingerprint: ProjectTestEnvironmentFingerprint | null;
+}
+
+export type VerificationGateDetails =
+  | TypeCheckGateDetails
+  | PublicApiGateDetails
+  | ProjectTestGateDetails;
+
+export interface VerificationGateReport {
+  readonly gateId: VerificationGateId;
+  readonly status: GateStatus;
+  readonly reasonCode: GateReasonCode;
+  readonly summary: string;
+  readonly durationMs: number;
+  readonly warnings: readonly string[];
+  readonly details: VerificationGateDetails;
+}
+
+export interface DecisionAggregationResult {
+  readonly decision: VerificationDecision;
+  readonly reason: string;
+  readonly requiredGates: readonly VerificationGateId[];
+  readonly blockingGates: readonly VerificationGateId[];
+  readonly approvalPendingGates: readonly VerificationGateId[];
+  readonly inconclusiveOrMissingGates: readonly VerificationGateId[];
+  readonly optionalCaveats: readonly string[];
+}
+
+export interface VerificationReport {
+  readonly schemaVersion: "1.0";
+  readonly decision: VerificationDecision;
+  readonly decisionReason: string;
+  readonly policy: VerificationPolicy;
+  readonly gates: readonly VerificationGateReport[];
+  readonly summary: {
+    readonly totalGates: number;
+    readonly passed: number;
+    readonly failed: number;
+    readonly skipped: number;
+    readonly needsApproval: number;
+    readonly inconclusive: number;
+  };
+  readonly limitations: readonly string[];
+}

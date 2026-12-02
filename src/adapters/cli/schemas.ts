@@ -7,3 +7,9 @@ export const workspaceCommandArgsSchema = z.object({
 });
 
 export type WorkspaceCommandArgs = z.infer<typeof workspaceCommandArgsSchema>;
+
+export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  allowExec: z.boolean().default(false),
+});
+
+export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;

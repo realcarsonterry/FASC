@@ -1,4 +1,5 @@
 import { openAnalysisSession } from "../modules/analysis/public.js";
+import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { Result } from "../shared/result.js";
 import {
@@ -20,6 +21,13 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../workflows/plan-refactor/index.js";
+import { runVerifyWorkspace } from "../workflows/verify-workspace/index.js";
+import type {
+  VerifyWorkflowError,
+  VerifyWorkspaceInput,
+  VerifyWorkspacePorts,
+  VerifyWorkspaceReport,
+} from "../workflows/verify-workspace/index.js";
 
 export interface Application {
   doctorWorkspace(
@@ -31,6 +39,9 @@ export interface Application {
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
+  verifyWorkspace(
+    input: VerifyWorkspaceInput,
+  ): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;
 }
 
 export function createApplication(): Application {
@@ -42,10 +53,16 @@ export function createApplication(): Application {
     inspectWorkspace,
     openAnalysisSession,
   };
+  const verifyPorts: VerifyWorkspacePorts = {
+    inspectWorkspace,
+    openAnalysisSession,
+    runVerificationPipeline,
+  };
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
     analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
     planRefactor: (input) => runPlanRefactor(planPorts, input),
+    verifyWorkspace: (input) => runVerifyWorkspace(verifyPorts, input),
   };
 }

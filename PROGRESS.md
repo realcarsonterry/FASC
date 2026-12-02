@@ -12,6 +12,40 @@
 | M1 | 第 1 条纵向切片：只读工作区、依赖图/盲区分析与 CLI doctor/analyze | 已完成 | 36 模块 0 架构违规、27 项测试与编译产物 CLI E2E 全部通过 |
 | M2 | 分析纵深切片：符号索引、语义引用、Public API 快照、类型诊断与安全规划 | 已完成 | 52 模块 0 架构违规、43 项测试与编译产物 CLI `plan --json` E2E 全部通过 |
 | M3 | 受控子进程与 Git Worktree 事务状态机 | 已完成 | 70 模块 0 架构违规、63 项测试（含真实临时 Git 仓库集成与进程树强杀）及完整 `npm run check` 全部通过 |
+| M4 | 多证据验证引擎与 CLI `verify` | 已完成 | 86 模块 0 架构违规、91 项测试（含 5×5×5 纯聚合矩阵、三道门禁、真实子进程超时/截断隔离与 CLI `verify` E2E）及完整 `npm run check` 全部通过 |
+
+---
+
+## M4：多证据验证引擎与 CLI `verify`
+
+### 交付范围
+- `src/modules/verification/domain/`（零 I/O）：
+  - `verificationTypes.ts`：门禁 5 态（`passed` | `failed` | `skipped` | `needs_approval` | `inconclusive`）、汇总 4 态决策（`safe_to_commit` | `blocked` | `requires_human_approval` | `inconclusive`）、`VerificationPolicy`（含 `DEFAULT_REFACTOR_VERIFICATION_POLICY` 与 `STANDALONE_VERIFY_POLICY`）、独立能力令牌 `ExecutionAuthorization` 与诚实边界声明 `VERIFICATION_LIMITATIONS`；
+  - `aggregateDecision.ts`：纯聚合规则与 fail-closed `isValidExecutionAuthorization`；
+  - `typeCheckDiff.ts`：基于稳定语义键（`file|category|code|message`，不依赖易漂移行号）的多重集诊断 diff；
+  - `publicApiDiff.ts`：TypeScript 版本与 `compilerOptions` 指纹一致性校验及 `added` / `removed` / `changed` 分类。
+- `src/modules/verification/`（零跨模块直接依赖，通过窄端口隔离）：
+  - `ports.ts`：`TypeDiagnosticsProviderPort`、`PublicApiProviderPort`、`ProcessRunnerPort`；
+  - `gates/typeCheckGate.ts`（Gate 1：对比基线与候选诊断，披露基线错误数，新增错误 > 0 必 `failed`）；
+  - `gates/publicApiGate.ts`（Gate 2：指纹不一致返 `inconclusive`，`removed`/`changed` 恒阻断，`added` 明确报告并按策略控制，独立无基线诚实返 `skipped`）；
+  - `gates/projectTestScriptInspector.ts` + `gates/projectTestGate.ts`（Gate 3：`workspaceBoundary` 边界校验、`package.json` 测试脚本探测、未授权返 `needs_approval` 且零执行、跨平台无 shell `npm-cli.js` 定位与 `platform/process` 受控执行，预留 `envOverrides` 与 `signal`）；
+  - `verificationPipeline.ts`（顺序执行、支持 `failFast` 短路、未预期异常隔离为结构化 `inconclusive`）与唯一公开出口 `public.ts`（显式具名导出，禁 `export *`）。
+- `src/workflows/verify-workspace/`、`src/adapters/cli/`、`src/composition/createApplication.ts`：
+  - 新增 `verify-workspace` 窄端口编排（`index.ts` 显式具名导出，`AnalysisSession` 独占并在 `finally` 幂等释放）；
+  - CLI 新增 `verify <workspace> [--tsconfig <path>] [--allow-exec] [--json]` 与 `verifyFormatter.ts`（退出码：`safe_to_commit -> 0`，其余决策 `-> 1`，参数错误 `-> 2`）。
+- 测试：`tests/modules/verification/aggregateDecision.test.ts`（含 5×5×5 全组合 125 态矩阵）、`typeCheckGate.test.ts`、`publicApiGate.test.ts`、`projectTestGate.test.ts`、`verificationPipeline.test.ts`、`tests/workflows/verifyWorkspace.integration.test.ts`，以及扩展 `tests/cli/cli.e2e.test.ts`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (86 modules, 353 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓满足 `max-lines <= 350`、`max-lines-per-function <= 70`、`complexity <= 15`） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 21 files, 91 passed（含 125 态聚合矩阵、行号无关诊断 diff、指纹不一致拦截、子进程超时强杀、输出截断且零父进程 stdout 污染与 CLI `verify` E2E） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
+| `node dist/composition/cliEntry.js verify fixtures/messy-monolith` | PASSED | 退出码 1，`Decision: requires_human_approval`（`project_tests: NEEDS_APPROVAL`，明确提示 `--allow-exec`），无绝对路径泄漏 |
+| `node dist/composition/cliEntry.js verify fixtures/messy-monolith --allow-exec` | PASSED | 退出码 0，`Decision: safe_to_commit`（`typecheck: PASSED`、`public_api: SKIPPED`、`project_tests: PASSED`），诚实披露独立模式局限 |
 
 ---
 
