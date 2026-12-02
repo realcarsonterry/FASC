@@ -13,6 +13,34 @@
 | M2 | 分析纵深切片：符号索引、语义引用、Public API 快照、类型诊断与安全规划 | 已完成 | 52 模块 0 架构违规、43 项测试与编译产物 CLI `plan --json` E2E 全部通过 |
 | M3 | 受控子进程与 Git Worktree 事务状态机 | 已完成 | 70 模块 0 架构违规、63 项测试（含真实临时 Git 仓库集成与进程树强杀）及完整 `npm run check` 全部通过 |
 | M4 | 多证据验证引擎与 CLI `verify` | 已完成 | 86 模块 0 架构违规、91 项测试（含 5×5×5 纯聚合矩阵、三道门禁、真实子进程超时/截断隔离与 CLI `verify` E2E）及完整 `npm run check` 全部通过 |
+| M5 | 保守式 AST 原子变换引擎——`moveSymbol` | 已完成 | 102 模块 0 架构违规、103 项测试（含 `messy-monolith` 真实移动 + `tsc`/`node --test` 验证、3 种扩展名策略、`verbatimModuleSyntax` 与全量 fail-closed 拒绝矩阵）及完整 `npm run check` 全部通过 |
+
+---
+
+## M5：保守式 AST 原子变换引擎——`moveSymbol`
+
+### 交付范围
+- `docs/supported-transformations.md`：明确固化 v1 `moveSymbol` 支持范围、原文件自引用与导出保真规则、全量 fail-closed 拒绝矩阵与稳定错误码。
+- `src/platform/` 底座扩展：
+  - `fs/atomicWrite.ts`：`WorkspaceBoundary` 内安全建目录与二次逃逸校验、临时文件原子写入与失败清理、UTF-8 SHA-256 指纹与可注入 `WorkspaceFileWriter`；
+  - `ts-project/syntaxVerifier.ts`：一次性内存 `ts-morph` Project 对写后内容执行 TypeScript 语法诊断并确保释放（零 `ts-morph` 类型外泄）。
+- `src/modules/refactoring/`（零跨业务模块耦合，全文件 `<= 338` 行、函数 `<= 70` 行、复杂度 `<= 15`）：
+  - `domain/refactoringTypes.ts` + `domain/supportMatrix.ts`（零 I/O）：稳定 DTO、错误码、`TransformPlan`/`TransformReceipt`、支持/拒绝矩阵元数据与规范化 `planFingerprint` 序列化器；
+  - **单元 1（只读检查）**：`supportChecker.ts` + `targetPathValidator.ts` + `semanticGuards.ts` + `runtimePurityGuards.ts` + `localBindings.ts`（按 `SymbolId` 定位、校验 `sourceFingerprint`、支持矩阵、传递私有依赖链追踪且绝不自动加 `export`、模块可变状态读写/集合变更检测、位置敏感语义/顶层副作用检测、越界/大小写冲突/同名冲突拦截）；
+  - **单元 2（纯规划，零落盘）**：`movePlanner.ts` + `consumerReferenceScanner.ts` + `cycleGuard.ts`（遵循目标项目真实 `tsconfig` `moduleResolution`/`allowImportingTsExtensions` 与既有导入约定、模拟完整新边集（含 `source -> target`、`target -> source`/全部迁移依赖边与消费者边）检测新静态循环依赖、`preserveReExport: true` 默认保真且绝不导出原未导出符号、输出含 `planFingerprint` 的不可变 `TransformPlan`）；
+  - **单元 3（AST 导入/导出重写）**：`importRewriter.ts` + `astImportHelpers.ts`（纯 TypeScript AST 迁移声明与附着 JSDoc/注释，正确处理 `import type`/值导入/别名导入/命名空间导入/re-export、原文件自引用导入补齐与孤立导入精准清理）；
+  - **单元 4（执行与回执）**：`planApplier.ts` + 唯一公开出口 `public.ts`（校验 `planFingerprint` 与落盘前文件指纹、先完成全量内存 AST 计算后再经 `platform/fs` 原子落盘并记录 `writtenFilesBeforeFailure`、落盘后读回并调用 `syntaxVerifier` 重解析校验、输出不含源码的 `TransformReceipt`）。
+- 测试：`tests/modules/refactoring/moveSymbol.positive.test.ts`（5 项：临时复制 `fixtures/messy-monolith` 移动 `buildCustomerNotice` 保持 Public API 一致/`tsc --noEmit`/`node --test` 全过且未受影响文件字节级零变动；NodeNext `.js` 跨文件全形态引用更新；`verbatimModuleSyntax` 下 `interface`/`type` 迁移至已有目标文件；Bundler 无扩展名 `const` 迁移与原未导出纯符号不意外导出；原已导出自引用符号同时补齐本地 import 与 re-export）与 `tests/modules/refactoring/moveSymbol.negative.test.ts`（7 项：私有依赖与多跳依赖链、模块可变状态、9 类语法不支持、位置敏感语义与顶层副作用、越界/大小写/同名/直接与传递循环依赖/不安全命名空间与 `export *`、过期 `sourceFingerprint`/`planFingerprint`、模拟写异常 `FS_WRITE_FAILED` 与写后语法损坏 `POST_WRITE_PARSE_FAILED`）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (102 modules, 467 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（`refactoring/` 最大文件 338 行，全仓无复杂度/行数豁免滥用） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 23 files, 103 passed（含全部 12 项 M5 `moveSymbol` 正向/负向测试、临时复制 `fixtures/messy-monolith` 的 `tsc --noEmit` 与 `node --test`） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

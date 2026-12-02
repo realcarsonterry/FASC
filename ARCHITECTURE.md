@@ -48,9 +48,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M4）：**无**（`modules/workspace`、`modules/analysis`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M5）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M4）
+### 当前真实模块依赖图（M5）
 
 ```mermaid
 flowchart LR
@@ -77,6 +77,9 @@ flowchart LR
   anPub --> anDomain["modules/analysis/domain"]
   anPub --> platFs
   anPub --> platTs["platform/ts-project"]
+  rfPub["modules/refactoring/public.ts"] --> rfDomain["modules/refactoring/domain"]
+  rfPub --> platFs
+  rfPub --> platTs
   sbPub["modules/sandbox/public.ts"] --> sbDomain["modules/sandbox/domain"]
   sbPub --> platFs
   sbPub --> platGit
@@ -90,6 +93,7 @@ flowchart LR
   platTs --> shared
   platFs --> shared
   anDomain --> shared
+  rfDomain --> shared
   sbDomain --> shared
   vfDomain --> shared
   wfAnalyze --> shared
@@ -101,12 +105,16 @@ flowchart LR
 - **已落地模块与算法说明**：
   - `src/shared/`：`Result<T, E>`、品牌值对象 `WorkspacePath`（工作区相对 POSIX 路径）与 `SymbolId`（`sym:v1|<path>|<kind>|<name>[|<disambiguator>]`，零行号依赖、零外部依赖）。
   - `src/platform/`：
-    - `fs/workspaceBoundary.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验）；
+    - `fs/workspaceBoundary.ts` + `fs/atomicWrite.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验、边界内安全建目录、临时文件原子写入与 UTF-8 SHA-256 内容指纹）；
     - `process/`（`runProcess.ts` + `envSanitizer.ts` + `killProcessTree.ts`：`spawn(..., { shell: false })`、超时/AbortSignal 强杀整棵进程树、stdout/stderr 独立字节上限截断、最小环境变量白名单隔离）；
     - `git-cli/`（`gitClient.ts` + `gitCommandRunner.ts` + `gitParsers.ts` + 已收口至 `platform/process` 的 `readGitRevision.ts`：纯参数数组 Git 封装，含 `--untracked-files=all -z` 解析、detached HEAD 检测、显式路径暂存、`--no-verify` 提交、ff-only 合并与安全删分支）；
-    - `ts-project/`（单次隔离 `ts-morph` Project、白名单语义 `compilerOptions` 指纹、路径脱敏、顶层声明 `SymbolId` 注册与反查）。
+    - `ts-project/`（单次隔离 `ts-morph` Project、白名单语义 `compilerOptions` 指纹、路径脱敏、顶层声明 `SymbolId` 注册与反查、写后内存 AST 语法诊断 `syntaxVerifier.ts`）。
   - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）。
   - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、`ResidualUnknown`、自底向上微重构规划算法 `buildRefactorPlan`）+ 适配器层（依赖图、盲区扫描、顶层符号列表、TS Language Service 语义 `findReferences`、跨目录逐字节一致 Public API 快照、TS Compiler API 结构化诊断）+ `AnalysisSession`。
+  - `src/modules/refactoring/`：
+    - 纯领域层（`domain/refactoringTypes.ts`、`domain/supportMatrix.ts` 固化 v1 支持/拒绝矩阵、稳定错误码、规范化计划指纹序列化器，零 I/O）；
+    - 四个高内聚协作单元：`supportChecker.ts` + `targetPathValidator.ts` + `semanticGuards.ts` + `runtimePurityGuards.ts` + `localBindings.ts`（只读支持矩阵、私有依赖链、模块可变状态、位置敏感语义与路径/重名冲突校验）、`movePlanner.ts` + `consumerReferenceScanner.ts` + `cycleGuard.ts`（纯规划零落盘、遵循真实 `tsconfig` 扩展名策略、完整新边集静态循环依赖模拟、`TransformPlan` 与 `planFingerprint`）、`importRewriter.ts` + `astImportHelpers.ts`（AST 迁移声明/注释与 `import type`/值/别名/命名空间/re-export 重写）、`planApplier.ts`（指纹校验、全量内存计算后原子落盘、读回 AST 语法验证与无源码 `TransformReceipt`）及唯一公开出口 `public.ts`；
+    - 详见 [docs/supported-transformations.md](./docs/supported-transformations.md)。
   - `src/modules/sandbox/`：
     - 纯领域层（`domain/transactionStateMachine.ts` 11 态判别联合与显式转移矩阵、`InvalidTransitionError`、`domain/dependencyStrategy.ts` fail-closed 策略校验）；
     - 运行期组件（实例级 `repoWriteLock.ts`、受管临时根二次校验 `managedTempRoot.ts`、`worktreeDependencyResolver.ts`、`transactionCommit.ts`、`sandboxTransaction.ts`、`sandboxManager.ts` 与纯出口 `public.ts`）；
