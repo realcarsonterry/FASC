@@ -1,0 +1,90 @@
+import type { Result } from "../../shared/result.js";
+import type {
+  AnalyzeWorkspaceInput,
+  AnalyzeWorkspaceReport,
+  DoctorWorkspaceInput,
+  WorkflowError,
+  WorkspaceDoctorReport,
+} from "../../workflows/analyze-workspace/index.js";
+import type {
+  EvidenceError,
+  EvidenceSummaryPage,
+  GetEvidenceInput,
+  ListEvidenceSummaryInput,
+  RefactorEvidenceRecord,
+} from "../../workflows/evidence/index.js";
+import type {
+  ExecuteSafeRefactorStepInput,
+  SafeRefactorOutcome,
+} from "../../workflows/execute-safe-step/index.js";
+import type {
+  FindReferencesWorkflowInput,
+  FindReferencesWorkflowReport,
+  InspectSymbolsError,
+  ListSymbolsWorkflowInput,
+  ListSymbolsWorkflowReport,
+} from "../../workflows/inspect-symbols/index.js";
+import type {
+  PlanRefactorInput,
+  PlanRefactorReport,
+  PlanWorkflowError,
+} from "../../workflows/plan-refactor/index.js";
+import type { WorkspaceConcurrencyGuard } from "./concurrencyGuard.js";
+import type { McpReadCache } from "./readCache.js";
+
+export type McpToolErrorCode =
+  | "INVALID_ARGUMENTS"
+  | "WORKSPACE_BUSY"
+  | "MAX_CONCURRENCY_EXCEEDED"
+  | "REQUEST_CANCELLED"
+  | "SERVER_SHUTTING_DOWN"
+  | "UNEXPECTED_TOOL_ERROR";
+
+export interface McpApplication {
+  doctorWorkspace(
+    input: DoctorWorkspaceInput,
+  ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  analyzeWorkspace(
+    input: AnalyzeWorkspaceInput,
+  ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  listSymbols(
+    input: ListSymbolsWorkflowInput,
+  ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;
+  findReferences(
+    input: FindReferencesWorkflowInput,
+  ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
+  planRefactor(
+    input: PlanRefactorInput,
+  ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
+  executeSafeRefactorStep(
+    input: ExecuteSafeRefactorStepInput,
+  ): Promise<SafeRefactorOutcome>;
+  getEvidence(
+    input: GetEvidenceInput,
+  ): Result<RefactorEvidenceRecord, EvidenceError>;
+  listEvidenceSummaries(
+    input?: ListEvidenceSummaryInput,
+  ): Result<EvidenceSummaryPage, EvidenceError>;
+}
+
+export interface McpLogger {
+  info(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+}
+
+export interface McpServerOptions {
+  readonly serverName?: string;
+  readonly serverVersion?: string;
+  readonly maxCacheEntries?: number;
+  readonly maxConcurrentOperations?: number;
+  readonly shutdownDrainTimeoutMs?: number;
+  readonly logger?: McpLogger;
+}
+
+export interface McpToolContext {
+  readonly app: McpApplication;
+  readonly readCache: McpReadCache;
+  readonly guard: WorkspaceConcurrencyGuard;
+  readonly logger: McpLogger;
+}

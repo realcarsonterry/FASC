@@ -1,0 +1,163 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  ExecuteSafeRefactorStepInput,
+  SafeRefactorOutcome,
+  SafeRefactorTransformRequest,
+  UnknownApprovalRecord,
+} from "../../../workflows/execute-safe-step/index.js";
+import {
+  formatToolError,
+  formatToolJsonError,
+  formatToolSuccess,
+  formatUnexpectedToolError,
+  formatValidationError,
+} from "../responseFormatter.js";
+import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas.js";
+import type { ApplySafeRefactorArgs } from "../schemas.js";
+import type { McpToolContext } from "../types.js";
+
+function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransformRequest {
+  if (args.operation === "moveSymbol") {
+    return {
+      kind: "moveSymbol",
+      symbolId: args.symbolId,
+      targetFile: args.targetFile as string,
+      preserveReExport: args.preserveReExport ?? true,
+    };
+  }
+  return {
+    kind: "renameSymbol",
+    symbolId: args.symbolId,
+    newName: args.newName as string,
+  };
+}
+
+function mapApprovals(
+  approvals: ApplySafeRefactorArgs["approvedUnknowns"],
+): readonly UnknownApprovalRecord[] | undefined {
+  if (approvals === undefined || approvals.length === 0) {
+    return undefined;
+  }
+  return approvals.map((record) => ({
+    unknownId: record.unknownId,
+    sourceFingerprint: record.sourceFingerprint,
+    scope: record.scope,
+    approvedBy: record.approvedBy,
+    reason: record.reason,
+    ...(record.approvedAt !== undefined ? { approvedAt: record.approvedAt } : {}),
+  }));
+}
+
+function buildStepInput(
+  args: ApplySafeRefactorArgs,
+  signal: AbortSignal,
+): ExecuteSafeRefactorStepInput {
+  const approvals = mapApprovals(args.approvedUnknowns);
+  return {
+    targetPath: args.workspacePath,
+    transform: buildTransformRequest(args),
+    dryRun: args.dryRun ?? false,
+    signal,
+    ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+    ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
+    ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
+    ...(approvals !== undefined ? { approvals } : {}),
+    ...(args.allowProjectTestExecution === true
+      ? {
+          executionAuthorization: {
+            granted: true as const,
+            scope: "project_test_execution" as const,
+            grantedBy: "mcp:apply_safe_refactor_step",
+            reason:
+              args.testExecutionReason ??
+              "Explicitly authorized via MCP allowProjectTestExecution=true.",
+          },
+        }
+      : {}),
+  };
+}
+
+function formatRefactorOutcome(outcome: SafeRefactorOutcome): CallToolResult {
+  if (
+    outcome.status === "dry_run_ready" ||
+    outcome.status === "committed" ||
+    outcome.status === "committed_with_cleanup_warning"
+  ) {
+    return formatToolSuccess(outcome);
+  }
+  return formatToolJsonError(outcome);
+}
+
+async function handleApplySafeRefactorStep(
+  ctx: McpToolContext,
+  rawArgs: unknown,
+  signal: AbortSignal | undefined,
+): Promise<CallToolResult> {
+  const parsed = applySafeRefactorArgsSchema.safeParse(rawArgs);
+  if (!parsed.success) {
+    return formatValidationError(parsed.error);
+  }
+  const args = parsed.data;
+
+  try {
+    const doctorInput =
+      args.tsconfigPath !== undefined
+        ? { targetPath: args.workspacePath, tsconfigPath: args.tsconfigPath }
+        : { targetPath: args.workspacePath };
+
+    const doctor = await ctx.app.doctorWorkspace(doctorInput);
+    if (signal?.aborted === true) {
+      return formatToolError("REQUEST_CANCELLED", "Request was cancelled before transaction start.");
+    }
+    if (!doctor.ok) {
+      return formatToolError(doctor.error.code, doctor.error.message);
+    }
+
+    const workspaceKey = doctor.value.descriptor.workspaceId;
+    const leaseResult =
+      args.dryRun === true
+        ? ctx.guard.acquireRead(signal)
+        : ctx.guard.acquireWrite(workspaceKey, signal);
+    if (!leaseResult.ok) {
+      return formatToolError(leaseResult.error.code, leaseResult.error.message);
+    }
+    const lease = leaseResult.value;
+
+    try {
+      const outcome = await ctx.app.executeSafeRefactorStep(buildStepInput(args, lease.signal));
+      if (
+        outcome.status === "committed" ||
+        outcome.status === "committed_with_cleanup_warning"
+      ) {
+        ctx.readCache.invalidateWorkspace(workspaceKey);
+        if (outcome.workspace.workspaceId !== workspaceKey) {
+          ctx.readCache.invalidateWorkspace(outcome.workspace.workspaceId);
+        }
+      }
+      return formatRefactorOutcome(outcome);
+    } finally {
+      lease.release();
+    }
+  } catch (error: unknown) {
+    return formatUnexpectedToolError(error, ctx.logger, "apply_safe_refactor_step");
+  }
+}
+
+export function registerRefactorTool(server: McpServer, ctx: McpToolContext): void {
+  server.registerTool(
+    "apply_safe_refactor_step",
+    {
+      description:
+        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Executes conservative moveSymbol or renameSymbol in an isolated temporary Git worktree, verifies TypeScript diagnostics, Public API preservation, and ONLY executes the target project's package.json test script when allowProjectTestExecution is explicitly true. Fast-forward merges to the main workspace only if all required gates pass; otherwise rolls back cleanly. Never runs git push or npm install. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
+      inputSchema: applySafeRefactorWireSchema,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (args, extra) => handleApplySafeRefactorStep(ctx, args, extra.signal),
+  );
+}

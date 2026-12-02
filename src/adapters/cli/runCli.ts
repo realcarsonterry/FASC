@@ -15,11 +15,11 @@ import { registerRefactorCommand } from "./refactorCommand.js";
 import { verifyCommandArgsSchema, workspaceCommandArgsSchema } from "./schemas.js";
 import type { VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
-import type { CliApplication, CliIo } from "./types.js";
+import type { CliApplication, CliCommandHooks, CliIo } from "./types.js";
 import { formatVerifyReportText } from "./verifyFormatter.js";
 
 export { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
-export type { CliApplication, CliIo } from "./types.js";
+export type { CliApplication, CliCommandHooks, CliIo } from "./types.js";
 
 const DEFAULT_IO: CliIo = {
   writeStdout: (text: string) => {
@@ -191,9 +191,29 @@ async function handleVerify(
     : EXIT_OPERATIONAL_ERROR;
 }
 
+function registerServeCommand(
+  program: Command,
+  io: CliIo,
+  hooks: CliCommandHooks,
+  setExitCode: (code: number) => void,
+): void {
+  program
+    .command("serve")
+    .description("Start the MCP stdio server (stdout reserved exclusively for JSON-RPC frames).")
+    .action(async () => {
+      if (hooks.serveMcp === undefined) {
+        io.writeStderr("Error [MCP_UNAVAILABLE]: MCP server entrypoint is not configured.\n");
+        setExitCode(EXIT_OPERATIONAL_ERROR);
+        return;
+      }
+      setExitCode(await hooks.serveMcp());
+    });
+}
+
 function createProgram(
   app: CliApplication,
   io: CliIo,
+  hooks: CliCommandHooks,
   setExitCode: (code: number) => void,
 ): Command {
   const program = new Command();
@@ -254,6 +274,7 @@ function createProgram(
     );
 
   registerRefactorCommand(program, app, io, setExitCode);
+  registerServeCommand(program, io, hooks, setExitCode);
 
   return program;
 }
@@ -262,9 +283,10 @@ export async function runCli(
   argv: readonly string[],
   app: CliApplication,
   io: CliIo = DEFAULT_IO,
+  hooks: CliCommandHooks = {},
 ): Promise<number> {
   let exitCode = EXIT_OK;
-  const program = createProgram(app, io, (code) => {
+  const program = createProgram(app, io, hooks, (code) => {
     exitCode = code;
   });
 

@@ -1,0 +1,50 @@
+import type {
+  AnalysisErrorCode,
+  FindReferencesInput,
+  ListSymbolsInput,
+  SymbolListReport,
+  SymbolReferencesReport,
+} from "../../modules/analysis/public.js";
+import type {
+  WorkspaceDescriptor,
+  WorkspaceErrorCode,
+  WorkspaceHealthCheck,
+  WorkspaceHealthStatus,
+} from "../../modules/workspace/public.js";
+
+export type InspectSymbolsErrorCode = WorkspaceErrorCode | AnalysisErrorCode;
+
+export interface InspectSymbolsError {
+  readonly code: InspectSymbolsErrorCode;
+  readonly message: string;
+}
+
+export interface ListSymbolsWorkflowInput extends ListSymbolsInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+}
+
+export interface ListSymbolsWorkflowReport {
+  readonly schemaVersion: "1.0";
+  readonly workspace: WorkspaceDescriptor;
+  readonly health: {
+    readonly status: WorkspaceHealthStatus;
+    readonly checks: readonly WorkspaceHealthCheck[];
+  };
+  readonly symbols: SymbolListReport;
+}
+
+export interface FindReferencesWorkflowInput extends FindReferencesInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+}
+
+export interface FindReferencesWorkflowReport {
+  readonly schemaVersion: "1.0";
+  readonly workspace: WorkspaceDescriptor;
+  readonly health: {
+    readonly status: WorkspaceHealthStatus;
+    readonly checks: readonly WorkspaceHealthCheck[];
+  };
+  readonly references: SymbolReferencesReport;
+}

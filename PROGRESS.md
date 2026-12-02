@@ -16,6 +16,34 @@
 | M5 | 保守式 AST 原子变换引擎——`moveSymbol` | 已完成 | 102 模块 0 架构违规、103 项测试（含 `messy-monolith` 真实移动 + `tsc`/`node --test` 验证、3 种扩展名策略、`verbatimModuleSyntax` 与全量 fail-closed 拒绝矩阵）及完整 `npm run check` 全部通过 |
 | M6 | 安全重构事务闭环与轻量证据系统 | 已完成 | 121 模块 0 架构违规、120 项测试（含 Evidence 淘汰/脱敏、行为型 Fake 顺序/异常/审批单测与真实临时 Git 仓库正负向 E2E）及完整 `npm run check` 全部通过 |
 | M7 | 语义重命名（`renameSymbol`）与重构闭环补全 | 已完成 | 129 模块 0 架构违规、131 项测试（含跨文件语义重命名、别名/属性简写/防误改、作用域冲突/动态反射/PublicApiGate 拦截回滚与 CLI `refactor rename` 真实临时 Git 仓库 E2E）及完整 `npm run check` 全部通过 |
+| M8 | 薄 MCP Server 适配器与协议 E2E 闭环 | 已完成 | 150 模块 0 架构违规、139 项测试（含 LRU 只读缓存/脏工作树绕过/写互斥单测，以及官方 MCP SDK `InMemoryTransport` + `StdioClientTransport` 8 工具协议全闭环、高噪 `console.log` 零污染、并发 `WORKSPACE_BUSY` 与 `npm run clean && npm run check`）全部通过 |
+
+---
+
+## M8：薄 MCP Server 适配器与协议 E2E 闭环
+
+### 交付范围
+- 生产依赖与入口：安装 `@modelcontextprotocol/sdk`（`^1.32.2`，原生兼容 `zod@^4.6.7`）；`package.json` 保留 `refact-mcp`（新增 `refact-mcp serve` 子命令）并新增独立 bin `refact-mcp-server`（`./dist/composition/mcpEntry.js`），与 CLI 共享 `createApplication()` 且 `adapters/cli` 与 `adapters/mcp` 零相互导入。
+- `src/workflows/inspect-symbols/` + `src/composition/createApplication.ts`：新增薄符号/引用查询工作流（`runListSymbols`、`runFindReferences`，单会话独占并在 `finally` 幂等释放且不覆盖主异常，显式具名导出 `index.ts`），零修改 `modules/*/public.ts`。
+- `src/adapters/mcp/`（按职责拆分，零模块级全局状态、全文件 `<= 247` 行、函数 `<= 70` 行、复杂度 `<= 15`）：
+  - `readCache.ts`：显式实例化有界 LRU 只读分析缓存（默认 64 条），严格绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树强制绕过缓存，`get_dependency_summary` 与 `list_unknowns` 共享 `analyzeWorkspace` 快照并内存过滤，`list_symbols` / `find_references` 将全量过滤与分页参数规范化纳入 `scope` 防串键；写提交后立即按 `workspaceKey` 失效，`shutdown()` 时清空；
+  - `concurrencyGuard.ts`：显式实例化并发与取消控制器（同工作区非 `dryRun` 写请求快失败返回 `WORKSPACE_BUSY`，跨工作区受全球并发上限保护 `MAX_CONCURRENCY_EXCEEDED`，组合客户端取消与停机 `AbortSignal` 并支持优雅 drain）；
+  - `responseFormatter.ts` + `schemas.ts`：精简 JSON 输出与错误脱敏（剥离堆栈、环境变量及 Windows/POSIX 本机绝对路径），`stderr` 独立日志；MCP 注册层使用扁平 `z.strictObject(...)` 保障客户端 JSON Schema 兼容性，handler 边界执行完整跨字段 Zod 严格校验并返回 `INVALID_ARGUMENTS`；
+  - `tools/`（`readCacheHelper.ts`、`workspaceTools.ts`、`symbolTools.ts`、`planAndEvidenceTools.ts`、`refactorTool.ts`）+ `server.ts` + `index.ts`：注册全部 8 个工具（`open_workspace`、`get_dependency_summary`、`list_symbols`、`find_references`、`list_unknowns`、`get_evidence`、`generate_refactor_plan`、`apply_safe_refactor_step`），诚实标注只读/写与测试执行风险边界，连接 `StdioServerTransport` 并响应 `SIGINT`/`SIGTERM` 幂等退出。
+- 测试：
+  - `tests/adapters/mcp/readCacheAndGuard.test.ts`（6 项）：LRU 淘汰、按工作区精准失效、脏 Git 绕过与规范化 `scope` 防串键、`WORKSPACE_BUSY`、全局并发上限、请求取消、停机 drain 与路径脱敏；
+  - `tests/e2e/mcp.e2e.test.ts`（2 项综合协议 E2E，兼容 `npm run clean && npm run check`）：覆盖 `InMemoryTransport` 8 工具注册与完整只读链路、安全重构提交、提交后缓存自动失效刷新、破坏 Public API 自动阻断回滚、`get_evidence` 审计读回、同工作区并发写 `WORKSPACE_BUSY` 无踩踏、Zod 非法参数拒绝、`shutdown()` 清理，以及 `StdioClientTransport` 拉起编译产物 `dist/composition/mcpEntry.js`（目标项目测试打印 60 行噪声 `console.log` 验证 `stdout` 零协议污染）与 `dist/composition/cliEntry.js serve`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清空 `dist/` 后验证构建自洽 |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (150 modules, 765 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓满足 `max-lines <= 350`、`max-lines-per-function <= 70`、`complexity <= 15`，零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 31 files, 139 passed（含 6 项 MCP 单测与 2 项真实 MCP SDK InMemory/Stdio 协议 E2E） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/`（含 `dist/composition/mcpEntry.js` 与 `dist/composition/cliEntry.js`） |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

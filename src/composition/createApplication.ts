@@ -40,6 +40,18 @@ import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorOutcome,
 } from "../workflows/execute-safe-step/index.js";
+import {
+  runFindReferences,
+  runListSymbols,
+} from "../workflows/inspect-symbols/index.js";
+import type {
+  FindReferencesWorkflowInput,
+  FindReferencesWorkflowReport,
+  InspectSymbolsError,
+  InspectSymbolsPorts,
+  ListSymbolsWorkflowInput,
+  ListSymbolsWorkflowReport,
+} from "../workflows/inspect-symbols/index.js";
 import { runPlanRefactor } from "../workflows/plan-refactor/index.js";
 import type {
   PlanRefactorInput,
@@ -67,6 +79,12 @@ export interface Application {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  listSymbols(
+    input: ListSymbolsWorkflowInput,
+  ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;
+  findReferences(
+    input: FindReferencesWorkflowInput,
+  ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
@@ -89,6 +107,10 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
   const evidenceStore = createInMemoryEvidenceStore(options?.evidenceStoreOptions);
 
   const analyzePorts: AnalyzeWorkspacePorts = {
+    inspectWorkspace,
+    openAnalysisSession,
+  };
+  const inspectSymbolsPorts: InspectSymbolsPorts = {
     inspectWorkspace,
     openAnalysisSession,
   };
@@ -115,6 +137,8 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
     analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
+    listSymbols: (input) => runListSymbols(inspectSymbolsPorts, input),
+    findReferences: (input) => runFindReferences(inspectSymbolsPorts, input),
     planRefactor: (input) => runPlanRefactor(planPorts, input),
     verifyWorkspace: (input) => runVerifyWorkspace(verifyPorts, input),
     executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),

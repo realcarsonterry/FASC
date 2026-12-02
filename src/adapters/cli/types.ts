@@ -60,3 +60,7 @@ export interface CliIo {
   writeStdout(text: string): void;
   writeStderr(text: string): void;
 }
+
+export interface CliCommandHooks {
+  serveMcp?(): Promise<number>;
+}
