@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AnalyzeWorkspaceReport } from "../../src/workflows/analyze-workspace/index.js";
+import type { PlanRefactorReport } from "../../src/workflows/plan-refactor/index.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../..");
@@ -133,5 +134,56 @@ describe("compiled CLI E2E (dist/composition/cliEntry.js)", () => {
     expect(blankArg.status).toBe(2);
     expect(blankArg.stdout).toBe("");
     expect(blankArg.stderr).toContain("INVALID_ARGUMENTS");
+  });
+
+  it("runs `plan --json` deterministically, isolates blocked dynamicLoader and orderFlow<->billingFlow cycle, and leaks no absolute paths", () => {
+    const run1 = runCompiledCli(["plan", MESSY_MONOLITH_REL, "--json"]);
+    const run2 = runCompiledCli(["plan", MESSY_MONOLITH_REL, "--json"]);
+
+    expect(run1.status, run1.stderr).toBe(0);
+    expect(run1.stderr).toBe("");
+    expect(run2.status, run2.stderr).toBe(0);
+    expect(run1.stdout).toBe(run2.stdout);
+    assertNoHostAbsolutePathLeak(run1.stdout);
+
+    const parsed = JSON.parse(run1.stdout) as PlanRefactorReport;
+    expect(parsed.schemaVersion).toBe("1.0");
+    expect(parsed.workspace.name).toBe("messy-monolith");
+    expect(parsed.diagnostics.summary.errorCount).toBe(0);
+
+    // dynamicLoader.ts has blocking dynamic_import -> must be blocked and NOT in safeSteps.
+    expect(parsed.plan.blockedFiles.map((item) => item.file)).toEqual(["src/dynamicLoader.ts"]);
+    expect(parsed.plan.safeSteps.some((step) => step.file === "src/dynamicLoader.ts")).toBe(false);
+
+    // billingFlow.ts <-> orderFlow.ts cycle -> must be in cycleBreakSteps and NOT in safeSteps.
+    expect(parsed.plan.cycleBreakSteps).toHaveLength(1);
+    expect(parsed.plan.cycleBreakSteps[0]?.files).toEqual([
+      "src/billingFlow.ts",
+      "src/orderFlow.ts",
+    ]);
+    expect(
+      parsed.plan.safeSteps.some(
+        (step) => step.file === "src/billingFlow.ts" || step.file === "src/orderFlow.ts",
+      ),
+    ).toBe(false);
+
+    // Safe steps exist and are ordered bottom-up (index.ts depends on leaves so comes after leaves).
+    expect(parsed.plan.safeSteps.length).toBeGreaterThan(0);
+    const indexStep = parsed.plan.safeSteps.find((step) => step.file === "src/index.ts");
+    const godStep = parsed.plan.safeSteps.find((step) => step.file === "src/godService.ts");
+    expect(indexStep).toBeDefined();
+    expect(godStep).toBeDefined();
+    if (indexStep !== undefined && godStep !== undefined) {
+      expect(godStep.order).toBeLessThan(indexStep.order);
+    }
+
+    // Text mode also succeeds cleanly with zero absolute path leaks.
+    const textRun = runCompiledCli(["plan", MESSY_MONOLITH_REL]);
+    expect(textRun.status, textRun.stderr).toBe(0);
+    expect(textRun.stderr).toBe("");
+    expect(textRun.stdout).toContain("Blocked Files");
+    expect(textRun.stdout).toContain("Cycle-Break Prerequisites");
+    expect(textRun.stdout).toContain("Safe Micro-Refactor Steps");
+    assertNoHostAbsolutePathLeak(textRun.stdout);
   });
 });

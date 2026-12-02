@@ -1,11 +1,16 @@
 import fs from "node:fs";
-import { Project } from "ts-morph";
-import type { SourceFile } from "ts-morph";
+import { Project, ts } from "ts-morph";
+import type { Diagnostic, LanguageService, SourceFile, TypeChecker } from "ts-morph";
 import type { FsBoundaryError, WorkspaceBoundary } from "../fs/workspaceBoundary.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { compareWorkspacePaths } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import {
+  computeCompilerOptionsFingerprint,
+  sanitizeWorkspacePathsInText,
+} from "./pathSanitizer.js";
+import type { CompilerOptionsFingerprint } from "./pathSanitizer.js";
 
 const DEFAULT_TSCONFIG_FILENAME = "tsconfig.json";
 
@@ -38,7 +43,14 @@ export interface ManagedTsProject {
   readonly boundary: WorkspaceBoundary;
   readonly tsconfigPath: WorkspacePath;
   getWorkspaceSourceFiles(): readonly ManagedWorkspaceSourceFile[];
+  getSourceFile(workspacePath: WorkspacePath): SourceFile | null;
   resolveWorkspacePath(sourceFile: SourceFile): WorkspacePath | null;
+  getLanguageService(): LanguageService;
+  getTypeChecker(): TypeChecker;
+  getPreEmitDiagnostics(): readonly Diagnostic[];
+  getTypeScriptVersion(): string;
+  getCompilerOptionsFingerprint(): CompilerOptionsFingerprint;
+  sanitizeText(text: string): string;
   isDisposed(): boolean;
   dispose(): void;
 }
@@ -120,6 +132,8 @@ class ControlledTsProject implements ManagedTsProject {
   readonly tsconfigPath: WorkspacePath;
   private project: Project | null;
   private cachedFiles: readonly ManagedWorkspaceSourceFile[];
+  private fileByWorkspacePath: ReadonlyMap<WorkspacePath, SourceFile>;
+  private readonly compilerOptionsFingerprint: CompilerOptionsFingerprint;
   private disposed = false;
 
   constructor(
@@ -132,21 +146,33 @@ class ControlledTsProject implements ManagedTsProject {
     this.tsconfigPath = tsconfigPath;
     this.project = project;
     this.cachedFiles = workspaceFiles;
+    this.fileByWorkspacePath = new Map(
+      workspaceFiles.map((entry) => [entry.workspacePath, entry.sourceFile]),
+    );
+    this.compilerOptionsFingerprint = computeCompilerOptionsFingerprint(
+      project.getCompilerOptions(),
+    );
   }
 
-  private assertNotDisposed(): void {
+  private assertActiveProject(): Project {
     if (this.disposed || this.project === null) {
       throw new Error("ManagedTsProject has already been disposed.");
     }
+    return this.project;
   }
 
   getWorkspaceSourceFiles(): readonly ManagedWorkspaceSourceFile[] {
-    this.assertNotDisposed();
+    this.assertActiveProject();
     return this.cachedFiles;
   }
 
+  getSourceFile(workspacePath: WorkspacePath): SourceFile | null {
+    this.assertActiveProject();
+    return this.fileByWorkspacePath.get(workspacePath) ?? null;
+  }
+
   resolveWorkspacePath(sourceFile: SourceFile): WorkspacePath | null {
-    this.assertNotDisposed();
+    this.assertActiveProject();
     if (sourceFile.isFromExternalLibrary()) {
       return null;
     }
@@ -155,6 +181,32 @@ class ControlledTsProject implements ManagedTsProject {
       return null;
     }
     return resolved.value;
+  }
+
+  getLanguageService(): LanguageService {
+    return this.assertActiveProject().getLanguageService();
+  }
+
+  getTypeChecker(): TypeChecker {
+    return this.assertActiveProject().getTypeChecker();
+  }
+
+  getPreEmitDiagnostics(): readonly Diagnostic[] {
+    return this.assertActiveProject().getPreEmitDiagnostics();
+  }
+
+  getTypeScriptVersion(): string {
+    this.assertActiveProject();
+    return ts.version;
+  }
+
+  getCompilerOptionsFingerprint(): CompilerOptionsFingerprint {
+    this.assertActiveProject();
+    return this.compilerOptionsFingerprint;
+  }
+
+  sanitizeText(text: string): string {
+    return sanitizeWorkspacePathsInText(text, this.boundary.canonicalRoot);
   }
 
   isDisposed(): boolean {
@@ -169,6 +221,7 @@ class ControlledTsProject implements ManagedTsProject {
     const activeProject = this.project;
     this.project = null;
     this.cachedFiles = [];
+    this.fileByWorkspacePath = new Map();
     releaseProjectResources(activeProject);
   }
 }

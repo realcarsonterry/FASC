@@ -7,11 +7,17 @@ import type {
   WorkflowError,
   WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
+import type {
+  PlanRefactorInput,
+  PlanRefactorReport,
+  PlanWorkflowError,
+} from "../../workflows/plan-refactor/index.js";
 import {
   formatAnalyzeReportText,
   formatDoctorReportText,
   formatJson,
 } from "./formatters.js";
+import { formatPlanReportText } from "./planFormatter.js";
 import { workspaceCommandArgsSchema } from "./schemas.js";
 import type { WorkspaceCommandArgs } from "./schemas.js";
 
@@ -26,6 +32,9 @@ export interface CliApplication {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  planRefactor(
+    input: PlanRefactorInput,
+  ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
 }
 
 export interface CliIo {
@@ -112,6 +121,32 @@ async function handleAnalyze(
   return EXIT_OK;
 }
 
+async function handlePlan(
+  app: CliApplication,
+  io: CliIo,
+  rawWorkspace: string,
+  rawOptions: { readonly tsconfig?: string; readonly json?: boolean },
+): Promise<number> {
+  const args = parseArgs(rawWorkspace, rawOptions, io);
+  if (args === null) {
+    return EXIT_USAGE_ERROR;
+  }
+
+  const input: PlanRefactorInput =
+    args.tsconfig !== undefined
+      ? { targetPath: args.workspace, tsconfigPath: args.tsconfig }
+      : { targetPath: args.workspace };
+
+  const result = await app.planRefactor(input);
+  if (!result.ok) {
+    io.writeStderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+    return EXIT_OPERATIONAL_ERROR;
+  }
+
+  io.writeStdout(args.json ? formatJson(result.value) : formatPlanReportText(result.value));
+  return EXIT_OK;
+}
+
 function createProgram(
   app: CliApplication,
   io: CliIo,
@@ -146,6 +181,16 @@ function createProgram(
     .option("--json", "Output JSON report")
     .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
       setExitCode(await handleAnalyze(app, io, workspace, options));
+    });
+
+  program
+    .command("plan")
+    .description("Build a conservative bottom-up micro-refactor plan isolating cycles and blocking unknowns.")
+    .argument("<workspace>", "Path to target TypeScript workspace")
+    .option("--tsconfig <path>", "Workspace-relative tsconfig path")
+    .option("--json", "Output JSON report")
+    .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
+      setExitCode(await handlePlan(app, io, workspace, options));
     });
 
   return program;

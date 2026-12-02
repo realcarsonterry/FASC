@@ -9,8 +9,21 @@ import type {
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { captureProjectPublicApi } from "./capturePublicApi.js";
+import { collectProjectTypeDiagnostics } from "./collectTypeDiagnostics.js";
+import type {
+  CapturePublicApiInput,
+  FindReferencesInput,
+  ListSymbolsInput,
+  PublicApiSnapshot,
+  SymbolListReport,
+  SymbolReferencesReport,
+  TypeDiagnosticsReport,
+} from "./domain/inspectionTypes.js";
 import type { DependencyGraphReport, UnknownScanReport } from "./domain/types.js";
 import { extractDependencyGraph } from "./extractDependencyGraph.js";
+import { findSymbolReferences } from "./findReferences.js";
+import { listProjectSymbols } from "./inspectSymbols.js";
 import { scanProjectUnknowns } from "./scanUnknowns.js";
 
 export type AnalysisErrorCode =
@@ -20,7 +33,11 @@ export type AnalysisErrorCode =
   | "SYMLINK_ESCAPE"
   | "TSCONFIG_NOT_FOUND"
   | "TSCONFIG_INVALID"
-  | "TS_PROJECT_INIT_FAILED";
+  | "TS_PROJECT_INIT_FAILED"
+  | "INVALID_SYMBOL_ID"
+  | "SYMBOL_NOT_FOUND"
+  | "INVALID_PAGINATION"
+  | "PUBLIC_API_ENTRY_NOT_FOUND";
 
 export interface AnalysisError {
   readonly code: AnalysisErrorCode;
@@ -35,6 +52,10 @@ export interface OpenAnalysisSessionInput {
 export interface AnalysisSession {
   analyzeDependencyGraph(): DependencyGraphReport;
   scanUnknowns(): UnknownScanReport;
+  listSymbols(input?: ListSymbolsInput): Result<SymbolListReport, AnalysisError>;
+  findReferences(input: FindReferencesInput): Result<SymbolReferencesReport, AnalysisError>;
+  capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
+  collectTypeDiagnostics(): TypeDiagnosticsReport;
   dispose(): void;
 }
 
@@ -62,15 +83,19 @@ function createSessionFromProject(managedProject: ManagedTsProject): AnalysisSes
   return {
     analyzeDependencyGraph: () => extractDependencyGraph(managedProject),
     scanUnknowns: () => scanProjectUnknowns(managedProject),
+    listSymbols: (input) => listProjectSymbols(managedProject, input),
+    findReferences: (input) => findSymbolReferences(managedProject, input),
+    capturePublicApi: (input) => captureProjectPublicApi(managedProject, input),
+    collectTypeDiagnostics: () => collectProjectTypeDiagnostics(managedProject),
     dispose: () => {
       managedProject.dispose();
     },
   };
 }
 
-function runWithSession<T>(
+function runWithSessionResult<T>(
   input: OpenAnalysisSessionInput,
-  execute: (session: AnalysisSession) => T,
+  execute: (session: AnalysisSession) => Result<T, AnalysisError>,
 ): Result<T, AnalysisError> {
   const opened = openAnalysisSession(input);
   if (!opened.ok) {
@@ -80,7 +105,7 @@ function runWithSession<T>(
   const session = opened.value;
   let hasPrimaryError = false;
   try {
-    return ok(execute(session));
+    return execute(session);
   } catch (error: unknown) {
     hasPrimaryError = true;
     throw error;
@@ -119,11 +144,38 @@ export function openAnalysisSession(
 export function analyzeDependencyGraph(
   input: OpenAnalysisSessionInput,
 ): Result<DependencyGraphReport, AnalysisError> {
-  return runWithSession(input, (session) => session.analyzeDependencyGraph());
+  return runWithSessionResult(input, (session) => ok(session.analyzeDependencyGraph()));
 }
 
 export function scanUnknowns(
   input: OpenAnalysisSessionInput,
 ): Result<UnknownScanReport, AnalysisError> {
-  return runWithSession(input, (session) => session.scanUnknowns());
+  return runWithSessionResult(input, (session) => ok(session.scanUnknowns()));
+}
+
+export function listSymbols(
+  sessionInput: OpenAnalysisSessionInput,
+  listInput?: ListSymbolsInput,
+): Result<SymbolListReport, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => session.listSymbols(listInput));
+}
+
+export function findReferences(
+  sessionInput: OpenAnalysisSessionInput,
+  refInput: FindReferencesInput,
+): Result<SymbolReferencesReport, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => session.findReferences(refInput));
+}
+
+export function capturePublicApi(
+  sessionInput: OpenAnalysisSessionInput,
+  apiInput?: CapturePublicApiInput,
+): Result<PublicApiSnapshot, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => session.capturePublicApi(apiInput));
+}
+
+export function collectTypeDiagnostics(
+  sessionInput: OpenAnalysisSessionInput,
+): Result<TypeDiagnosticsReport, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => ok(session.collectTypeDiagnostics()));
 }

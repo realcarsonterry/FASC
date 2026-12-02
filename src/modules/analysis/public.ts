@@ -1,5 +1,9 @@
 export {
   analyzeDependencyGraph,
+  capturePublicApi,
+  collectTypeDiagnostics,
+  findReferences,
+  listSymbols,
   openAnalysisSession,
   scanUnknowns,
 } from "./analysisSession.js";
@@ -9,6 +13,45 @@ export type {
   AnalysisSession,
   OpenAnalysisSessionInput,
 } from "./analysisSession.js";
+export {
+  DEFAULT_SYMBOL_LIST_LIMIT,
+  MAX_SYMBOL_LIST_LIMIT,
+} from "./domain/inspectionTypes.js";
+export type {
+  CapturePublicApiInput,
+  DiagnosticCategory,
+  FindReferencesInput,
+  ListSymbolsInput,
+  PublicApiCompilerFingerprint,
+  PublicApiCompilerOptionsSnapshot,
+  PublicApiExportEntry,
+  PublicApiReExportSource,
+  PublicApiSnapshot,
+  PublicExportCategory,
+  ReferenceKind,
+  SymbolListReport,
+  SymbolReferenceLocation,
+  SymbolReferencesReport,
+  SymbolSummary,
+  TypeDiagnostic,
+  TypeDiagnosticsReport,
+  TypeDiagnosticsSummary,
+} from "./domain/inspectionTypes.js";
+export type {
+  BlockedRefactorFile,
+  BuildRefactorPlanInput,
+  CycleBreakStep,
+  RefactorPlanReport,
+  RefactorPlanSummary,
+  RefactorRiskLevel,
+  SafeRefactorAction,
+  SafeRefactorStep,
+  SafeRefactorStepMetrics,
+} from "./domain/planTypes.js";
+export {
+  buildRefactorPlan,
+  REFACTOR_PLAN_ORDERING_STRATEGY,
+} from "./domain/refactorPlan.js";
 export { HOTSPOT_SCORE_FORMULA } from "./domain/types.js";
 export type {
   DependencyCycle,

@@ -10,6 +10,31 @@
 |---|---|---|---|
 | M0 | 工程脚手架、耦合/内聚双门禁与迷你巨石夹具 | 已完成 | 双硬门禁、5 项架构负向测试与离线夹具均通过 |
 | M1 | 第 1 条纵向切片：只读工作区、依赖图/盲区分析与 CLI doctor/analyze | 已完成 | 36 模块 0 架构违规、27 项测试与编译产物 CLI E2E 全部通过 |
+| M2 | 分析纵深切片：符号索引、语义引用、Public API 快照、类型诊断与安全规划 | 已完成 | 52 模块 0 架构违规、43 项测试与编译产物 CLI `plan --json` E2E 全部通过 |
+
+---
+
+## M2：分析纵深切片——符号索引、语义引用、Public API 快照、类型诊断与安全规划
+
+### 交付范围
+- `src/shared/symbolId.ts`：零依赖品牌类型 `SymbolId`（`sym:v1|<path>|<kind>|<name>[|<disambiguator>]`，无行号依赖，完整解析/格式化/校验）
+- `src/platform/ts-project/`：扩展 `managedTsProject.ts`，新增 `pathSanitizer.ts`（仅对影响类型语义的白名单 `compilerOptions` 计算指纹，兼容 Windows 正反斜杠与盘符大小写的文本路径脱敏）、`symbolCandidates.ts` 与 `symbolRegistry.ts`（统一顶层声明提取与按 `SymbolId` 反查，处理函数重载 `ov:<hash8>`/`impl`、同文件合并声明 `#n` 与匿名默认导出 `<default>`）
+- `src/modules/analysis/`：
+  - 纯领域层：`domain/inspectionTypes.ts`、`domain/planTypes.ts`、`domain/refactorPlan.ts`（基于缩点 DAG 自底向上排序安全微重构步骤，硬隔离 `blocking` unknown 与循环组）
+  - 适配器层：`inspectSymbols.ts`（5 类顶层声明与 `offset`/`limit` 上限保护）、`findReferences.ts`（TS Language Service 语义引用与 `import`/`type`/`value`/`export` 分类）、`capturePublicApi.ts`（显式入口或自动发现 `src/index.ts`/`index.ts`，fail-closed，跨目录逐字节一致快照）、`collectTypeDiagnostics.ts`（TS Compiler API 结构化诊断与路径脱敏）
+  - 扩展 `analysisSession.ts` 与 `public.ts`（显式具名导出，零底层类型泄漏）
+- `src/workflows/plan-refactor/`、`src/composition/createApplication.ts`、`src/adapters/cli/`：窄端口编排（单会话 + `finally` 幂等释放不覆盖主异常）、显式具名导出 `index.ts`、新增 `planFormatter.ts` 与 CLI `plan <workspace> [--tsconfig <path>] [--json]`
+- 测试：`tests/shared/symbolId.test.ts`、`tests/platform/ts-project/symbolRegistry.test.ts`、`tests/modules/analysis/symbolsAndReferences.test.ts`、`tests/modules/analysis/publicApiAndDiagnostics.test.ts`、`tests/modules/analysis/refactorPlan.test.ts`、`tests/workflows/planRefactor.integration.test.ts`，以及扩展 `tests/cli/cli.e2e.test.ts`
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (52 modules, 202 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓最大单文件 311 行、复杂度 ≤ 15） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 12 files, 43 passed（含 SymbolId 行号不变性、语义引用防误伤、跨目录逐字节一致 Public API 快照、TS 2322 诊断、规划纯单测与 CLI `plan --json` E2E） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `node dist/composition/cliEntry.js plan fixtures/messy-monolith` | PASSED | 退出码 0，隔离 `src/dynamicLoader.ts`（blocked）与 `billingFlow<->orderFlow`（cycleBreak），自底向上输出 3 个安全步骤且无绝对路径泄漏 |
 
 ---
 

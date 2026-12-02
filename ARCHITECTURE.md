@@ -48,39 +48,45 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M1）：**无**（`modules/workspace` 与 `modules/analysis` 零直接耦合，全部经由 `workflows/analyze-workspace/` 编排）。后续若某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M2）：**无**（`modules/workspace` 与 `modules/analysis` 零直接耦合，全部经由 `workflows/analyze-workspace/` 与 `workflows/plan-refactor/` 编排）。后续若某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M1）
+### 当前真实模块依赖图（M2）
 
 ```mermaid
 flowchart LR
   cliEntry["composition/cliEntry"] --> createApp["composition/createApplication"]
   cliEntry --> cli["adapters/cli"]
-  createApp --> workflow["workflows/analyze-workspace"]
+  createApp --> wfAnalyze["workflows/analyze-workspace"]
+  createApp --> wfPlan["workflows/plan-refactor"]
   createApp --> wsPub["modules/workspace/public.ts"]
   createApp --> anPub["modules/analysis/public.ts"]
-  cli --> workflow
-  workflow -. "type-only" .-> wsPub
-  workflow -. "type-only" .-> anPub
+  cli --> wfAnalyze
+  cli --> wfPlan
+  wfAnalyze -. "type-only" .-> wsPub
+  wfAnalyze -. "type-only" .-> anPub
+  wfPlan -. "type-only" .-> wsPub
+  wfPlan --> anPub
   wsPub --> platFs["platform/fs"]
   wsPub --> platGit["platform/git-cli"]
   anPub --> anDomain["modules/analysis/domain"]
   anPub --> platFs
   anPub --> platTs["platform/ts-project"]
   platTs --> platFs
-  platFs --> shared["shared"]
+  platTs --> shared["shared"]
+  platFs --> shared
   anDomain --> shared
-  workflow --> shared
+  wfAnalyze --> shared
+  wfPlan --> shared
   cli --> shared
 ```
 
 - **已落地模块与算法说明**：
-  - `src/shared/`：`Result<T, E>` 与品牌类型 `WorkspacePath`（工作区相对 POSIX 路径，零外部依赖）。
-  - `src/platform/`：`fs/workspaceBoundary.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验）、`git-cli/readGitRevision.ts`（最小只读 Git revision 探测，M3 收口至 `platform/process/`）、`ts-project/managedTsProject.ts`（单次隔离 `ts-morph` Project、中途失败清理与幂等 `dispose()`）。
+  - `src/shared/`：`Result<T, E>`、品牌值对象 `WorkspacePath`（工作区相对 POSIX 路径）与 `SymbolId`（`sym:v1|<path>|<kind>|<name>[|<disambiguator>]`，零行号依赖、零外部依赖）。
+  - `src/platform/`：`fs/workspaceBoundary.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验）、`git-cli/readGitRevision.ts`（最小只读 Git revision 探测，M3 收口至 `platform/process/`）、`ts-project/managedTsProject.ts` + `pathSanitizer.ts`（单次隔离 `ts-morph` Project、白名单语义 `compilerOptions` 指纹、Windows/POSIX 绝对路径脱敏与幂等 `dispose()`）、`ts-project/symbolCandidates.ts` + `symbolRegistry.ts`（统一顶层声明 `SymbolId` 提取与反查，处理函数重载 `ov:<hash8>`/`impl`、同文件合并 `#n` 与匿名默认导出 `<default>`）。
   - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）。
-  - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore = round2(effectiveLines * 0.1 + fanIn * 3 + fanOut * 2 + (inCycle ? 10 : 0))`、`ResidualUnknown` 稳定确定性 ID）+ `ts-morph` AST 依赖边与盲区扫描适配器 + `AnalysisSession`。
-  - `src/workflows/analyze-workspace/`：窄端口编排健康检查与单次 `AnalysisSession` 分析，`finally` 幂等释放且不覆盖业务主异常。
-  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
+  - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、`ResidualUnknown`、以及自底向上微重构规划算法 `buildRefactorPlan`，严格隔离 `blocking` unknown 与循环组）+ 适配器层（依赖图、盲区扫描、顶层符号列表含分页上限、TS Language Service 语义 `findReferences`、显式/自动发现入口的跨目录逐字节一致 Public API 快照、TS Compiler API 结构化诊断）+ `AnalysisSession`。
+  - `src/workflows/`：`analyze-workspace/` 与 `plan-refactor/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常。
+  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
 
 ---
 

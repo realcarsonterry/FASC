@@ -13,6 +13,13 @@ import type {
   WorkflowError,
   WorkspaceDoctorReport,
 } from "../workflows/analyze-workspace/index.js";
+import { runPlanRefactor } from "../workflows/plan-refactor/index.js";
+import type {
+  PlanRefactorInput,
+  PlanRefactorPorts,
+  PlanRefactorReport,
+  PlanWorkflowError,
+} from "../workflows/plan-refactor/index.js";
 
 export interface Application {
   doctorWorkspace(
@@ -21,16 +28,24 @@ export interface Application {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  planRefactor(
+    input: PlanRefactorInput,
+  ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
 }
 
 export function createApplication(): Application {
-  const ports: AnalyzeWorkspacePorts = {
+  const analyzePorts: AnalyzeWorkspacePorts = {
+    inspectWorkspace,
+    openAnalysisSession,
+  };
+  const planPorts: PlanRefactorPorts = {
     inspectWorkspace,
     openAnalysisSession,
   };
 
   return {
-    doctorWorkspace: (input) => runDoctorWorkspace(ports, input),
-    analyzeWorkspace: (input) => runAnalyzeWorkspace(ports, input),
+    doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
+    analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
+    planRefactor: (input) => runPlanRefactor(planPorts, input),
   };
 }
