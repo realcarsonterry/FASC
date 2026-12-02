@@ -59,7 +59,10 @@ function mapDecisionToErrorCode(decision: VerificationDecision): SafeRefactorErr
 }
 
 function buildDefaultCommitMessage(plan: TransformPlan): string {
-  return `refactor: move ${plan.symbolName} from ${plan.sourceFile} to ${plan.targetFile}`;
+  if (plan.operation === "moveSymbol") {
+    return `refactor: move ${plan.symbolName} from ${plan.sourceFile} to ${plan.targetFile}`;
+  }
+  return `refactor: rename ${plan.symbolName} to ${plan.newName} in ${plan.sourceFile}`;
 }
 
 function extractManualRecovery(state: SandboxTransactionState): ManualRecoveryInfo | null {

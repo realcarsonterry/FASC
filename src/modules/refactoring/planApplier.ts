@@ -1,74 +1,36 @@
-import fs from "node:fs";
-import {
-  computeContentFingerprint,
-  defaultWorkspaceFileWriter,
-  readFileFingerprintInsideBoundary,
-} from "../../platform/fs/atomicWrite.js";
+import { computeContentFingerprint } from "../../platform/fs/atomicWrite.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import { openManagedTsProject } from "../../platform/ts-project/managedTsProject.js";
 import { verifyWrittenTypeScriptSyntax } from "../../platform/ts-project/syntaxVerifier.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
-import { createWorkspacePath } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
+  MoveSymbolTransformPlan,
   PlanMoveSymbolInput,
+  PlanRenameSymbolInput,
   RefactoringError,
-  RefactoringFileWriter,
+  RenameSymbolTransformPlan,
   TransformPlan,
   TransformReceipt,
 } from "./domain/refactoringTypes.js";
 import { computeRewrittenFilesInMemory } from "./importRewriter.js";
 import type { RewrittenFileOutput } from "./importRewriter.js";
-import { buildMoveSymbolPlan, computeTransformPlanFingerprint } from "./movePlanner.js";
+import { buildMoveSymbolPlan } from "./movePlanner.js";
+import {
+  readBackWrittenContents,
+  verifyDiskFingerprintsMatchPlan,
+  verifyPlanFingerprintIntegrity,
+  withManagedRefactoringProject,
+  writeAllFilesSafely,
+} from "./planExecutionHelpers.js";
+import { computeRenameRewritesInMemory } from "./renameApplier.js";
+import { buildRenameSymbolPlan } from "./renamePlanner.js";
+import { checkRenameSymbolSupport } from "./renameSupportChecker.js";
 import { checkMoveSymbolSupport } from "./supportChecker.js";
-
-function verifyPlanFingerprintIntegrity(plan: TransformPlan): RefactoringError | null {
-  const expected = computeTransformPlanFingerprint(plan);
-  if (expected !== plan.planFingerprint) {
-    return {
-      code: "STALE_PLAN_FINGERPRINT",
-      message: "TransformPlan fingerprint does not match its payload.",
-      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
-    };
-  }
-  return null;
-}
-
-function verifyDiskFingerprintsMatchPlan(
-  boundary: WorkspaceBoundary,
-  plan: TransformPlan,
-): RefactoringError | null {
-  for (const [rawPath, expectedFingerprint] of Object.entries(plan.expectedFileFingerprints)) {
-    const parsedPath = createWorkspacePath(rawPath);
-    if (!parsedPath.ok) {
-      return {
-        code: "STALE_PLAN_FINGERPRINT",
-        message: `Plan references invalid workspace path '${rawPath}'.`,
-        evidence: { symbolId: plan.symbolId },
-      };
-    }
-    const diskFingerprint = readFileFingerprintInsideBoundary(boundary, parsedPath.value);
-    if (!diskFingerprint.ok) {
-      return {
-        code: "STALE_PLAN_FINGERPRINT",
-        message: diskFingerprint.error.message,
-        evidence: { symbolId: plan.symbolId, file: parsedPath.value },
-      };
-    }
-    if (diskFingerprint.value !== expectedFingerprint) {
-      return {
-        code: "STALE_PLAN_FINGERPRINT",
-        message: `File '${parsedPath.value}' changed on disk since TransformPlan was generated.`,
-        evidence: { symbolId: plan.symbolId, file: parsedPath.value },
-      };
-    }
-  }
-  return null;
-}
 
 function computeAllRewritesInMemory(
   boundary: WorkspaceBoundary,
@@ -96,16 +58,6 @@ function computeAllRewritesInMemory(
   const managedProject = projectResult.value;
   try {
     const totalWorkspaceFilesBefore = managedProject.getWorkspaceSourceFiles().length;
-    const candidateResult = checkMoveSymbolSupport({
-      managedProject,
-      symbolId: plan.symbolId,
-      targetPath: plan.targetFile,
-      expectedSourceFingerprint: plan.sourceFingerprint,
-    });
-    if (!candidateResult.ok) {
-      return candidateResult;
-    }
-
     const beforeBytesByFile = new Map<WorkspacePath, number>();
     for (const change of plan.fileChanges) {
       const sf = managedProject.getSourceFile(change.file);
@@ -115,145 +67,103 @@ function computeAllRewritesInMemory(
       );
     }
 
-    const rewrittenFiles = computeRewrittenFilesInMemory({
-      managedProject,
-      candidate: candidateResult.value,
-      plan,
-    });
-
-    return ok({ rewrittenFiles, beforeBytesByFile, totalWorkspaceFilesBefore });
-  } finally {
-    managedProject.dispose();
-  }
-}
-
-function writeAllFilesSafely(
-  boundary: WorkspaceBoundary,
-  plan: TransformPlan,
-  rewrittenFiles: readonly RewrittenFileOutput[],
-  customWriter: RefactoringFileWriter | undefined,
-): Result<void, RefactoringError> {
-  const writer: RefactoringFileWriter = customWriter ?? {
-    writeFile: (workspacePath, content) =>
-      defaultWorkspaceFileWriter.writeFile(boundary, workspacePath, content),
-  };
-
-  const writtenFilesBeforeFailure: WorkspacePath[] = [];
-  for (const file of rewrittenFiles) {
-    try {
-      const writeResult = writer.writeFile(file.workspacePath, file.content);
-      if (!writeResult.ok) {
-        return err({
-          code: "FS_WRITE_FAILED",
-          message: `Failed to write '${file.workspacePath}': ${writeResult.error.message}`,
-          evidence: {
-            symbolId: plan.symbolId,
-            file: file.workspacePath,
-            writtenFilesBeforeFailure,
-          },
-        });
+    if (plan.operation === "moveSymbol") {
+      const candidateResult = checkMoveSymbolSupport({
+        managedProject,
+        symbolId: plan.symbolId,
+        targetPath: plan.targetFile,
+        expectedSourceFingerprint: plan.sourceFingerprint,
+      });
+      if (!candidateResult.ok) {
+        return candidateResult;
       }
-      writtenFilesBeforeFailure.push(file.workspacePath);
-    } catch (error: unknown) {
-      const detail = error instanceof Error ? error.message : "Unknown write error.";
-      return err({
-        code: "FS_WRITE_FAILED",
-        message: `Unexpected write failure for '${file.workspacePath}': ${detail}`,
-        evidence: {
-          symbolId: plan.symbolId,
-          file: file.workspacePath,
-          writtenFilesBeforeFailure,
-        },
+      const rewrittenFiles = computeRewrittenFilesInMemory({
+        managedProject,
+        candidate: candidateResult.value,
+        plan,
       });
-    }
-  }
-
-  return ok(undefined);
-}
-
-function readBackWrittenContents(
-  boundary: WorkspaceBoundary,
-  rewrittenFiles: readonly RewrittenFileOutput[],
-  usedCustomWriter: boolean,
-): Result<readonly RewrittenFileOutput[], RefactoringError> {
-  const verifiedInputs: RewrittenFileOutput[] = [];
-  for (const file of rewrittenFiles) {
-    const absPathResult = boundary.toAbsolutePath(file.workspacePath);
-    if (!absPathResult.ok) {
-      return err({
-        code: "FS_WRITE_FAILED",
-        message: absPathResult.error.message,
-        evidence: { file: file.workspacePath },
-      });
-    }
-    if (fs.existsSync(absPathResult.value)) {
-      const diskContent = fs.readFileSync(absPathResult.value, "utf8");
-      verifiedInputs.push({ workspacePath: file.workspacePath, content: diskContent });
-    } else if (usedCustomWriter) {
-      verifiedInputs.push({ workspacePath: file.workspacePath, content: file.content });
-    } else {
-      return err({
-        code: "FS_WRITE_FAILED",
-        message: `Written file '${file.workspacePath}' was not found on disk during post-write verification.`,
-        evidence: { file: file.workspacePath },
-      });
-    }
-  }
-  return ok(verifiedInputs);
-}
-
-export function planMoveSymbol(input: PlanMoveSymbolInput): Result<TransformPlan, RefactoringError> {
-  const boundaryResult = createWorkspaceBoundary(input.workspaceRoot);
-  if (!boundaryResult.ok) {
-    return err({
-      code: "WORKSPACE_INVALID",
-      message: boundaryResult.error.message,
-      evidence: { symbolId: input.symbolId },
-    });
-  }
-
-  const projectOptions =
-    input.tsconfigPath !== undefined
-      ? { boundary: boundaryResult.value, tsconfigPath: input.tsconfigPath }
-      : { boundary: boundaryResult.value };
-  const projectResult = openManagedTsProject(projectOptions);
-  if (!projectResult.ok) {
-    return err({
-      code: "TS_PROJECT_ERROR",
-      message: projectResult.error.message,
-      evidence: { symbolId: input.symbolId },
-    });
-  }
-
-  const managedProject = projectResult.value;
-  try {
-    const supportInput =
-      input.expectedSourceFingerprint !== undefined
-        ? {
-            managedProject,
-            symbolId: input.symbolId,
-            targetPath: input.targetPath,
-            expectedSourceFingerprint: input.expectedSourceFingerprint,
-          }
-        : {
-            managedProject,
-            symbolId: input.symbolId,
-            targetPath: input.targetPath,
-          };
-
-    const candidateResult = checkMoveSymbolSupport(supportInput);
-    if (!candidateResult.ok) {
-      return candidateResult;
+      return ok({ rewrittenFiles, beforeBytesByFile, totalWorkspaceFilesBefore });
     }
 
-    return buildMoveSymbolPlan({
-      managedProject,
-      candidate: candidateResult.value,
-      preserveReExport: input.preserveReExport ?? true,
+    const renameRewrites = computeRenameRewritesInMemory({ managedProject, plan });
+    if (!renameRewrites.ok) {
+      return renameRewrites;
+    }
+    return ok({
+      rewrittenFiles: renameRewrites.value,
+      beforeBytesByFile,
+      totalWorkspaceFilesBefore,
     });
   } finally {
     managedProject.dispose();
   }
+}
+
+export function planMoveSymbol(
+  input: PlanMoveSymbolInput,
+): Result<MoveSymbolTransformPlan, RefactoringError> {
+  return withManagedRefactoringProject(
+    {
+      workspaceRoot: input.workspaceRoot,
+      symbolId: input.symbolId,
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    (managedProject) => {
+      const candidateResult = checkMoveSymbolSupport({
+        managedProject,
+        symbolId: input.symbolId,
+        targetPath: input.targetPath,
+        ...(input.expectedSourceFingerprint !== undefined
+          ? { expectedSourceFingerprint: input.expectedSourceFingerprint }
+          : {}),
+      });
+      if (!candidateResult.ok) {
+        return candidateResult;
+      }
+
+      return buildMoveSymbolPlan({
+        managedProject,
+        candidate: candidateResult.value,
+        preserveReExport: input.preserveReExport ?? true,
+      });
+    },
+  );
+}
+
+export function planRenameSymbol(
+  input: PlanRenameSymbolInput,
+): Result<RenameSymbolTransformPlan, RefactoringError> {
+  return withManagedRefactoringProject(
+    {
+      workspaceRoot: input.workspaceRoot,
+      symbolId: input.symbolId,
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    (managedProject) => {
+      const candidateResult = checkRenameSymbolSupport({
+        managedProject,
+        symbolId: input.symbolId,
+        newName: input.newName,
+        ...(input.expectedSourceFingerprint !== undefined
+          ? { expectedSourceFingerprint: input.expectedSourceFingerprint }
+          : {}),
+      });
+      if (!candidateResult.ok) {
+        return candidateResult;
+      }
+
+      return buildRenameSymbolPlan({
+        managedProject,
+        candidate: candidateResult.value,
+        ...(input.publicExportPolicy !== undefined
+          ? { publicExportPolicy: input.publicExportPolicy }
+          : {}),
+        ...(input.publicApiEntryFiles !== undefined
+          ? { publicApiEntryFiles: input.publicApiEntryFiles }
+          : {}),
+      });
+    },
+  );
 }
 
 function buildTransformReceipt(
@@ -280,14 +190,32 @@ function buildTransformReceipt(
   const modifiedExistingCount = plan.fileChanges.filter((c) => c.action === "modify").length;
   const untouchedFilesCount = Math.max(0, totalWorkspaceFilesBefore - modifiedExistingCount);
 
+  if (plan.operation === "moveSymbol") {
+    return {
+      schemaVersion: "1.0",
+      operation: "moveSymbol",
+      planFingerprint: plan.planFingerprint,
+      symbolId: plan.symbolId,
+      sourceFile: plan.sourceFile,
+      targetFile: plan.targetFile,
+      preserveReExport: plan.preserveReExport,
+      appliedFiles,
+      untouchedFilesCount,
+      syntaxVerified: true,
+    };
+  }
+
   return {
     schemaVersion: "1.0",
-    operation: "moveSymbol",
+    operation: "renameSymbol",
     planFingerprint: plan.planFingerprint,
     symbolId: plan.symbolId,
+    newSymbolId: plan.newSymbolId,
+    oldName: plan.symbolName,
+    newName: plan.newName,
     sourceFile: plan.sourceFile,
-    targetFile: plan.targetFile,
-    preserveReExport: plan.preserveReExport,
+    editCount: plan.edits.length,
+    affectsPublicApi: plan.affectsPublicApi,
     appliedFiles,
     untouchedFilesCount,
     syntaxVerified: true,

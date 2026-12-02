@@ -1,20 +1,25 @@
 import type { SymbolKind } from "../../../shared/symbolId.js";
 import {
   SUPPORTED_MOVE_SYMBOL_KINDS,
+  SUPPORTED_RENAME_SYMBOL_KINDS,
 } from "./refactoringTypes.js";
 import type {
+  MoveSymbolPlanPayload,
   RefactoringErrorCode,
+  RenameSymbolPlanPayload,
   SupportedMoveSymbolKind,
+  SupportedRenameSymbolKind,
   TransformPlanPayload,
 } from "./refactoringTypes.js";
 
 export interface RejectionRuleDescriptor {
   readonly code: RefactoringErrorCode;
-  readonly category: "syntax" | "dependency" | "state" | "runtime" | "target" | "reference";
+  readonly category: "syntax" | "dependency" | "state" | "runtime" | "target" | "reference" | "naming" | "api";
   readonly summary: string;
 }
 
-const SUPPORTED_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_MOVE_SYMBOL_KINDS);
+const SUPPORTED_MOVE_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_MOVE_SYMBOL_KINDS);
+const SUPPORTED_RENAME_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_RENAME_SYMBOL_KINDS);
 
 export const V1_MOVE_SYMBOL_REJECTION_MATRIX: readonly RejectionRuleDescriptor[] = [
   {
@@ -115,19 +120,97 @@ export const V1_MOVE_SYMBOL_LIMITATIONS: readonly string[] = [
   "moveSymbol never auto-exports private helpers and never runs target repository scripts or Git operations directly.",
 ];
 
+export const V1_RENAME_SYMBOL_REJECTION_MATRIX: readonly RejectionRuleDescriptor[] = [
+  {
+    code: "INVALID_NEW_NAME",
+    category: "naming",
+    summary: "New symbol name must be a valid non-reserved TypeScript identifier.",
+  },
+  {
+    code: "SAME_SYMBOL_NAME",
+    category: "naming",
+    summary: "Renaming a symbol to its existing name is rejected as a no-op.",
+  },
+  {
+    code: "SYMBOL_NAME_CONFLICT",
+    category: "naming",
+    summary: "New name must not collide with declarations/imports in declaring or consumer scopes, nor be captured by or shadow enclosing bindings.",
+  },
+  {
+    code: "PUBLIC_API_RENAME_BLOCKED",
+    category: "api",
+    summary: "Renaming a symbol exported without alias from a Public API entry file is blocked by default unless explicitly deferred to PublicApiGate.",
+  },
+  {
+    code: "UNSUPPORTED_DEFAULT_EXPORT",
+    category: "syntax",
+    summary: "Default exports (export default / export { x as default }) are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "UNSUPPORTED_MULTI_DECLARATOR",
+    category: "syntax",
+    summary: "Multi-declarator variable statements and destructuring bindings are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "UNSUPPORTED_FUNCTION_OVERLOAD",
+    category: "syntax",
+    summary: "Overloaded function declarations are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "UNSUPPORTED_DECLARATION_MERGING",
+    category: "syntax",
+    summary: "Same-name merged declarations in a source file are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "UNSUPPORTED_NAMESPACE",
+    category: "syntax",
+    summary: "Namespace/module declarations merged with target symbol are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "UNSUPPORTED_AMBIENT_DECLARATION",
+    category: "syntax",
+    summary: "Ambient declare statements and .d.ts files are rejected in v1 renameSymbol.",
+  },
+  {
+    code: "POSITION_SENSITIVE_SEMANTICS_BLOCKED",
+    category: "runtime",
+    summary: "Target declarations containing eval(), Function(), new Function(), or dynamic import(expr) are blocked fail-closed.",
+  },
+  {
+    code: "UNSAFE_REFERENCE_PATTERN",
+    category: "reference",
+    summary: "Dynamic/reflective namespace access (ns[expr], Reflect.*), whole-object namespace escape, CommonJS import=require, or out-of-workspace rename locations are blocked.",
+  },
+];
+
+export const V1_RENAME_SYMBOL_LIMITATIONS: readonly string[] = [
+  "Only top-level named function, class, interface, type alias, and single-declarator variable declarations are eligible in v1 renameSymbol.",
+  "Semantic rename relies on TypeScript Language Service references and never rewrites plain string literals, comments, or shadowed local identifiers.",
+  "Files with associated dynamic/reflective access or blocking unknowns are rejected fail-closed rather than guessed.",
+];
+
 export function isSupportedMoveSymbolKind(kind: SymbolKind): kind is SupportedMoveSymbolKind {
-  return SUPPORTED_KIND_SET.has(kind);
+  return SUPPORTED_MOVE_KIND_SET.has(kind);
+}
+
+export function isSupportedRenameSymbolKind(kind: SymbolKind): kind is SupportedRenameSymbolKind {
+  return SUPPORTED_RENAME_KIND_SET.has(kind);
 }
 
 export function isTypeOnlySymbolKind(kind: SupportedMoveSymbolKind): boolean {
   return kind === "interface" || kind === "type";
 }
 
-export function serializeTransformPlanPayload(payload: TransformPlanPayload): string {
-  const sortedFingerprintEntries = Object.entries(payload.expectedFileFingerprints).sort(
-    ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
+function sortFingerprintEntries(
+  fingerprints: Readonly<Record<string, string | null>>,
+): readonly [string, string | null][] {
+  return Object.entries(fingerprints).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
   );
-  const canonicalPayload = {
+}
+
+function serializeMovePlanPayload(payload: MoveSymbolPlanPayload): string {
+  return JSON.stringify({
     schemaVersion: payload.schemaVersion,
     operation: payload.operation,
     tsconfigPath: payload.tsconfigPath,
@@ -142,11 +225,38 @@ export function serializeTransformPlanPayload(payload: TransformPlanPayload): st
     targetFile: payload.targetFile,
     targetExisted: payload.targetExisted,
     sourceFingerprint: payload.sourceFingerprint,
-    expectedFileFingerprints: sortedFingerprintEntries,
+    expectedFileFingerprints: sortFingerprintEntries(payload.expectedFileFingerprints),
     importExtensionStyle: payload.importExtensionStyle,
     reExport: payload.reExport,
     importUpdates: payload.importUpdates,
     fileChanges: payload.fileChanges,
-  };
-  return JSON.stringify(canonicalPayload);
+  });
+}
+
+function serializeRenamePlanPayload(payload: RenameSymbolPlanPayload): string {
+  return JSON.stringify({
+    schemaVersion: payload.schemaVersion,
+    operation: payload.operation,
+    tsconfigPath: payload.tsconfigPath,
+    symbolId: payload.symbolId,
+    newSymbolId: payload.newSymbolId,
+    symbolName: payload.symbolName,
+    newName: payload.newName,
+    symbolKind: payload.symbolKind,
+    wasExported: payload.wasExported,
+    affectsPublicApi: payload.affectsPublicApi,
+    publicApiEntryFilesAffected: payload.publicApiEntryFilesAffected,
+    sourceFile: payload.sourceFile,
+    sourceFingerprint: payload.sourceFingerprint,
+    expectedFileFingerprints: sortFingerprintEntries(payload.expectedFileFingerprints),
+    edits: payload.edits,
+    fileChanges: payload.fileChanges,
+  });
+}
+
+export function serializeTransformPlanPayload(payload: TransformPlanPayload): string {
+  if (payload.operation === "moveSymbol") {
+    return serializeMovePlanPayload(payload);
+  }
+  return serializeRenamePlanPayload(payload);
 }

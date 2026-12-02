@@ -14,8 +14,8 @@ import {
   rewriteNamespaceMemberUsages,
 } from "./astImportHelpers.js";
 import type {
+  MoveSymbolTransformPlan,
   PlannedImportUpdate,
-  TransformPlan,
 } from "./domain/refactoringTypes.js";
 import { buildRelativeModuleSpecifier } from "./movePlanner.js";
 import type { CheckedMoveCandidate } from "./supportChecker.js";
@@ -29,7 +29,7 @@ function resolveImportSpecifierForTarget(
   managedProject: ManagedTsProject,
   importDecl: ImportDeclaration,
   targetPath: WorkspacePath,
-  plan: TransformPlan,
+  plan: MoveSymbolTransformPlan,
 ): string | null {
   const resolved = importDecl.getModuleSpecifierSourceFile();
   if (resolved !== undefined) {
@@ -48,7 +48,7 @@ function populateTargetImports(
   managedProject: ManagedTsProject,
   targetSf: SourceFile,
   candidate: CheckedMoveCandidate,
-  plan: TransformPlan,
+  plan: MoveSymbolTransformPlan,
 ): void {
   for (const dep of candidate.semanticAnalysis.importDependencies) {
     const specifier = resolveImportSpecifierForTarget(
@@ -98,7 +98,7 @@ function populateTargetImports(
 function buildTargetFileContent(
   managedProject: ManagedTsProject,
   candidate: CheckedMoveCandidate,
-  plan: TransformPlan,
+  plan: MoveSymbolTransformPlan,
   exportedDeclText: string,
 ): string {
   const scratchProject = new Project({
@@ -187,7 +187,7 @@ function pruneOrphanedSourceImports(
 
 function rewriteSourceFileInMemory(
   candidate: CheckedMoveCandidate,
-  plan: TransformPlan,
+  plan: MoveSymbolTransformPlan,
   extracted: ReturnType<typeof extractDeclarationWithAttachedComments>,
 ): string {
   const sourceFile = candidate.sourceFile;
@@ -328,7 +328,7 @@ function rewriteConsumerImportUpdate(
 export function computeRewrittenFilesInMemory(input: {
   readonly managedProject: ManagedTsProject;
   readonly candidate: CheckedMoveCandidate;
-  readonly plan: TransformPlan;
+  readonly plan: MoveSymbolTransformPlan;
 }): readonly RewrittenFileOutput[] {
   const { managedProject, candidate, plan } = input;
   const outputs = new Map<WorkspacePath, string>();

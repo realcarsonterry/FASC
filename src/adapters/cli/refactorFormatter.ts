@@ -56,9 +56,20 @@ export function formatSafeRefactorOutcomeText(outcome: SafeRefactorOutcome): str
   }
 
   if (outcome.plan !== null) {
-    lines.push(
-      `Plan: move ${outcome.plan.symbolName} (${outcome.plan.sourceFile} -> ${outcome.plan.targetFile}) | fingerprint=${outcome.plan.planFingerprint}`,
-    );
+    if (outcome.plan.operation === "moveSymbol") {
+      lines.push(
+        `Plan: move ${outcome.plan.symbolName} (${outcome.plan.sourceFile} -> ${outcome.plan.targetFile}) | fingerprint=${outcome.plan.planFingerprint}`,
+      );
+    } else {
+      lines.push(
+        `Plan: rename ${outcome.plan.symbolName} -> ${outcome.plan.newName} (${outcome.plan.sourceFile}, ${String(outcome.plan.edits.length)} edits) | fingerprint=${outcome.plan.planFingerprint}`,
+      );
+      if (outcome.plan.affectsPublicApi) {
+        lines.push(
+          `[WARNING] Public API entry file(s) affected: ${outcome.plan.publicApiEntryFilesAffected.join(", ")} (subject to PublicApiGate verification).`,
+        );
+      }
+    }
     lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
   }
 

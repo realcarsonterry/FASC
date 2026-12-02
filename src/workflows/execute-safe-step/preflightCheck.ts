@@ -1,5 +1,6 @@
 import type { UnknownScanReport } from "../../modules/analysis/public.js";
-import type { TransformPlan } from "../../modules/refactoring/public.js";
+import type { PublicExportRenamePolicy, TransformPlan } from "../../modules/refactoring/public.js";
+import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
@@ -157,18 +158,44 @@ function scanUnknownsInFreshSession(
   }
 }
 
+function resolveRenamePublicExportPolicy(
+  input: ExecuteSafeRefactorStepInput,
+  requestedPolicy: PublicExportRenamePolicy | undefined,
+): PublicExportRenamePolicy {
+  const verificationPolicy = input.verificationPolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  const publicApiGateActive =
+    verificationPolicy.gates.public_api.enabled && verificationPolicy.gates.public_api.required;
+  if (!publicApiGateActive) {
+    return "block";
+  }
+  return requestedPolicy ?? "defer_to_gate";
+}
+
 function planTransformForPreflight(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
   tsconfigPath: WorkspacePath,
 ) {
-  return ports.planMoveSymbol({
+  if (input.transform.kind === "moveSymbol") {
+    return ports.planMoveSymbol({
+      workspaceRoot: input.targetPath,
+      tsconfigPath,
+      symbolId: input.transform.symbolId,
+      targetPath: input.transform.targetFile,
+      ...(input.transform.preserveReExport !== undefined
+        ? { preserveReExport: input.transform.preserveReExport }
+        : {}),
+    });
+  }
+
+  return ports.planRenameSymbol({
     workspaceRoot: input.targetPath,
     tsconfigPath,
     symbolId: input.transform.symbolId,
-    targetPath: input.transform.targetFile,
-    ...(input.transform.preserveReExport !== undefined
-      ? { preserveReExport: input.transform.preserveReExport }
+    newName: input.transform.newName,
+    publicExportPolicy: resolveRenamePublicExportPolicy(input, input.transform.publicExportPolicy),
+    ...(input.publicApiEntryFiles !== undefined
+      ? { publicApiEntryFiles: input.publicApiEntryFiles }
       : {}),
   });
 }

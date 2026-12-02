@@ -13,10 +13,11 @@ import { detectIntroducedCycle } from "./cycleGuard.js";
 import type { DirectedEdge } from "./cycleGuard.js";
 import type {
   ImportExtensionStyle,
+  MoveSymbolPlanPayload,
+  MoveSymbolTransformPlan,
   PlannedFileChange,
   PlannedReExport,
   RefactoringError,
-  TransformPlan,
   TransformPlanPayload,
 } from "./domain/refactoringTypes.js";
 import { serializeTransformPlanPayload } from "./domain/supportMatrix.js";
@@ -244,7 +245,7 @@ function assembleTransformPlan(params: {
   readonly extensionStyle: ImportExtensionStyle;
   readonly reExport: PlannedReExport | null;
   readonly consumerScan: ConsumerScanResult;
-}): TransformPlan {
+}): MoveSymbolTransformPlan {
   const {
     managedProject,
     candidate,
@@ -258,7 +259,7 @@ function assembleTransformPlan(params: {
     candidate,
     consumerScan.affectedConsumers,
   );
-  const payload: TransformPlanPayload = {
+  const payload: MoveSymbolPlanPayload = {
     schemaVersion: "1.0",
     operation: "moveSymbol",
     tsconfigPath: managedProject.tsconfigPath,
@@ -289,7 +290,7 @@ export function buildMoveSymbolPlan(input: {
   readonly managedProject: ManagedTsProject;
   readonly candidate: CheckedMoveCandidate;
   readonly preserveReExport: boolean;
-}): Result<TransformPlan, RefactoringError> {
+}): Result<MoveSymbolTransformPlan, RefactoringError> {
   const { managedProject, candidate, preserveReExport } = input;
   const extensionStyle = resolveImportExtensionStyle(managedProject, candidate.sourceFile);
   const wasExported = candidate.indexedSymbol.isExported;

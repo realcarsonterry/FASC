@@ -17,7 +17,7 @@ export const MAX_EVIDENCE_LIST_LIMIT = 100;
 
 export type EvidenceEvictionPolicy = "fifo" | "lru";
 
-export type EvidenceOperationKind = "moveSymbol";
+export type EvidenceOperationKind = "moveSymbol" | "renameSymbol";
 
 export type EvidenceOutcomeStatus =
   | "dry_run_ready"
@@ -64,7 +64,8 @@ export interface EvidenceTargetSummary {
   readonly symbolId: string;
   readonly sourceFile: WorkspacePath | null;
   readonly targetFile: WorkspacePath | null;
-  readonly preserveReExport: boolean;
+  readonly preserveReExport: boolean | null;
+  readonly newName?: string | null;
 }
 
 export interface PathSanitizationContext {

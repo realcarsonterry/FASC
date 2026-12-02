@@ -1,17 +1,24 @@
 export {
   SUPPORTED_MOVE_SYMBOL_KINDS,
+  SUPPORTED_RENAME_SYMBOL_KINDS,
 } from "./domain/refactoringTypes.js";
 export type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
   ImportExtensionStyle,
+  MoveSymbolPlanPayload,
+  MoveSymbolTransformPlan,
+  MoveSymbolTransformReceipt,
   PlannedFileAction,
   PlannedFileChange,
   PlannedFileRole,
   PlannedImportUpdate,
   PlannedImportUpdateKind,
   PlannedReExport,
+  PlannedRenameEdit,
   PlanMoveSymbolInput,
+  PlanRenameSymbolInput,
+  PublicExportRenamePolicy,
   RefactoringError,
   RefactoringErrorCode,
   RefactoringErrorEvidence,
@@ -19,19 +26,28 @@ export type {
   RefactoringFileWriter,
   RefactoringSourcePosition,
   RefactoringSyntaxErrorDetail,
+  RenameEditKind,
+  RenameSymbolPlanPayload,
+  RenameSymbolTransformPlan,
+  RenameSymbolTransformReceipt,
   SupportedMoveSymbolKind,
+  SupportedRenameSymbolKind,
   TransformPlan,
   TransformPlanPayload,
   TransformReceipt,
 } from "./domain/refactoringTypes.js";
 export {
   isSupportedMoveSymbolKind,
+  isSupportedRenameSymbolKind,
   isTypeOnlySymbolKind,
   V1_MOVE_SYMBOL_LIMITATIONS,
   V1_MOVE_SYMBOL_REJECTION_MATRIX,
+  V1_RENAME_SYMBOL_LIMITATIONS,
+  V1_RENAME_SYMBOL_REJECTION_MATRIX,
 } from "./domain/supportMatrix.js";
 export type { RejectionRuleDescriptor } from "./domain/supportMatrix.js";
 export {
   applyTransformPlan,
   planMoveSymbol,
+  planRenameSymbol,
 } from "./planApplier.js";

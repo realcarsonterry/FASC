@@ -29,29 +29,50 @@ export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
 
 export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;
 
+const moveApprovalScopeSchema = z.object({
+  operation: z.literal("moveSymbol"),
+  symbolId: z.string().trim().min(1, "Approval scope.symbolId must be non-empty."),
+  sourceFile: workspacePathSchema,
+  targetFile: workspacePathSchema,
+});
+
+const renameApprovalScopeSchema = z.object({
+  operation: z.literal("renameSymbol"),
+  symbolId: z.string().trim().min(1, "Approval scope.symbolId must be non-empty."),
+  sourceFile: workspacePathSchema,
+  newName: z.string().trim().min(1, "Approval scope.newName must be non-empty."),
+});
+
 export const unknownApprovalRecordSchema = z.object({
   unknownId: z.string().trim().min(1, "Approval unknownId must be non-empty."),
   sourceFingerprint: z.string().trim().min(1, "Approval sourceFingerprint must be non-empty."),
-  scope: z.object({
-    operation: z.literal("moveSymbol"),
-    symbolId: z.string().trim().min(1, "Approval scope.symbolId must be non-empty."),
-    sourceFile: workspacePathSchema,
-    targetFile: workspacePathSchema,
-  }),
+  scope: z.discriminatedUnion("operation", [
+    moveApprovalScopeSchema,
+    renameApprovalScopeSchema,
+  ]),
   approvedBy: z.string().trim().min(1, "Approval approvedBy must be non-empty."),
   reason: z.string().trim().min(1, "Approval reason must be non-empty."),
   approvedAt: z.string().trim().min(1).optional(),
 });
 
-export const refactorMoveCommandArgsSchema = workspaceCommandArgsSchema.extend({
+const sharedRefactorCommandArgsSchema = workspaceCommandArgsSchema.extend({
   symbol: z.string().trim().min(1, "SymbolId (--symbol) must be a non-empty string."),
-  to: z.string().trim().min(1, "Target file (--to) must be a non-empty string."),
   dryRun: z.boolean().default(false),
-  preserveReExport: z.boolean().default(true),
   allowExec: z.boolean().default(false),
   expectedRevision: z.string().trim().min(1, "Expected revision must be non-empty.").optional(),
   commitMessage: z.string().trim().min(1, "Commit message must be non-empty.").optional(),
   approveUnknown: z.array(z.string()).default([]),
 });
 
+export const refactorMoveCommandArgsSchema = sharedRefactorCommandArgsSchema.extend({
+  to: z.string().trim().min(1, "Target file (--to) must be a non-empty string."),
+  preserveReExport: z.boolean().default(true),
+});
+
 export type RefactorMoveCommandArgs = z.infer<typeof refactorMoveCommandArgsSchema>;
+
+export const refactorRenameCommandArgsSchema = sharedRefactorCommandArgsSchema.extend({
+  newName: z.string().min(1, "New symbol name (--new-name) must be a non-empty string."),
+});
+
+export type RefactorRenameCommandArgs = z.infer<typeof refactorRenameCommandArgsSchema>;

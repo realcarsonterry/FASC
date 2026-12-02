@@ -6,7 +6,10 @@ import type {
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../../src/modules/analysis/public.js";
-import type { TransformPlan, TransformReceipt } from "../../../src/modules/refactoring/public.js";
+import type {
+  MoveSymbolTransformPlan,
+  TransformReceipt,
+} from "../../../src/modules/refactoring/public.js";
 import {
   createInitialTransactionState,
   createTransactionStateMachine,
@@ -72,7 +75,7 @@ const SOURCE_FILE = wp("src/godService.ts");
 const TARGET_FILE = wp("src/customerNotice.ts");
 const TSCONFIG_PATH = wp("tsconfig.json");
 
-function makePlan(sourceFingerprint = SOURCE_FP_V1): TransformPlan {
+function makePlan(sourceFingerprint = SOURCE_FP_V1): MoveSymbolTransformPlan {
   return {
     schemaVersion: "1.0",
     operation: "moveSymbol",
@@ -118,7 +121,7 @@ function makePlan(sourceFingerprint = SOURCE_FP_V1): TransformPlan {
   };
 }
 
-function makeReceipt(plan: TransformPlan): TransformReceipt {
+function makeReceipt(plan: MoveSymbolTransformPlan): TransformReceipt {
   return {
     schemaVersion: "1.0",
     operation: "moveSymbol",
@@ -394,6 +397,8 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
       return ok(session);
     },
     planMoveSymbol: () => ok(plan),
+    planRenameSymbol: () =>
+      err({ code: "SYMBOL_NOT_FOUND", message: "Rename not configured in move harness." }),
     applyTransformPlan: () => {
       applyCalls += 1;
       events.push("applyTransformPlan");
@@ -560,7 +565,12 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     // 4. Scope mismatch -> rejected
     const wrongScopeApproval: UnknownApprovalRecord = {
       ...validApproval,
-      scope: { ...validApproval.scope, targetFile: wp("src/otherFile.ts") },
+      scope: {
+        operation: "moveSymbol",
+        symbolId: SYMBOL_ID,
+        sourceFile: SOURCE_FILE,
+        targetFile: wp("src/otherFile.ts"),
+      },
     };
     const scopeCheck = verifyBlockingUnknownApprovals({
       plan: makePlan(SOURCE_FP_V1),

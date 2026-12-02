@@ -15,6 +15,34 @@
 | M4 | 多证据验证引擎与 CLI `verify` | 已完成 | 86 模块 0 架构违规、91 项测试（含 5×5×5 纯聚合矩阵、三道门禁、真实子进程超时/截断隔离与 CLI `verify` E2E）及完整 `npm run check` 全部通过 |
 | M5 | 保守式 AST 原子变换引擎——`moveSymbol` | 已完成 | 102 模块 0 架构违规、103 项测试（含 `messy-monolith` 真实移动 + `tsc`/`node --test` 验证、3 种扩展名策略、`verbatimModuleSyntax` 与全量 fail-closed 拒绝矩阵）及完整 `npm run check` 全部通过 |
 | M6 | 安全重构事务闭环与轻量证据系统 | 已完成 | 121 模块 0 架构违规、120 项测试（含 Evidence 淘汰/脱敏、行为型 Fake 顺序/异常/审批单测与真实临时 Git 仓库正负向 E2E）及完整 `npm run check` 全部通过 |
+| M7 | 语义重命名（`renameSymbol`）与重构闭环补全 | 已完成 | 129 模块 0 架构违规、131 项测试（含跨文件语义重命名、别名/属性简写/防误改、作用域冲突/动态反射/PublicApiGate 拦截回滚与 CLI `refactor rename` 真实临时 Git 仓库 E2E）及完整 `npm run check` 全部通过 |
+
+---
+
+## M7：语义重命名（`renameSymbol`）与重构闭环补全
+
+### 交付范围
+- `src/modules/refactoring/`（零新增跨模块依赖、全文件 `<= 350` 有效行、零 ESLint 豁免）：
+  - 领域层：`domain/refactoringTypes.ts` 将 `TransformPlanPayload`/`TransformPlan`/`TransformReceipt` 演进为 `moveSymbol | renameSymbol` 判别联合，新增 `INVALID_NEW_NAME`、`SAME_SYMBOL_NAME`、`SYMBOL_NAME_CONFLICT`、`PUBLIC_API_RENAME_BLOCKED`、`PublicExportRenamePolicy` 与 `PlannedRenameEdit`；新增纯领域模块 `domain/renameValidation.ts`（合法 TS 标识符与保留字/基础类型关键字校验）；`domain/supportMatrix.ts` 补齐 `V1_RENAME_SYMBOL_REJECTION_MATRIX`、`V1_RENAME_SYMBOL_LIMITATIONS` 与 `renameSymbol` 规范化指纹序列化；
+  - 检查、规划与共享执行管线：`supportChecker.ts` 抽离共享顶层符号解析与合并/重载/默认导出检查；新增 `renameSupportChecker.ts`（支持顶层 `function`/`class`/`interface`/`type`/单标识符变量，fail-closed 拒绝动态 `eval`/`Function`/`import(expr)`、`Reflect.*`、命名空间动态索引/逃逸与 `import=require`）、`renameScopeChecker.ts`（声明文件顶层、无别名消费方顶层、内层词法捕获与外层/全局遮蔽四类作用域冲突检测）、`renamePublicApiCheck.ts`（入口文件直接导出/无别名导出/`export *` 影响检测）、`renamePlanner.ts`（基于 TS Language Service `findRenameLocations(..., false, false, { providePrefixAndSuffixTextForRename: true })` 计算语义编辑，保留导入/导出别名、属性简写 `{ foo } -> { foo: newName }` 与命名空间解构 `const { foo } = ns -> const { newName: foo } = ns`）、`renameApplier.ts`（跨平台 LF 坐标归一化、span 无重叠与 `oldText` 校验、按 `start` 倒序内存应用并保留目标文件 LF/CRLF 行尾）及 `planExecutionHelpers.ts`（共享项目生命周期、计划/磁盘指纹校验、原子落盘与读回验证），由 `planApplier.ts` 统一分派并经 `public.ts` 显式具名导出。
+- 统一工作流、证据与 CLI（零复制工作流）：
+  - `src/workflows/evidence/`：`EvidenceOperationKind` 扩为 `"moveSymbol" | "renameSymbol"`，`EvidenceTargetSummary` 补可选 `newName`，`evidenceSanitizer.ts` 适配双形态 `TransformReceipt` 白名单脱敏；
+  - `src/workflows/execute-safe-step/`：判别联合 `SafeRefactorTransformRequest` (`moveSymbol | renameSymbol`) 与 `UnknownApprovalScope` 复用同一套 Preflight / Blocking Unknown 审批 / Baseline / Worktree Sandbox / Verification / Evidence 管线；Public API 双层策略（独立 `planRenameSymbol` 默认 `"block"`；工作流在 `public_api` 门禁启用且 required 时默认 `"defer_to_gate"` 交由 `PublicApiGate` 真实拦截回滚，关闭门禁时自动退回 `"block"` 防绕过）；抽离 `evidenceRecorder.ts` 保持 `outcomeAssembler.ts` 精简；
+  - `src/composition/createApplication.ts` + `src/adapters/cli/`：装配 `planRenameSymbol`，CLI 新增 `refactor rename <workspace> --symbol <id> --new-name <name> [--dry-run] [--allow-exec] [--expected-revision <sha>] [--commit-message <msg>] [--approve-unknown <json>] [--json]` 并共享选项/审批/格式化逻辑。
+- 文档与测试：
+  - 更新 `docs/supported-transformations.md`（新增第 3 节 `renameSymbol` 支持/拒绝矩阵与语义保真规则）与 `ARCHITECTURE.md`；
+  - 新增 `tests/modules/refactoring/renameSymbol.positive.test.ts`（2 项）、`tests/modules/refactoring/renameSymbol.negative.test.ts`（5 项）与 `tests/workflows/execute-safe-step/renameSymbol.e2e.test.ts`（4 项真实临时 Git 仓库 E2E：成功提交、PublicApiGate 破坏拦截回滚与门禁关闭防绕过、关联 `dynamic_import` blocking unknown 阻断、CLI `refactor rename` `--dry-run` 与提交）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (129 modules, 672 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓满足 `max-lines <= 350`、`max-lines-per-function <= 70`、`complexity <= 15`，零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 29 files, 131 passed（含 11 项新增 M7 正向、负向与真实临时 Git 仓库 E2E 测试） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
+| `node dist/composition/cliEntry.js refactor rename fixtures/messy-monolith --symbol "sym:v1|src/godService.ts|function|buildCustomerNotice" --new-name formatCustomerNotice --dry-run` | PASSED | 退出码 0，输出 `Status: dry_run_ready`、`Plan: rename buildCustomerNotice -> formatCustomerNotice (src/godService.ts, 2 edits)`，无绝对路径泄漏 |
 
 ---
 

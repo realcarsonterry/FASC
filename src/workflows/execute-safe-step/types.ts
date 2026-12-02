@@ -1,5 +1,6 @@
 import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
 import type {
+  PublicExportRenamePolicy,
   RefactoringErrorCode,
   TransformPlan,
   TransformReceipt,
@@ -25,19 +26,33 @@ import type {
   CleanupDiagnostic,
 } from "../evidence/index.js";
 
-export type SafeRefactorTransformRequest = {
-  readonly kind: "moveSymbol";
-  readonly symbolId: string;
-  readonly targetFile: string;
-  readonly preserveReExport?: boolean;
-};
+export type SafeRefactorTransformRequest =
+  | {
+      readonly kind: "moveSymbol";
+      readonly symbolId: string;
+      readonly targetFile: string;
+      readonly preserveReExport?: boolean;
+    }
+  | {
+      readonly kind: "renameSymbol";
+      readonly symbolId: string;
+      readonly newName: string;
+      readonly publicExportPolicy?: PublicExportRenamePolicy;
+    };
 
-export interface UnknownApprovalScope {
-  readonly operation: SafeRefactorTransformRequest["kind"];
-  readonly symbolId: string;
-  readonly sourceFile: WorkspacePath;
-  readonly targetFile: WorkspacePath;
-}
+export type UnknownApprovalScope =
+  | {
+      readonly operation: "moveSymbol";
+      readonly symbolId: string;
+      readonly sourceFile: WorkspacePath;
+      readonly targetFile: WorkspacePath;
+    }
+  | {
+      readonly operation: "renameSymbol";
+      readonly symbolId: string;
+      readonly sourceFile: WorkspacePath;
+      readonly newName: string;
+    };
 
 export interface UnknownApprovalRecord {
   readonly unknownId: string;

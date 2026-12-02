@@ -8,9 +8,11 @@ import type {
 } from "../../modules/analysis/public.js";
 import type {
   ApplyTransformPlanInput,
+  MoveSymbolTransformPlan,
   PlanMoveSymbolInput,
+  PlanRenameSymbolInput,
   RefactoringError,
-  TransformPlan,
+  RenameSymbolTransformPlan,
   TransformReceipt,
 } from "../../modules/refactoring/public.js";
 import type {
@@ -68,7 +70,10 @@ export interface ExecuteSafeRefactorPorts {
   openAnalysisSession(
     input: OpenAnalysisSessionInput,
   ): Result<SafeRefactorAnalysisSessionPort, AnalysisError>;
-  planMoveSymbol(input: PlanMoveSymbolInput): Result<TransformPlan, RefactoringError>;
+  planMoveSymbol(input: PlanMoveSymbolInput): Result<MoveSymbolTransformPlan, RefactoringError>;
+  planRenameSymbol(
+    input: PlanRenameSymbolInput,
+  ): Result<RenameSymbolTransformPlan, RefactoringError>;
   applyTransformPlan(input: ApplyTransformPlanInput): Result<TransformReceipt, RefactoringError>;
   readonly sandboxManager: SafeRefactorSandboxPort;
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;

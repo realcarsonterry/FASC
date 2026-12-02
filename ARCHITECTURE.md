@@ -48,9 +48,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M6）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M7）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M6）
+### 当前真实模块依赖图（M7）
 
 ```mermaid
 flowchart LR
@@ -130,8 +130,8 @@ flowchart LR
   - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）。
   - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、`ResidualUnknown`、自底向上微重构规划算法 `buildRefactorPlan`）+ 适配器层（依赖图、盲区扫描、顶层符号列表、TS Language Service 语义 `findReferences`、跨目录逐字节一致 Public API 快照、TS Compiler API 结构化诊断）+ `AnalysisSession`。
   - `src/modules/refactoring/`：
-    - 纯领域层（`domain/refactoringTypes.ts`、`domain/supportMatrix.ts` 固化 v1 支持/拒绝矩阵、稳定错误码、规范化计划指纹序列化器，零 I/O）；
-    - 四个高内聚协作单元：`supportChecker.ts` + `targetPathValidator.ts` + `semanticGuards.ts` + `runtimePurityGuards.ts` + `localBindings.ts`（只读支持矩阵、私有依赖链、模块可变状态、位置敏感语义与路径/重名冲突校验）、`movePlanner.ts` + `consumerReferenceScanner.ts` + `cycleGuard.ts`（纯规划零落盘、遵循真实 `tsconfig` 扩展名策略、完整新边集静态循环依赖模拟、`TransformPlan` 与 `planFingerprint`）、`importRewriter.ts` + `astImportHelpers.ts`（AST 迁移声明/注释与 `import type`/值/别名/命名空间/re-export 重写）、`planApplier.ts`（指纹校验、全量内存计算后原子落盘、读回 AST 语法验证与无源码 `TransformReceipt`）及唯一公开出口 `public.ts`；
+    - 纯领域层（`domain/refactoringTypes.ts`、`domain/renameValidation.ts`、`domain/supportMatrix.ts` 固化 v1 `moveSymbol` + `renameSymbol` 判别联合计划/回执、标识符/保留字校验、支持/拒绝矩阵、稳定错误码与规范化计划指纹序列化器，零 I/O）；
+    - `moveSymbol` 与 `renameSymbol` 共享只读符号解析/支持检查底座（`supportChecker.ts` + `renameSupportChecker.ts` + `renameScopeChecker.ts` + `renamePublicApiCheck.ts`）、纯规划零落盘（`movePlanner.ts` + `renamePlanner.ts`）、内存重写（`importRewriter.ts` + `renameApplier.ts`）以及统一执行管线（`planExecutionHelpers.ts` + `planApplier.ts`：指纹与磁盘指纹校验、原子落盘、读回 AST 语法验证与无源码 `TransformReceipt`）及唯一公开出口 `public.ts`；
     - 详见 [docs/supported-transformations.md](./docs/supported-transformations.md)。
   - `src/modules/sandbox/`：
     - 纯领域层（`domain/transactionStateMachine.ts` 11 态判别联合与显式转移矩阵、`InvalidTransitionError`、`domain/dependencyStrategy.ts` fail-closed 策略校验）；
@@ -143,8 +143,8 @@ flowchart LR
   - `src/workflows/`：
     - `analyze-workspace/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常；
     - `evidence/`：轻量有界内存 Evidence 子域（`EvidenceStorePort`、`InMemoryEvidenceStore` 支持可配置 `maxEntries` 与 `fifo`/`lru` 淘汰、`schemaVersion: "1.0"`、双路径 `workspaceRoot`/`worktreePath` 脱敏且严禁存源码与环境变量值）；
-    - `execute-safe-step/`：安全重构事务闭环（极薄协调器 `executeSafeRefactorStep` + `preflightCheck` / `approvalVerifier` / `baselineCapture` / `candidateRunner` / `transactionFinalizer` / `outcomeAssembler`，预留判别联合 `transform` 供 M7 扩展 `renameSymbol`，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）。
-  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move --symbol ... --to ... [--dry-run] [--allow-exec] [--no-reexport] [--approve-unknown <json>] [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入独立实例化 `SandboxManager` 与 `InMemoryEvidenceStore` 的 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
+    - `execute-safe-step/`：安全重构事务闭环（极薄协调器 `executeSafeRefactorStep` + `preflightCheck` / `approvalVerifier` / `baselineCapture` / `candidateRunner` / `transactionFinalizer` / `evidenceRecorder` / `outcomeAssembler`，通过判别联合 `transform` (`moveSymbol` | `renameSymbol`) 统一复用 Preflight / Sandbox / Verification / Evidence 管线，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）。
+  - `src/adapters/cli/` + `src/composition/`：薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move ...` / `refactor rename --symbol ... --new-name ... [--dry-run] [--allow-exec] [--approve-unknown <json>] [--json]`），`composition/cliEntry.ts` 作为 `bin` 入口注入独立实例化 `SandboxManager` 与 `InMemoryEvidenceStore` 的 `Application`，保持 `adapters/cli` 不反向依赖 `composition/`。
 
 ---
 

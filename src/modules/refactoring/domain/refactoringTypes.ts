@@ -11,6 +11,18 @@ export const SUPPORTED_MOVE_SYMBOL_KINDS = [
 
 export type SupportedMoveSymbolKind = (typeof SUPPORTED_MOVE_SYMBOL_KINDS)[number];
 
+export const SUPPORTED_RENAME_SYMBOL_KINDS = [
+  "function",
+  "class",
+  "interface",
+  "type",
+  "variable",
+] as const;
+
+export type SupportedRenameSymbolKind = (typeof SUPPORTED_RENAME_SYMBOL_KINDS)[number];
+
+export type PublicExportRenamePolicy = "block" | "defer_to_gate";
+
 export type ImportExtensionStyle = "ts-extension" | "js-extension" | "extensionless";
 
 export type RefactoringErrorCode =
@@ -25,6 +37,10 @@ export type RefactoringErrorCode =
   | "SAME_SOURCE_AND_TARGET"
   | "CASE_CONFLICT_PATH"
   | "TARGET_SYMBOL_CONFLICT"
+  | "INVALID_NEW_NAME"
+  | "SAME_SYMBOL_NAME"
+  | "SYMBOL_NAME_CONFLICT"
+  | "PUBLIC_API_RENAME_BLOCKED"
   | "CYCLE_INTRODUCED"
   | "UNSUPPORTED_SYMBOL_KIND"
   | "UNSUPPORTED_DEFAULT_EXPORT"
@@ -80,6 +96,16 @@ export interface PlanMoveSymbolInput {
   readonly expectedSourceFingerprint?: string;
 }
 
+export interface PlanRenameSymbolInput {
+  readonly workspaceRoot: string;
+  readonly tsconfigPath?: WorkspacePath;
+  readonly symbolId: string;
+  readonly newName: string;
+  readonly expectedSourceFingerprint?: string;
+  readonly publicExportPolicy?: PublicExportRenamePolicy;
+  readonly publicApiEntryFiles?: readonly WorkspacePath[];
+}
+
 export type PlannedFileAction = "create" | "modify";
 
 export type PlannedFileRole = "source" | "target" | "consumer";
@@ -116,7 +142,27 @@ export interface PlannedReExport {
   readonly isTypeOnly: boolean;
 }
 
-export interface TransformPlanPayload {
+export type RenameEditKind =
+  | "declaration"
+  | "reference"
+  | "import-specifier"
+  | "export-specifier"
+  | "shorthand-property"
+  | "binding-element"
+  | "namespace-member";
+
+export interface PlannedRenameEdit {
+  readonly file: WorkspacePath;
+  readonly start: number;
+  readonly end: number;
+  readonly line: number;
+  readonly column: number;
+  readonly oldText: string;
+  readonly replacementText: string;
+  readonly kind: RenameEditKind;
+}
+
+export interface MoveSymbolPlanPayload {
   readonly schemaVersion: "1.0";
   readonly operation: "moveSymbol";
   readonly tsconfigPath: WorkspacePath;
@@ -138,9 +184,36 @@ export interface TransformPlanPayload {
   readonly fileChanges: readonly PlannedFileChange[];
 }
 
-export interface TransformPlan extends TransformPlanPayload {
+export interface MoveSymbolTransformPlan extends MoveSymbolPlanPayload {
   readonly planFingerprint: string;
 }
+
+export interface RenameSymbolPlanPayload {
+  readonly schemaVersion: "1.0";
+  readonly operation: "renameSymbol";
+  readonly tsconfigPath: WorkspacePath;
+  readonly symbolId: SymbolId;
+  readonly newSymbolId: SymbolId;
+  readonly symbolName: string;
+  readonly newName: string;
+  readonly symbolKind: SupportedRenameSymbolKind;
+  readonly wasExported: boolean;
+  readonly affectsPublicApi: boolean;
+  readonly publicApiEntryFilesAffected: readonly WorkspacePath[];
+  readonly sourceFile: WorkspacePath;
+  readonly sourceFingerprint: string;
+  readonly expectedFileFingerprints: Readonly<Record<string, string | null>>;
+  readonly edits: readonly PlannedRenameEdit[];
+  readonly fileChanges: readonly PlannedFileChange[];
+}
+
+export interface RenameSymbolTransformPlan extends RenameSymbolPlanPayload {
+  readonly planFingerprint: string;
+}
+
+export type TransformPlanPayload = MoveSymbolPlanPayload | RenameSymbolPlanPayload;
+
+export type TransformPlan = MoveSymbolTransformPlan | RenameSymbolTransformPlan;
 
 export interface RefactoringFileWriteError {
   readonly code: string;
@@ -169,7 +242,7 @@ export interface AppliedFileSummary {
   readonly byteDelta: number;
 }
 
-export interface TransformReceipt {
+export interface MoveSymbolTransformReceipt {
   readonly schemaVersion: "1.0";
   readonly operation: "moveSymbol";
   readonly planFingerprint: string;
@@ -181,3 +254,21 @@ export interface TransformReceipt {
   readonly untouchedFilesCount: number;
   readonly syntaxVerified: true;
 }
+
+export interface RenameSymbolTransformReceipt {
+  readonly schemaVersion: "1.0";
+  readonly operation: "renameSymbol";
+  readonly planFingerprint: string;
+  readonly symbolId: SymbolId;
+  readonly newSymbolId: SymbolId;
+  readonly oldName: string;
+  readonly newName: string;
+  readonly sourceFile: WorkspacePath;
+  readonly editCount: number;
+  readonly affectsPublicApi: boolean;
+  readonly appliedFiles: readonly AppliedFileSummary[];
+  readonly untouchedFilesCount: number;
+  readonly syntaxVerified: true;
+}
+
+export type TransformReceipt = MoveSymbolTransformReceipt | RenameSymbolTransformReceipt;

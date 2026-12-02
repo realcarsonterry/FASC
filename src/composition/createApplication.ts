@@ -1,5 +1,9 @@
 import { openAnalysisSession } from "../modules/analysis/public.js";
-import { applyTransformPlan, planMoveSymbol } from "../modules/refactoring/public.js";
+import {
+  applyTransformPlan,
+  planMoveSymbol,
+  planRenameSymbol,
+} from "../modules/refactoring/public.js";
 import { createSandboxManager } from "../modules/sandbox/public.js";
 import type { SandboxManagerOptions } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
@@ -101,6 +105,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     inspectWorkspace,
     openAnalysisSession,
     planMoveSymbol,
+    planRenameSymbol,
     applyTransformPlan,
     sandboxManager,
     runVerificationPipeline,

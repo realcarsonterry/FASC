@@ -28,12 +28,29 @@ function getExpectedFileFingerprint(plan: TransformPlan, file: WorkspacePath): s
 }
 
 function matchesApprovalScope(approval: UnknownApprovalRecord, plan: TransformPlan): boolean {
-  return (
-    approval.scope.operation === plan.operation &&
-    approval.scope.symbolId === plan.symbolId &&
-    approval.scope.sourceFile === plan.sourceFile &&
-    approval.scope.targetFile === plan.targetFile
-  );
+  if (approval.scope.operation !== plan.operation) {
+    return false;
+  }
+  if (
+    approval.scope.symbolId !== plan.symbolId ||
+    approval.scope.sourceFile !== plan.sourceFile
+  ) {
+    return false;
+  }
+  if (plan.operation === "moveSymbol" && approval.scope.operation === "moveSymbol") {
+    return approval.scope.targetFile === plan.targetFile;
+  }
+  if (plan.operation === "renameSymbol" && approval.scope.operation === "renameSymbol") {
+    return approval.scope.newName === plan.newName;
+  }
+  return false;
+}
+
+function describePlanScope(plan: TransformPlan): string {
+  if (plan.operation === "moveSymbol") {
+    return `${plan.operation} ${plan.symbolId} ${plan.sourceFile} -> ${plan.targetFile}`;
+  }
+  return `${plan.operation} ${plan.symbolId} ${plan.sourceFile} (${plan.symbolName} -> ${plan.newName})`;
 }
 
 function evaluateSingleUnknown(
@@ -77,7 +94,7 @@ function evaluateSingleUnknown(
         file: unknown.file,
         status: "scope_mismatch",
         expectedFingerprint,
-        reason: `Approval for '${unknown.id}' does not match operation scope (${plan.operation} ${plan.symbolId} ${plan.sourceFile} -> ${plan.targetFile}).`,
+        reason: `Approval for '${unknown.id}' does not match operation scope (${describePlanScope(plan)}).`,
       },
       errorCode: "APPROVAL_SCOPE_MISMATCH",
     };

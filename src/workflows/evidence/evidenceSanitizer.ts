@@ -1,3 +1,4 @@
+import type { TransformReceipt } from "../../modules/refactoring/public.js";
 import type {
   ManualRecoveryInfo,
 } from "../../modules/sandbox/public.js";
@@ -229,6 +230,42 @@ function sanitizeErrorDetail(
   };
 }
 
+function sanitizeTransformReceipt(receipt: TransformReceipt | null): TransformReceipt | null {
+  if (receipt === null) {
+    return null;
+  }
+  const appliedFiles = receipt.appliedFiles.map((file) => ({ ...file }));
+  if (receipt.operation === "moveSymbol") {
+    return {
+      schemaVersion: receipt.schemaVersion,
+      operation: "moveSymbol",
+      planFingerprint: receipt.planFingerprint,
+      symbolId: receipt.symbolId,
+      sourceFile: receipt.sourceFile,
+      targetFile: receipt.targetFile,
+      preserveReExport: receipt.preserveReExport,
+      appliedFiles,
+      untouchedFilesCount: receipt.untouchedFilesCount,
+      syntaxVerified: receipt.syntaxVerified,
+    };
+  }
+  return {
+    schemaVersion: receipt.schemaVersion,
+    operation: "renameSymbol",
+    planFingerprint: receipt.planFingerprint,
+    symbolId: receipt.symbolId,
+    newSymbolId: receipt.newSymbolId,
+    oldName: receipt.oldName,
+    newName: receipt.newName,
+    sourceFile: receipt.sourceFile,
+    editCount: receipt.editCount,
+    affectsPublicApi: receipt.affectsPublicApi,
+    appliedFiles,
+    untouchedFilesCount: receipt.untouchedFilesCount,
+    syntaxVerified: receipt.syntaxVerified,
+  };
+}
+
 export function sanitizeEvidenceRecord(
   record: RefactorEvidenceRecord,
   context?: PathSanitizationContext,
@@ -247,27 +284,14 @@ export function sanitizeEvidenceRecord(
       sourceFile: record.target.sourceFile,
       targetFile: record.target.targetFile,
       preserveReExport: record.target.preserveReExport,
+      ...(record.target.newName !== undefined ? { newName: record.target.newName } : {}),
     },
     baseRevision: record.baseRevision,
     baseSha: record.baseSha,
     mergedCommitSha: record.mergedCommitSha,
     planFingerprint: record.planFingerprint,
     approvalsEvaluated: sanitizeApprovals(record.approvalsEvaluated, context),
-    transformReceipt:
-      record.transformReceipt !== null
-        ? {
-            schemaVersion: record.transformReceipt.schemaVersion,
-            operation: record.transformReceipt.operation,
-            planFingerprint: record.transformReceipt.planFingerprint,
-            symbolId: record.transformReceipt.symbolId,
-            sourceFile: record.transformReceipt.sourceFile,
-            targetFile: record.transformReceipt.targetFile,
-            preserveReExport: record.transformReceipt.preserveReExport,
-            appliedFiles: record.transformReceipt.appliedFiles.map((file) => ({ ...file })),
-            untouchedFilesCount: record.transformReceipt.untouchedFilesCount,
-            syntaxVerified: record.transformReceipt.syntaxVerified,
-          }
-        : null,
+    transformReceipt: sanitizeTransformReceipt(record.transformReceipt),
     gateReport:
       record.gateReport !== null
         ? sanitizeVerificationReport(record.gateReport, context)

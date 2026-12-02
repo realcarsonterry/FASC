@@ -45,7 +45,7 @@ function resolveTopLevelStatement(indexed: IndexedTsSymbol): Statement | null {
   return Node.isStatement(indexed.declarationNode) ? indexed.declarationNode : null;
 }
 
-function hasDefaultAliasExport(sourceFile: SourceFile, symbolName: string): boolean {
+export function hasDefaultAliasExport(sourceFile: SourceFile, symbolName: string): boolean {
   for (const exportDecl of sourceFile.getExportDeclarations()) {
     if (exportDecl.hasModuleSpecifier()) {
       continue;
@@ -86,7 +86,7 @@ function matchesStatementName(stmt: Statement, targetName: string): "none" | "fu
   return "none";
 }
 
-function checkSameNameDeclarations(
+export function checkSameNameDeclarations(
   sourceFile: SourceFile,
   sourcePath: WorkspacePath,
   indexed: IndexedTsSymbol,
@@ -210,17 +210,18 @@ function checkDeclarationSupportMatrix(
   return ok(indexed.kind);
 }
 
-function resolveAndCheckSourceFile(
-  input: SupportCheckInput,
-): Result<
-  {
-    readonly indexed: IndexedTsSymbol;
-    readonly sourceFile: SourceFile;
-    readonly sourceFingerprint: string;
-    readonly statement: Statement;
-  },
-  RefactoringError
-> {
+export interface ResolvedTopLevelSymbol {
+  readonly indexed: IndexedTsSymbol;
+  readonly sourceFile: SourceFile;
+  readonly sourceFingerprint: string;
+  readonly statement: Statement;
+}
+
+export function resolveTopLevelSourceSymbol(input: {
+  readonly managedProject: ManagedTsProject;
+  readonly symbolId: string;
+  readonly expectedSourceFingerprint?: string;
+}): Result<ResolvedTopLevelSymbol, RefactoringError> {
   const resolved = resolveSymbolDeclaration(input.managedProject, input.symbolId);
   if (!resolved.ok) {
     return err({
@@ -260,7 +261,7 @@ function resolveAndCheckSourceFile(
 export function checkMoveSymbolSupport(
   input: SupportCheckInput,
 ): Result<CheckedMoveCandidate, RefactoringError> {
-  const sourceInfo = resolveAndCheckSourceFile(input);
+  const sourceInfo = resolveTopLevelSourceSymbol(input);
   if (!sourceInfo.ok) {
     return sourceInfo;
   }

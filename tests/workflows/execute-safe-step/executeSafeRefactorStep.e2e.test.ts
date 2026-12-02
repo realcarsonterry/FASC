@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../../src/adapters/cli/runCli.js";
 import { createApplication } from "../../../src/composition/createApplication.js";
 import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
-import { applyTransformPlan, planMoveSymbol } from "../../../src/modules/refactoring/public.js";
+import {
+  applyTransformPlan,
+  planMoveSymbol,
+  planRenameSymbol,
+} from "../../../src/modules/refactoring/public.js";
 import { createSandboxManager } from "../../../src/modules/sandbox/public.js";
 import { runVerificationPipeline } from "../../../src/modules/verification/public.js";
 import { inspectWorkspace } from "../../../src/modules/workspace/public.js";
@@ -245,9 +249,10 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
       inspectWorkspace,
       openAnalysisSession,
       planMoveSymbol,
+      planRenameSymbol,
       applyTransformPlan: (input) => {
         const applied = applyTransformPlan(input);
-        if (applied.ok) {
+        if (applied.ok && input.plan.operation === "moveSymbol") {
           // Deliberately inject a real TypeScript type error (TS2322) into the isolated candidate worktree.
           const targetAbs = path.join(input.workspaceRoot, input.plan.targetFile);
           fs.appendFileSync(
