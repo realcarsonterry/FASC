@@ -14,6 +14,7 @@ import { formatPlanReportText } from "./planFormatter.js";
 import { registerRefactorCommand } from "./refactorCommand.js";
 import { verifyCommandArgsSchema, workspaceCommandArgsSchema } from "./schemas.js";
 import type { VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import { registerSetupCommand } from "./setupCommand.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliCommandHooks, CliIo } from "./types.js";
 import { formatVerifyReportText } from "./verifyFormatter.js";
@@ -274,6 +275,7 @@ function createProgram(
     );
 
   registerRefactorCommand(program, app, io, setExitCode);
+  registerSetupCommand(program, app, io, setExitCode);
   registerServeCommand(program, io, hooks, setExitCode);
 
   return program;

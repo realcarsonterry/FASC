@@ -1,13 +1,35 @@
 {
   "name": "refact-mcp",
   "version": "0.1.0",
-  "private": true,
+  "license": "MIT",
   "description": "Read-only architecture analysis and conservative rollback-safe micro-refactoring tool for TypeScript projects.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/realcarsonterry/refact-mcp.git"
+  },
+  "homepage": "https://github.com/realcarsonterry/refact-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/realcarsonterry/refact-mcp/issues"
+  },
   "type": "module",
   "bin": {
     "refact-mcp": "./dist/composition/cliEntry.js",
     "refact-mcp-server": "./dist/composition/mcpEntry.js"
   },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "docs/security-and-limitations.md",
+    "docs/supported-transformations.md",
+    "docs/worktree-recovery.md",
+    "docs/adr/ADR-0001-worktree-dependencies.md",
+    ".agents/skills/monolith-refactor/SKILL.md"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },

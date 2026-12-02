@@ -76,3 +76,29 @@ export const refactorRenameCommandArgsSchema = sharedRefactorCommandArgsSchema.e
 });
 
 export type RefactorRenameCommandArgs = z.infer<typeof refactorRenameCommandArgsSchema>;
+
+export const setupCommandArgsSchema = z
+  .object({
+    clients: z
+      .array(z.string().trim().min(1, "Client name (--client) must be a non-empty string."))
+      .min(1, "At least one --client <name> must be provided."),
+    configPath: z
+      .string()
+      .trim()
+      .min(1, "Config path (--config-path) must be non-empty when provided.")
+      .optional(),
+    dryRun: z.boolean().default(false),
+    overwriteExisting: z.boolean().default(false),
+    json: z.boolean().default(false),
+  })
+  .superRefine((data, ctx) => {
+    if (data.configPath !== undefined && data.clients.length > 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["configPath"],
+        message: "--config-path can only be used with a single --client target.",
+      });
+    }
+  });
+
+export type SetupCommandArgs = z.infer<typeof setupCommandArgsSchema>;

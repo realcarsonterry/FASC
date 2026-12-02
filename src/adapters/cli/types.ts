@@ -22,6 +22,7 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../../workflows/plan-refactor/index.js";
+import type { SetupClientInput, SetupClientReport } from "../../workflows/setup/index.js";
 import type {
   VerifyWorkflowError,
   VerifyWorkspaceInput,
@@ -54,6 +55,7 @@ export interface CliApplication {
   listEvidenceSummaries(
     input?: ListEvidenceSummaryInput,
   ): Result<EvidenceSummaryPage, EvidenceError>;
+  setupClient(input: SetupClientInput): SetupClientReport;
 }
 
 export interface CliIo {

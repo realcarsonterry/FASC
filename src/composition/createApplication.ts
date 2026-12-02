@@ -8,6 +8,8 @@ import { createSandboxManager } from "../modules/sandbox/public.js";
 import type { SandboxManagerOptions } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
+import { createFileClientConfigStore } from "../platform/config/index.js";
+import type { ClientPathEnvironment } from "../platform/config/index.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
@@ -59,6 +61,8 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../workflows/plan-refactor/index.js";
+import { runSetupClient } from "../workflows/setup/index.js";
+import type { SetupClientInput, SetupClientReport } from "../workflows/setup/index.js";
 import { runVerifyWorkspace } from "../workflows/verify-workspace/index.js";
 import type {
   VerifyWorkflowError,
@@ -70,6 +74,7 @@ import type {
 export interface CreateApplicationOptions {
   readonly sandboxOptions?: SandboxManagerOptions;
   readonly evidenceStoreOptions?: InMemoryEvidenceStoreOptions;
+  readonly clientConfigEnvironment?: ClientPathEnvironment;
 }
 
 export interface Application {
@@ -100,11 +105,13 @@ export interface Application {
   listEvidenceSummaries(
     input?: ListEvidenceSummaryInput,
   ): Result<EvidenceSummaryPage, EvidenceError>;
+  setupClient(input: SetupClientInput): SetupClientReport;
 }
 
 export function createApplication(options?: CreateApplicationOptions): Application {
   const sandboxManager = createSandboxManager(options?.sandboxOptions);
   const evidenceStore = createInMemoryEvidenceStore(options?.evidenceStoreOptions);
+  const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
 
   const analyzePorts: AnalyzeWorkspacePorts = {
     inspectWorkspace,
@@ -144,5 +151,6 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),
     getEvidence: (input) => runGetEvidence(evidenceStore, input),
     listEvidenceSummaries: (input) => runListEvidenceSummaries(evidenceStore, input),
+    setupClient: (input) => runSetupClient(clientConfigStore, input),
   };
 }

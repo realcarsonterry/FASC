@@ -17,6 +17,49 @@
 | M6 | 安全重构事务闭环与轻量证据系统 | 已完成 | 121 模块 0 架构违规、120 项测试（含 Evidence 淘汰/脱敏、行为型 Fake 顺序/异常/审批单测与真实临时 Git 仓库正负向 E2E）及完整 `npm run check` 全部通过 |
 | M7 | 语义重命名（`renameSymbol`）与重构闭环补全 | 已完成 | 129 模块 0 架构违规、131 项测试（含跨文件语义重命名、别名/属性简写/防误改、作用域冲突/动态反射/PublicApiGate 拦截回滚与 CLI `refactor rename` 真实临时 Git 仓库 E2E）及完整 `npm run check` 全部通过 |
 | M8 | 薄 MCP Server 适配器与协议 E2E 闭环 | 已完成 | 150 模块 0 架构违规、139 项测试（含 LRU 只读缓存/脏工作树绕过/写互斥单测，以及官方 MCP SDK `InMemoryTransport` + `StdioClientTransport` 8 工具协议全闭环、高噪 `console.log` 零污染、并发 `WORKSPACE_BUSY` 与 `npm run clean && npm run check`）全部通过 |
+| M9 | 客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口 | 已完成 | 160 模块 0 架构违规、151 项测试（含安全 `setup` 单测/FS/CLI E2E）、`npm pack --dry-run` 洁净校验、本仓库自分析（0 环 0 unknown）+ 临时副本正负向真实 Dogfooding、`src/modules/refactoring/` 人工架构审查与 `npm ci && npm run clean && npm run check` 全绿 |
+
+---
+
+## M9：客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口
+
+### 交付范围
+- 清理无用占位文件：删除空壳 `src/index.ts`（`PACKAGE_NAME`），`package.json` 明确仅作为 CLI + MCP 二进制包（`"exports": { "./package.json": "./package.json" }`），移除 `"private": true`，补齐 `license: "MIT"`、`repository`/`homepage`/`bugs` 与精确 `files` 白名单。
+- 安全客户端配置安装（`src/platform/config/` + `src/workflows/setup/` + CLI `setup`）：
+  - `src/platform/config/`（`types.ts`、`clientPaths.ts`、`fileClientConfigStore.ts`、`index.ts`）：核实 `claude`（`win32`/`darwin`，`linux` fail-closed 返 `DEFAULT_PATH_UNAVAILABLE`）与 `cursor`（全平台 `~/.cursor/mcp.json`）默认路径，提供时间戳防撞备份复制与同目录临时文件原子替换；
+  - `src/workflows/setup/`（`types.ts`、`ports.ts`、`jsonMerge.ts`、`setupClient.ts`、`index.ts`）：仅依赖窄端口 `ClientConfigStorePort`（零 `node:fs`/零 `platform/` 导入）；字符串感知 JSONC 检测（严格忽略双引号字符串内 URL 如 `"https://example.com/mcp"`，真实 `//`、`/* */` 或尾逗号一律拒绝返 `JSONC_UNSUPPORTED`）；完整保留其他 `mcpServers` 与无关顶层字段；已有不同 `mcpServers["refact-mcp"]` 默认拒绝返 `EXISTING_ENTRY_CONFLICT`（附差异提示，仅显式 `--overwrite-existing` 时覆写），一致则 `skipped`；`--dry-run` 严格零写、零建目录、零建备份；多目标逐项报告 `planned/written/skipped/failed` 与 `partial_failure` 绝不掩盖部分失败；
+  - `src/composition/createApplication.ts` + `src/adapters/cli/`（`setupCommand.ts`、`setupFormatter.ts`、`schemas.ts`、`types.ts`、`runCli.ts`）：装配 `setupClient`，CLI 新增 `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]`。
+- 诚实 Agent Skill 与开源文档：
+  - `.agents/skills/monolith-refactor/SKILL.md`：工具名与参数名与 M8 8 个真实 MCP 工具 100% 一致，强制只读分析 -> 最小安全步 -> `dryRun` 预览 -> 单步原子执行 -> 诚实汇报与 `get_evidence` 排查，不夸大安全边界；
+  - `README.md`、`docs/security-and-limitations.md`、`docs/worktree-recovery.md`、`LICENSE`（MIT）、`SECURITY.md`、`.gitignore`、`ARCHITECTURE.md`（M9 真实拓扑图）。
+- 跨平台 CI（`.github/workflows/ci.yml`）：`ubuntu-latest` × `windows-latest`、Node 22，覆盖 `npm ci`、`lint:arch`、`lint`、`typecheck`、`test`、`build`、构建产物 CLI & MCP stdio 冒烟测试及 `npm pack --dry-run` 白名单校验。
+- 新增测试：`tests/workflows/setup/setupClient.unit.test.ts`（6 项，含 `"https://example.com/mcp"` 不误报 JSONC、已有冲突防静默覆写与多目标 `partial_failure`）、`tests/platform/config/fileClientConfigStore.test.ts`（3 项）与 `tests/cli/setup.e2e.test.ts`（3 项）。
+
+### 自身仓库 Dogfooding 与最终架构总审记录
+- **自分析（编译产物对本仓库 `tsconfig.build.json`）**：148 个生产源码文件、710 条边（runtime 277 / type-only 433）、**0 循环依赖**、**0 静态盲区（blocking: 0, warning: 0, info: 0）**、0 类型诊断错误；最高热点为 `src/shared/result.ts`（score=170.1, fanIn=56）与 `src/shared/workspacePath.ts`（score=155.3, fanIn=48）。
+- **临时副本真实微重构演练（`os.tmpdir()` 隔离 Git 副本）**：
+  - 正向演练：跨文件重命名内部符号 `computeWorkspaceRevision -> resolveWorkspaceRevision`（`publicApiEntryFiles: ["src/modules/workspace/public.ts"]` + 显式测试授权）→ 三道门禁全部 `passed`，`status: "committed"`，主分支 `+1 commit`，0 残留 Worktree/分支；
+  - 负向演练（真实破坏 Public API）：重命名真实入口 `src/modules/workspace/inspectWorkspace.ts` 导出的 `inspectWorkspace -> inspectWorkspaceBreaking`（`publicApiEntryFiles: ["src/modules/workspace/inspectWorkspace.ts"]`）→ `PublicApiGate` 真实拦截（`1 removed, 0 changed, 1 added`），返回 `VERIFICATION_BLOCKED` / `status: "rolled_back"`，主分支 HEAD 与原文件字节级零变化、0 残留 Worktree/分支且已写入脱敏 Evidence；
+  - 附加观测：当以重导出桶 `src/modules/workspace/public.ts` 作为入口重命名底层 `inspectWorkspace` 时，M7 `renameSymbol` 自动产出 `export { inspectWorkspaceBreaking as inspectWorkspace }` 保真公共导出，`PublicApiGate` 如实通过，同时 `ProjectTestGate` 捕获源码断言变化并安全回滚；且无 `node_modules` 的隔离 Worktree 中 `TypeCheckGate` 如实披露 307 条基线缺包诊断而非掩盖（印证 ADR-0001）。
+- **`src/modules/refactoring/` 21 文件人工架构审查结论**：
+  - 全部 21 文件均满足 `<= 350` 有效行、0 架构违规、0 ESLint 豁免；
+  - **命名与贴限观察**：`astImportHelpers.ts`（302 行）实为 `importRewriter.ts`（341 行）专属的底层 AST 导入/导出变更原语，`planExecutionHelpers.ts`（168 行）实为 `moveSymbol`/`renameSymbol` 共享的执行底座，功能内聚无“垃圾桶 `utils`”问题，但 `*Helpers.ts` 命名偏泛化，且有 5 个文件有效行数高于 320 行（`importRewriter.ts` 341、`renamePlanner.ts` 337、`movePlanner.ts` 336、`renameSupportChecker.ts` 331、`semanticGuards.ts` 325）；
+  - **轻微重复与错位**：`runtimePurityGuards.ts` 与 `renameSupportChecker.ts` 对动态 `import(expr)`/`eval`/`Function` 的 AST 检测存在轻微重复，`computeTransformPlanFingerprint` 位于 `movePlanner.ts` 却被 `renamePlanner.ts` 与 `planExecutionHelpers.ts` 复用；上述均属可记录的 v2 演进技术债（若 v2 新增第三类变换，应拆出 `move/`、`rename/` 子目录与共享 `planFingerprint.ts`）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm ci` | PASSED | 按 `package-lock.json` 洁净安装 257 个包 |
+| `npm run clean` | PASSED | 清除旧 `dist/`（含原占位 `dist/index.*`） |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (160 modules, 811 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 34 files, 151 passed（含 12 项新增 M9 setup 单测/FS/CLI E2E） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
+| `npm pack --dry-run --json` | PASSED | 601 个文件，仅含 `dist/`、公开文档、Skill、`LICENSE`/`SECURITY.md`/`README.md`/`package.json`，零 `tests/`、`fixtures/`、`DEVELOPMENT_PLAYBOOK.md`、本机路径或密钥 |
+| `node dist/composition/cliEntry.js doctor/analyze/plan . --tsconfig tsconfig.build.json` | PASSED | 本仓库自分析 148 文件、0 环、0 unknown、0 类型错误 |
+| 临时副本正/负向 Dogfooding 脚本 | PASSED | 正向跨文件重命名提交 +1 commit；负向破坏 `inspectWorkspace` 导出被 `PublicApiGate` 拦截并零残留回滚 |
 
 ---
 

@@ -3,5 +3,9 @@ dist/
 coverage/
 .vitest/
 *.tsbuildinfo
+*.tgz
+*.bak.*
+.env
+.env.*
 .DS_Store
 Thumbs.db

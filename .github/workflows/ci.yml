@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Architecture & public.ts guardrail check
+        run: npm run lint:arch
+
+      - name: ESLint cohesion & complexity check
+        run: npm run lint
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Unit, integration & E2E tests
+        run: npm test
+
+      - name: Build production artifacts
+        run: npm run build
+
+      - name: Smoke test built CLI artifacts
+        shell: bash
+        run: |
+          node dist/composition/cliEntry.js doctor fixtures/messy-monolith --json > /dev/null
+          node dist/composition/cliEntry.js analyze fixtures/messy-monolith --json > /dev/null
+          node dist/composition/cliEntry.js plan fixtures/messy-monolith --json > /dev/null
+          node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null
+          test ! -e "${RUNNER_TEMP}/ci-smoke-mcp.json"
+
+      - name: Smoke test built MCP stdio server
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+            import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+            const transport = new StdioClientTransport({
+              command: process.execPath,
+              args: ["dist/composition/mcpEntry.js"],
+              cwd: process.cwd(),
+              stderr: "pipe",
+            });
+            const client = new Client({ name: "ci-smoke", version: "1.0.0" });
+            await client.connect(transport);
+            try {
+              const tools = await client.listTools();
+              const names = tools.tools.map((t) => t.name).sort();
+              const expected = [
+                "apply_safe_refactor_step",
+                "find_references",
+                "generate_refactor_plan",
+                "get_dependency_summary",
+                "get_evidence",
+                "list_symbols",
+                "list_unknowns",
+                "open_workspace",
+              ];
+              if (JSON.stringify(names) !== JSON.stringify(expected)) {
+                throw new Error(`Unexpected MCP tools: ${JSON.stringify(names)}`);
+              }
+              const res = await client.callTool({
+                name: "open_workspace",
+                arguments: { workspacePath: "fixtures/messy-monolith" },
+              });
+              if (res.isError) {
+                throw new Error(`open_workspace failed: ${JSON.stringify(res)}`);
+              }
+            } finally {
+              await client.close();
+            }
+          '
+
+      - name: Verify npm pack manifest excludes tests, fixtures, and internal playbooks
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+            const raw = execFileSync(npmCmd, ["pack", "--dry-run", "--json"], {
+              encoding: "utf8",
+              shell: process.platform === "win32",
+            });
+            const [pack] = JSON.parse(raw);
+            const paths = pack.files.map((f) => f.path);
+            const forbidden = paths.filter(
+              (p) =>
+                p.startsWith("tests/") ||
+                p.startsWith("fixtures/") ||
+                p.includes("DEVELOPMENT_PLAYBOOK") ||
+                p.startsWith(".git/") ||
+                p.startsWith(".env")
+            );
+            if (forbidden.length > 0) {
+              throw new Error(`Forbidden files in npm pack: ${JSON.stringify(forbidden)}`);
+            }
+            if (!paths.includes("dist/composition/cliEntry.js") || !paths.includes("dist/composition/mcpEntry.js")) {
+              throw new Error("Missing built CLI/MCP entrypoints in npm pack output.");
+            }
+            console.log(`npm pack verified: ${paths.length} files clean.`);
+          '
