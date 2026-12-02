@@ -1,0 +1,191 @@
+import type { WorkspacePath } from "../../../shared/workspacePath.js";
+
+export type SandboxTransactionStatus =
+  | "created"
+  | "prepared"
+  | "executing"
+  | "verified"
+  | "committing"
+  | "committed"
+  | "committed_with_cleanup_pending"
+  | "merge_conflict"
+  | "rolling_back"
+  | "rolled_back"
+  | "failed";
+
+export interface ManualRecoveryInfo {
+  readonly tempBranch: string;
+  readonly worktreeRelativeHint: string;
+  readonly suggestedCommands: readonly string[];
+}
+
+export interface TransactionIdentity {
+  readonly transactionId: string;
+  readonly baseBranch: string;
+  readonly baseSha: string;
+  readonly tempBranch: string;
+}
+
+export type SandboxTransactionState =
+  | (TransactionIdentity & {
+      readonly status: "created";
+    })
+  | (TransactionIdentity & {
+      readonly status: "prepared";
+      readonly worktreeHint: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "executing";
+      readonly worktreeHint: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "verified";
+      readonly worktreeHint: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "committing";
+      readonly worktreeHint: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "committed";
+      readonly mergedCommitSha: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "committed_with_cleanup_pending";
+      readonly mergedCommitSha: string;
+      readonly cleanupErrors: readonly string[];
+      readonly manualRecovery: ManualRecoveryInfo;
+    })
+  | (TransactionIdentity & {
+      readonly status: "merge_conflict";
+      readonly worktreeHint: string;
+      readonly observedBranch: string | null;
+      readonly observedHeadSha: string;
+      readonly reason: string;
+    })
+  | (TransactionIdentity & {
+      readonly status: "rolling_back";
+      readonly fromStatus: SandboxTransactionStatus;
+    })
+  | (TransactionIdentity & {
+      readonly status: "rolled_back";
+      readonly cleanupWarnings: readonly string[];
+    })
+  | (TransactionIdentity & {
+      readonly status: "failed";
+      readonly fromStatus: SandboxTransactionStatus;
+      readonly reason: string;
+      readonly manualRecovery?: ManualRecoveryInfo;
+    });
+
+export interface ExecutionAuthorization {
+  readonly grantedBy: string;
+  readonly scope: "worktree_dependency_install";
+  readonly allowOfflineInstallOnly: boolean;
+}
+
+export type SupportedPackageManager = "npm" | "pnpm" | "yarn";
+
+export type WorktreeDependencyStrategy =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "node-path-readonly";
+      readonly includeTypeRoots?: boolean;
+    }
+  | {
+      readonly kind: "explicit-install";
+      readonly authorization?: ExecutionAuthorization;
+      readonly packageManager: SupportedPackageManager;
+    };
+
+export interface DependencyInstallCommand {
+  readonly command: SupportedPackageManager;
+  readonly args: readonly string[];
+}
+
+export interface WorktreeDependencyContext {
+  readonly strategyKind: WorktreeDependencyStrategy["kind"];
+  readonly envOverrides: Readonly<Record<string, string>>;
+  readonly tsTypeRoots: readonly string[];
+  readonly installCommand: DependencyInstallCommand | null;
+  readonly limitations: readonly string[];
+}
+
+export interface DirtyWorkspaceError {
+  readonly code: "DIRTY_WORKSPACE";
+  readonly message: string;
+  readonly dirtyPaths: readonly string[];
+}
+
+export type NonDirtySandboxErrorCode =
+  | "INVALID_WORKSPACE"
+  | "NOT_A_GIT_REPOSITORY"
+  | "DETACHED_HEAD_UNSUPPORTED"
+  | "REPO_WRITE_LOCKED"
+  | "EXECUTION_AUTHORIZATION_REQUIRED"
+  | "DEPENDENCY_RESOLUTION_UNAVAILABLE"
+  | "INVALID_STAGED_PATHS"
+  | "NOTHING_TO_COMMIT"
+  | "INVALID_TRANSACTION_STATE"
+  | "MANAGED_TEMP_BOUNDARY_VIOLATION"
+  | "GIT_OPERATION_FAILED";
+
+export type SandboxErrorCode = "DIRTY_WORKSPACE" | NonDirtySandboxErrorCode;
+
+export type SandboxError =
+  | DirtyWorkspaceError
+  | {
+      readonly code: NonDirtySandboxErrorCode;
+      readonly message: string;
+      readonly recovery?: ManualRecoveryInfo;
+    };
+
+export interface BeginTransactionInput {
+  readonly workspacePath: string;
+  readonly dependencyStrategy?: WorktreeDependencyStrategy;
+  readonly signal?: AbortSignal;
+}
+
+export interface CommitTransactionInput {
+  readonly stagedPaths: readonly WorkspacePath[];
+  readonly commitMessage: string;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export type CommitOutcome =
+  | {
+      readonly kind: "committed";
+      readonly state: Extract<SandboxTransactionState, { readonly status: "committed" }>;
+    }
+  | {
+      readonly kind: "committed_with_cleanup_pending";
+      readonly state: Extract<
+        SandboxTransactionState,
+        { readonly status: "committed_with_cleanup_pending" }
+      >;
+    }
+  | {
+      readonly kind: "merge_conflict";
+      readonly state: Extract<SandboxTransactionState, { readonly status: "merge_conflict" }>;
+    };
+
+export interface StaleWorktreeEntry {
+  readonly branch: string | null;
+  readonly headSha: string | null;
+  readonly worktreeRelativeHint: string;
+  readonly insideManagedTempRoot: boolean;
+  readonly isActiveTransaction: boolean;
+  readonly prunable: boolean;
+}
+
+export interface StaleSandboxInventory {
+  readonly managedWorktrees: readonly StaleWorktreeEntry[];
+  readonly managedBranches: readonly string[];
+}
+
+export interface SandboxManagerOptions {
+  readonly managedTempRoot?: string;
+  readonly gitTimeoutMs?: number;
+}

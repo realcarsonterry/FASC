@@ -11,6 +11,30 @@
 | M0 | 工程脚手架、耦合/内聚双门禁与迷你巨石夹具 | 已完成 | 双硬门禁、5 项架构负向测试与离线夹具均通过 |
 | M1 | 第 1 条纵向切片：只读工作区、依赖图/盲区分析与 CLI doctor/analyze | 已完成 | 36 模块 0 架构违规、27 项测试与编译产物 CLI E2E 全部通过 |
 | M2 | 分析纵深切片：符号索引、语义引用、Public API 快照、类型诊断与安全规划 | 已完成 | 52 模块 0 架构违规、43 项测试与编译产物 CLI `plan --json` E2E 全部通过 |
+| M3 | 受控子进程与 Git Worktree 事务状态机 | 已完成 | 70 模块 0 架构违规、63 项测试（含真实临时 Git 仓库集成与进程树强杀）及完整 `npm run check` 全部通过 |
+
+---
+
+## M3：受控子进程与 Git Worktree 事务状态机
+
+### 交付范围
+- `src/platform/process/`：`types.ts`、`envSanitizer.ts`（最小白名单环境变量，兼容 Windows 键名大小写并保留 `PATH`/`SystemRoot`/`ComSpec`/`TEMP`/`TMP` 等系统变量，隔离敏感父环境变量）、`killProcessTree.ts`（跨平台进程树终止：Windows 实测 `taskkill /PID /T /F` 并在受限令牌环境下自动降级 `.NET Process.Kill(true)`；POSIX 按进程组 `SIGTERM`→`SIGKILL` 实现）、`runProcess.ts`（`spawn(..., { shell: false })`、超时、`AbortSignal`、`stdout`/`stderr` 独立字节上限截断）
+- `src/platform/git-cli/`：`types.ts`、`gitCommandRunner.ts`、`gitParsers.ts`（`status --porcelain=v1 -z --untracked-files=all` 与 `worktree list --porcelain`）、`gitClient.ts`（仅经由 `platform/process` 参数数组调用 git，显式路径暂存、`--no-verify` 提交、ff-only 合并与安全删分支），并将 `readGitRevision.ts` 收口至 `platform/process`
+- `src/modules/sandbox/`：
+  - 纯领域层：`domain/transactionTypes.ts`（11 态严格判别联合 `SandboxTransactionState`、`WorktreeDependencyStrategy`、`ExecutionAuthorization`、`DirtyWorkspaceError` 与 `SandboxError`）、`domain/transactionStateMachine.ts`（零 I/O 合法转移矩阵与 `InvalidTransitionError`）、`domain/dependencyStrategy.ts`（fail-closed 授权校验与诚实安全边界声明）
+  - 运行期组件：`repoWriteLock.ts`（实例级零全局状态仓库写互斥锁）、`managedTempRoot.ts`（受管临时目录二次归属校验、唯一事务 ID/安全分支名与脱敏 `ManualRecoveryInfo`）、`worktreeDependencyResolver.ts`（只读 `NODE_PATH`/TS `typeRoots` 与受控安装上下文，绝不在 Worktree 创建 symlink）、`transactionCommit.ts`（二次洁净校验、HEAD 漂移 `merge_conflict` 拦截、合并后清理降级 `committed_with_cleanup_pending`）、`sandboxTransaction.ts`（幂等 `rollback` 与终态防护）、`sandboxManager.ts`（`begin`、`inventoryStaleResources` 只读盘点）与唯一公开出口 `public.ts`
+- 文档与 ADR：新增 `docs/adr/ADR-0001-worktree-dependencies.md`，更新 `ARCHITECTURE.md` 模块依赖图与 M3 说明
+- 测试：`tests/platform/process/runProcess.test.ts`（6 项）、`tests/modules/sandbox/transactionStateMachine.test.ts`（7 项，含全部 11×11 转移矩阵穷举）、`tests/modules/sandbox/sandboxTransaction.integration.test.ts`（7 项，全部在 `os.tmpdir()` 临时真实 Git 仓库运行）
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (70 modules, 288 dependencies)；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全仓满足 `max-lines <= 350`、`max-lines-per-function <= 70`、`complexity <= 15`） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 15 files, 63 passed（含受控子进程孙进程树终止、`win32` 实测、状态机全矩阵与 7 项临时真实 Git 仓库事务集成测试） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 编译输出至 `dist/` |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

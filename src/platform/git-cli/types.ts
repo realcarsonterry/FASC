@@ -1,0 +1,126 @@
+import type { Result } from "../../shared/result.js";
+
+export type GitErrorCode =
+  | "GIT_UNAVAILABLE"
+  | "NOT_A_GIT_REPOSITORY"
+  | "INVALID_GIT_ARGUMENT"
+  | "NOTHING_TO_COMMIT"
+  | "FF_MERGE_FAILED"
+  | "GIT_TIMED_OUT"
+  | "GIT_ABORTED"
+  | "GIT_COMMAND_FAILED";
+
+export interface GitCliError {
+  readonly code: GitErrorCode;
+  readonly message: string;
+  readonly exitCode?: number | null;
+}
+
+export interface GitRepoRootInfo {
+  readonly topLevelDir: string;
+  readonly gitCommonDir: string;
+}
+
+export interface GitStatusEntry {
+  readonly indexStatus: string;
+  readonly workTreeStatus: string;
+  readonly path: string;
+  readonly originalPath?: string;
+  readonly untracked: boolean;
+}
+
+export type GitHeadState =
+  | {
+      readonly detached: false;
+      readonly branch: string;
+      readonly sha: string;
+    }
+  | {
+      readonly detached: true;
+      readonly sha: string;
+    };
+
+export interface GitWorktreeRecord {
+  readonly path: string;
+  readonly headSha: string | null;
+  readonly branch: string | null;
+  readonly detached: boolean;
+  readonly bare: boolean;
+  readonly prunable: boolean;
+}
+
+export interface GitAddWorktreeParams {
+  readonly cwd: string;
+  readonly worktreePath: string;
+  readonly branchName: string;
+  readonly startPoint: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitRemoveWorktreeParams {
+  readonly cwd: string;
+  readonly worktreePath: string;
+  readonly force?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitStagePathsParams {
+  readonly cwd: string;
+  readonly relativePaths: readonly string[];
+  readonly signal?: AbortSignal;
+}
+
+export interface GitCommitParams {
+  readonly cwd: string;
+  readonly message: string;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitMergeFastForwardParams {
+  readonly cwd: string;
+  readonly sourceBranch: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitDeleteBranchParams {
+  readonly cwd: string;
+  readonly branchName: string;
+  readonly force?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitClientOptions {
+  readonly timeoutMs?: number;
+  readonly maxOutputBytes?: number;
+}
+
+export interface GitClient {
+  resolveRepoRoot(
+    cwd: string,
+    signal?: AbortSignal,
+  ): Promise<Result<GitRepoRootInfo, GitCliError>>;
+  getStatus(
+    cwd: string,
+    signal?: AbortSignal,
+  ): Promise<Result<readonly GitStatusEntry[], GitCliError>>;
+  getHeadState(cwd: string, signal?: AbortSignal): Promise<Result<GitHeadState, GitCliError>>;
+  listWorktrees(
+    cwd: string,
+    signal?: AbortSignal,
+  ): Promise<Result<readonly GitWorktreeRecord[], GitCliError>>;
+  listBranches(
+    cwd: string,
+    pattern: string,
+    signal?: AbortSignal,
+  ): Promise<Result<readonly string[], GitCliError>>;
+  addWorktree(params: GitAddWorktreeParams): Promise<Result<void, GitCliError>>;
+  removeWorktree(params: GitRemoveWorktreeParams): Promise<Result<void, GitCliError>>;
+  stagePaths(params: GitStagePathsParams): Promise<Result<void, GitCliError>>;
+  commit(params: GitCommitParams): Promise<Result<{ readonly sha: string }, GitCliError>>;
+  mergeFastForwardOnly(
+    params: GitMergeFastForwardParams,
+  ): Promise<Result<{ readonly headSha: string }, GitCliError>>;
+  deleteBranch(params: GitDeleteBranchParams): Promise<Result<void, GitCliError>>;
+}

@@ -1,11 +1,11 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { runProcess } from "../process/runProcess.js";
 
 const GIT_TIMEOUT_MS = 5_000;
 const GIT_MAX_BUFFER_BYTES = 1024 * 1024;
-const ALLOWED_ENV_KEYS = ["PATH", "Path", "SystemRoot", "PATHEXT", "HOME", "USERPROFILE"] as const;
+const GIT_SAFE_ENV_OVERRIDES: Readonly<Record<string, string>> = {
+  GIT_TERMINAL_PROMPT: "0",
+  LC_ALL: "C",
+};
 
 export type GitRevisionFailureReason =
   | "not_a_git_repository"
@@ -24,59 +24,65 @@ export type GitRevisionProbe =
       readonly reason: GitRevisionFailureReason;
     };
 
-function buildSanitizedEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
-    GIT_TERMINAL_PROMPT: "0",
-  };
-  for (const key of ALLOWED_ENV_KEYS) {
-    const value = process.env[key];
-    if (value !== undefined) {
-      env[key] = value;
-    }
-  }
-  return env;
-}
+type GitRunResult =
+  | { readonly ok: true; readonly stdout: string }
+  | { readonly ok: false; readonly reason: GitRevisionFailureReason };
 
-function classifyGitError(error: unknown): GitRevisionFailureReason {
-  if (typeof error === "object" && error !== null) {
-    const code = "code" in error ? (error as { code?: unknown }).code : undefined;
-    if (code === "ENOENT") {
-      return "git_unavailable";
-    }
-    const stderr = "stderr" in error ? String((error as { stderr?: unknown }).stderr ?? "") : "";
-    if (code === 128 || stderr.toLowerCase().includes("not a git repository")) {
-      return "not_a_git_repository";
-    }
-  }
-  return "git_command_failed";
-}
-
-async function runGit(cwd: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await execFileAsync("git", [...args], {
+async function runGitProbeCommand(cwd: string, args: readonly string[]): Promise<GitRunResult> {
+  const result = await runProcess({
+    command: "git",
+    args,
     cwd,
-    env: buildSanitizedEnv(),
-    timeout: GIT_TIMEOUT_MS,
-    maxBuffer: GIT_MAX_BUFFER_BYTES,
-    windowsHide: true,
+    timeoutMs: GIT_TIMEOUT_MS,
+    maxStdoutBytes: GIT_MAX_BUFFER_BYTES,
+    maxStderrBytes: GIT_MAX_BUFFER_BYTES,
+    envOverrides: GIT_SAFE_ENV_OVERRIDES,
   });
-  return stdout.trim();
+
+  if (!result.ok) {
+    if (result.error.code === "SPAWN_FAILED" && result.error.systemCode === "ENOENT") {
+      return { ok: false, reason: "git_unavailable" };
+    }
+    return { ok: false, reason: "git_command_failed" };
+  }
+
+  const output = result.value;
+  if (output.timedOut || output.aborted) {
+    return { ok: false, reason: "git_command_failed" };
+  }
+  if (output.exitCode !== 0) {
+    if (
+      output.exitCode === 128 ||
+      output.stderr.toLowerCase().includes("not a git repository")
+    ) {
+      return { ok: false, reason: "not_a_git_repository" };
+    }
+    return { ok: false, reason: "git_command_failed" };
+  }
+
+  return { ok: true, stdout: output.stdout.trim() };
 }
 
 export async function readGitRevision(cwd: string): Promise<GitRevisionProbe> {
-  try {
-    const topLevelDir = await runGit(cwd, ["rev-parse", "--show-toplevel"]);
-    const commitHash = await runGit(cwd, ["rev-parse", "HEAD"]);
-    const statusOutput = await runGit(cwd, ["status", "--porcelain", "--", "."]);
-    return {
-      ok: true,
-      commitHash,
-      dirty: statusOutput.length > 0,
-      topLevelDir,
-    };
-  } catch (error: unknown) {
-    return {
-      ok: false,
-      reason: classifyGitError(error),
-    };
+  const topLevel = await runGitProbeCommand(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!topLevel.ok) {
+    return topLevel;
   }
+
+  const commitHash = await runGitProbeCommand(cwd, ["rev-parse", "HEAD"]);
+  if (!commitHash.ok) {
+    return commitHash;
+  }
+
+  const statusOutput = await runGitProbeCommand(cwd, ["status", "--porcelain", "--", "."]);
+  if (!statusOutput.ok) {
+    return statusOutput;
+  }
+
+  return {
+    ok: true,
+    commitHash: commitHash.stdout,
+    dirty: statusOutput.stdout.length > 0,
+    topLevelDir: topLevel.stdout,
+  };
 }
