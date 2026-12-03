@@ -1,5 +1,14 @@
 import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
 import type {
+  PatchBlastRadiusPolicy,
+  PatchExecutionMode,
+  PatchFileOperationInput,
+  PatchIntent,
+  PatchingErrorCode,
+  VerifiedPatchPlan,
+  VerifiedPatchReceipt,
+} from "../../modules/patching/public.js";
+import type {
   PublicExportRenamePolicy,
   RefactoringErrorCode,
   TransformPlan,
@@ -38,6 +47,13 @@ export type SafeRefactorTransformRequest =
       readonly symbolId: string;
       readonly newName: string;
       readonly publicExportPolicy?: PublicExportRenamePolicy;
+    }
+  | {
+      readonly kind: "verifiedPatch";
+      readonly mode: PatchExecutionMode;
+      readonly intent: PatchIntent;
+      readonly operations: readonly PatchFileOperationInput[];
+      readonly policy?: Partial<PatchBlastRadiusPolicy>;
     };
 
 export type UnknownApprovalScope =
@@ -52,6 +68,11 @@ export type UnknownApprovalScope =
       readonly symbolId: string;
       readonly sourceFile: WorkspacePath;
       readonly newName: string;
+    }
+  | {
+      readonly operation: "verifiedPatch";
+      readonly planFingerprint?: string;
+      readonly touchedFiles?: readonly WorkspacePath[];
     };
 
 export interface UnknownApprovalRecord {
@@ -87,6 +108,7 @@ export type WorkflowSpecificRefactorErrorCode =
   | "SUBDIRECTORY_WORKSPACE_UNSUPPORTED"
   | "SUBMODULE_BOUNDARY_UNSUPPORTED"
   | "WORKTREE_DEPENDENCY_INSTALL_FAILED"
+  | "LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT"
   | "REVISION_MISMATCH"
   | "BLOCKING_UNKNOWN_REQUIRES_APPROVAL"
   | "APPROVAL_FINGERPRINT_MISMATCH"
@@ -104,7 +126,11 @@ export type SafeRefactorErrorCode =
   | WorkspaceErrorCode
   | AnalysisErrorCode
   | RefactoringErrorCode
+  | PatchingErrorCode
   | SandboxErrorCode;
+
+export type SafeRefactorPlanPayload = TransformPlan | VerifiedPatchPlan;
+export type SafeRefactorReceiptPayload = TransformReceipt | VerifiedPatchReceipt;
 
 export interface SafeRefactorFailureDetail {
   readonly code: SafeRefactorErrorCode;
@@ -123,7 +149,7 @@ interface SafeRefactorOutcomeBase {
 export interface SafeRefactorDryRunOutcome extends SafeRefactorOutcomeBase {
   readonly status: "dry_run_ready";
   readonly workspace: WorkspaceDescriptor;
-  readonly plan: TransformPlan;
+  readonly plan: SafeRefactorPlanPayload;
 }
 
 export interface SafeRefactorCommittedOutcome extends SafeRefactorOutcomeBase {
@@ -131,8 +157,8 @@ export interface SafeRefactorCommittedOutcome extends SafeRefactorOutcomeBase {
   readonly workspace: WorkspaceDescriptor;
   readonly baseSha: string;
   readonly mergedCommitSha: string;
-  readonly plan: TransformPlan;
-  readonly receipt: TransformReceipt;
+  readonly plan: SafeRefactorPlanPayload;
+  readonly receipt: SafeRefactorReceiptPayload;
   readonly gateReport: VerificationReport;
   readonly transactionState: "committed";
 }
@@ -142,8 +168,8 @@ export interface SafeRefactorCommittedWithWarningOutcome extends SafeRefactorOut
   readonly workspace: WorkspaceDescriptor;
   readonly baseSha: string;
   readonly mergedCommitSha: string;
-  readonly plan: TransformPlan;
-  readonly receipt: TransformReceipt;
+  readonly plan: SafeRefactorPlanPayload;
+  readonly receipt: SafeRefactorReceiptPayload;
   readonly gateReport: VerificationReport;
   readonly transactionState: "committed_with_cleanup_pending";
   readonly manualRecovery: ManualRecoveryInfo;
@@ -153,8 +179,8 @@ export interface SafeRefactorRolledBackOutcome extends SafeRefactorOutcomeBase {
   readonly status: "rolled_back";
   readonly workspace: WorkspaceDescriptor;
   readonly baseSha: string;
-  readonly plan: TransformPlan;
-  readonly receipt: TransformReceipt | null;
+  readonly plan: SafeRefactorPlanPayload;
+  readonly receipt: SafeRefactorReceiptPayload | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus;
   readonly reason: SafeRefactorFailureDetail;
@@ -162,15 +188,15 @@ export interface SafeRefactorRolledBackOutcome extends SafeRefactorOutcomeBase {
 
 export interface SafeRefactorBlockedOutcome extends SafeRefactorOutcomeBase {
   readonly status: "blocked";
-  readonly plan: TransformPlan | null;
+  readonly plan: SafeRefactorPlanPayload | null;
   readonly reason: SafeRefactorFailureDetail;
 }
 
 export interface SafeRefactorFailedOutcome extends SafeRefactorOutcomeBase {
   readonly status: "failed";
   readonly baseSha: string | null;
-  readonly plan: TransformPlan | null;
-  readonly receipt: TransformReceipt | null;
+  readonly plan: SafeRefactorPlanPayload | null;
+  readonly receipt: SafeRefactorReceiptPayload | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus | null;
   readonly manualRecovery: ManualRecoveryInfo | null;

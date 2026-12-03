@@ -7,6 +7,13 @@ import type {
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
 import type {
+  ApplyVerifiedPatchInput,
+  PatchingError,
+  PlanVerifiedPatchInput,
+  VerifiedPatchPlan,
+  VerifiedPatchReceipt,
+} from "../../modules/patching/public.js";
+import type {
   ApplyTransformPlanInput,
   MoveSymbolTransformPlan,
   PlanMoveSymbolInput,
@@ -26,6 +33,7 @@ import type {
 import type {
   ProcessRunnerPort,
   RunVerificationPipelineInput,
+  VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
 import type {
@@ -34,7 +42,63 @@ import type {
   WorkspaceError,
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
-import type { EvidenceStorePort } from "../evidence/index.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type {
+  EvidenceOperationKind,
+  EvidenceReceiptSummary,
+  EvidenceStorePort,
+  EvidenceTargetSummary,
+} from "../evidence/index.js";
+import type {
+  ExecuteSafeRefactorStepInput,
+  SafeRefactorFailureDetail,
+  SafeRefactorPlanPayload,
+  SafeRefactorReceiptPayload,
+  UnknownApprovalScope,
+} from "./types.js";
+
+export interface PreparedChangeStep {
+  readonly operationKind: EvidenceOperationKind;
+  readonly tsconfigPath: WorkspacePath;
+  readonly planFingerprint: string;
+  readonly affectedFiles: readonly WorkspacePath[];
+  readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
+  readonly defaultCommitMessage: string;
+  readonly evidenceTarget: EvidenceTargetSummary;
+  matchesApprovalScope(scope: UnknownApprovalScope): boolean;
+  describeScope(): string;
+  readonly rawPlan: SafeRefactorPlanPayload;
+  readonly verificationPolicyOverride?: VerificationPolicy;
+  readonly extraLimitations?: readonly string[];
+  readonly requireTestScript?: boolean;
+}
+
+export interface AppliedChangeResult {
+  readonly rawReceipt: SafeRefactorReceiptPayload;
+  readonly evidenceReceipt: EvidenceReceiptSummary;
+}
+
+export interface ApplyInWorktreeOptions {
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
+
+export interface PreparedChangeExecution {
+  readonly step: PreparedChangeStep;
+  applyInWorktree(
+    worktreeRoot: string,
+    options?: ApplyInWorktreeOptions,
+  ):
+    | Promise<Result<AppliedChangeResult, SafeRefactorFailureDetail>>
+    | Result<AppliedChangeResult, SafeRefactorFailureDetail>;
+}
+
+export interface RefactoringChangeAdapter {
+  prepare(
+    input: ExecuteSafeRefactorStepInput,
+    tsconfigPath: WorkspacePath,
+  ): Result<PreparedChangeExecution, SafeRefactorFailureDetail>;
+  buildFallbackTarget(input: ExecuteSafeRefactorStepInput): EvidenceTargetSummary;
+}
 
 export interface SafeRefactorAnalysisSessionPort {
   scanUnknowns(): UnknownScanReport;
@@ -75,6 +139,10 @@ export interface ExecuteSafeRefactorPorts {
     input: PlanRenameSymbolInput,
   ): Result<RenameSymbolTransformPlan, RefactoringError>;
   applyTransformPlan(input: ApplyTransformPlanInput): Result<TransformReceipt, RefactoringError>;
+  planVerifiedPatch?(input: PlanVerifiedPatchInput): Result<VerifiedPatchPlan, PatchingError>;
+  applyVerifiedPatch?(
+    input: ApplyVerifiedPatchInput,
+  ): Promise<Result<VerifiedPatchReceipt, PatchingError>>;
   readonly sandboxManager: SafeRefactorSandboxPort;
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;
   readonly evidenceStore: EvidenceStorePort;

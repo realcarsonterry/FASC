@@ -5,61 +5,35 @@ import type {
 } from "../../modules/refactoring/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
-import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { EVIDENCE_SCHEMA_VERSION } from "../evidence/index.js";
 import type {
-  EvidenceOperationKind,
   EvidenceReceiptSummary,
   EvidenceTargetSummary,
 } from "../evidence/index.js";
-import type { ExecuteSafeRefactorPorts } from "./ports.js";
+import {
+  buildVerifiedPatchFallbackTarget,
+  prepareVerifiedPatchExecution,
+} from "./patchExecutorAdapter.js";
+import type {
+  ApplyInWorktreeOptions,
+  ExecuteSafeRefactorPorts,
+  PreparedChangeStep,
+  RefactoringChangeAdapter,
+} from "./ports.js";
 import type {
   ExecuteSafeRefactorStepInput,
-  SafeRefactorFailureDetail,
   UnknownApprovalScope,
 } from "./types.js";
 
-export type SafeRefactorPlanPayload = TransformPlan;
-export type SafeRefactorReceiptPayload = TransformReceipt;
-
-export interface PreparedChangeStep {
-  readonly operationKind: EvidenceOperationKind;
-  readonly tsconfigPath: WorkspacePath;
-  readonly planFingerprint: string;
-  readonly affectedFiles: readonly WorkspacePath[];
-  readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
-  readonly defaultCommitMessage: string;
-  readonly evidenceTarget: EvidenceTargetSummary;
-  matchesApprovalScope(scope: UnknownApprovalScope): boolean;
-  describeScope(): string;
-  readonly rawPlan: SafeRefactorPlanPayload;
-}
-
-export interface AppliedChangeResult {
-  readonly rawReceipt: SafeRefactorReceiptPayload;
-  readonly evidenceReceipt: EvidenceReceiptSummary;
-}
-
-export interface ApplyInWorktreeOptions {
-  readonly readonlyDependencyLookupRoots?: readonly string[];
-}
-
-export interface PreparedChangeExecution {
-  readonly step: PreparedChangeStep;
-  applyInWorktree(
-    worktreeRoot: string,
-    options?: ApplyInWorktreeOptions,
-  ): Result<AppliedChangeResult, SafeRefactorFailureDetail>;
-}
-
-export interface RefactoringChangeAdapter {
-  prepare(
-    input: ExecuteSafeRefactorStepInput,
-    tsconfigPath: WorkspacePath,
-  ): Result<PreparedChangeExecution, SafeRefactorFailureDetail>;
-  buildFallbackTarget(input: ExecuteSafeRefactorStepInput): EvidenceTargetSummary;
-}
+export type {
+  AppliedChangeResult,
+  ApplyInWorktreeOptions,
+  PreparedChangeExecution,
+  PreparedChangeStep,
+  RefactoringChangeAdapter,
+} from "./ports.js";
+export type { SafeRefactorPlanPayload, SafeRefactorReceiptPayload } from "./types.js";
 
 function resolveRenamePublicExportPolicy(
   input: ExecuteSafeRefactorStepInput,
@@ -81,6 +55,9 @@ function buildExpectedFingerprints(
 }
 
 function matchesPlanScope(plan: TransformPlan, scope: UnknownApprovalScope): boolean {
+  if (scope.operation === "verifiedPatch") {
+    return false;
+  }
   if (
     scope.operation !== plan.operation ||
     scope.symbolId !== plan.symbolId ||
@@ -157,6 +134,9 @@ export function adaptTransformPlanToPreparedStep(plan: TransformPlan): PreparedC
 }
 
 function buildFallbackEvidenceTarget(input: ExecuteSafeRefactorStepInput): EvidenceTargetSummary {
+  if (input.transform.kind === "verifiedPatch") {
+    return buildVerifiedPatchFallbackTarget(input.transform);
+  }
   if (input.transform.kind === "moveSymbol") {
     return {
       symbolId: input.transform.symbolId,
@@ -180,6 +160,9 @@ export function createRefactoringChangeAdapter(
   return {
     buildFallbackTarget: buildFallbackEvidenceTarget,
     prepare(input, tsconfigPath) {
+      if (input.transform.kind === "verifiedPatch") {
+        return prepareVerifiedPatchExecution(ports, input, input.transform, tsconfigPath);
+      }
       const planResult =
         input.transform.kind === "moveSymbol"
           ? ports.planMoveSymbol({

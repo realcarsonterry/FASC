@@ -60,6 +60,7 @@ function buildCommitMeta(
   return {
     stagedPaths: step.affectedFiles,
     defaultCommitMessage: step.defaultCommitMessage,
+    ...(step.requireTestScript === true ? { requireTestScript: true } : {}),
     ...(input.commitMessage !== undefined ? { commitMessage: input.commitMessage } : {}),
     ...(input.authorName !== undefined ? { authorName: input.authorName } : {}),
     ...(input.authorEmail !== undefined ? { authorEmail: input.authorEmail } : {}),
@@ -98,7 +99,11 @@ async function executeCandidateAndFinalize(params: {
   readonly baseLimitations: readonly string[];
 }): Promise<SafeRefactorOutcome> {
   const { ports, meta, tx, execution } = params;
-  const baseLimits = [...params.baseLimitations, ...tx.dependencyContext.limitations];
+  const baseLimits = [
+    ...params.baseLimitations,
+    ...tx.dependencyContext.limitations,
+    ...(execution.step.extraLimitations ?? []),
+  ];
   const candidateInput = buildCandidateInput(
     meta.input,
     tx,
@@ -223,7 +228,10 @@ export async function executeSafeRefactorStep(
       workspace: preflight.workspace,
       step: preflight.execution.step,
       approvals: preflight.approvals,
-      limitations: preflight.limitations,
+      limitations: [
+        ...preflight.limitations,
+        ...(preflight.execution.step.extraLimitations ?? []),
+      ],
     });
   }
 

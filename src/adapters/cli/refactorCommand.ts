@@ -5,6 +5,7 @@ import type {
   SafeRefactorTransformRequest,
 } from "../../workflows/execute-safe-step/index.js";
 import { formatJson } from "./formatters.js";
+import { registerPatchSubcommand } from "./patchCommand.js";
 import {
   buildCliDependencyStrategy,
   parseApprovals,
@@ -186,4 +187,6 @@ export function registerRefactorCommand(
   ).action(async (workspace: string, options: RawRefactorRenameOptions) => {
     setExitCode(await handleRefactorRename(app, io, workspace, options));
   });
+
+  registerPatchSubcommand(refactor, app, io, setExitCode);
 }

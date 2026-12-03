@@ -43,12 +43,28 @@ const renameApprovalScopeSchema = z.object({
   newName: z.string().trim().min(1, "Approval scope.newName must be non-empty."),
 });
 
+const verifiedPatchApprovalScopeSchema = z
+  .object({
+    operation: z.literal("verifiedPatch"),
+    planFingerprint: z.string().trim().min(1, "Approval scope.planFingerprint must be non-empty.").optional(),
+    touchedFiles: z.array(workspacePathSchema).min(1).optional(),
+  })
+  .superRefine((scope, ctx) => {
+    if (scope.planFingerprint === undefined && scope.touchedFiles === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "verifiedPatch approval scope must specify planFingerprint or touchedFiles.",
+      });
+    }
+  });
+
 export const unknownApprovalRecordSchema = z.object({
   unknownId: z.string().trim().min(1, "Approval unknownId must be non-empty."),
   sourceFingerprint: z.string().trim().min(1, "Approval sourceFingerprint must be non-empty."),
   scope: z.discriminatedUnion("operation", [
     moveApprovalScopeSchema,
     renameApprovalScopeSchema,
+    verifiedPatchApprovalScopeSchema,
   ]),
   approvedBy: z.string().trim().min(1, "Approval approvedBy must be non-empty."),
   reason: z.string().trim().min(1, "Approval reason must be non-empty."),

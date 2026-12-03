@@ -14,7 +14,7 @@ const dependencyInstallAuthWireSchema = z.strictObject({
   allowOfflineInstallOnly: z.boolean(),
 });
 
-const dependencyStrategyWireSchema = z.strictObject({
+export const dependencyStrategyWireSchema = z.strictObject({
   kind: z.enum(DEPENDENCY_STRATEGY_KINDS),
   includeTypeRoots: z.boolean().optional(),
   packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
@@ -27,7 +27,7 @@ const dependencyInstallAuthStrictSchema = z.strictObject({
   allowOfflineInstallOnly: z.boolean(),
 });
 
-const dependencyStrategyStrictSchema = z
+export const dependencyStrategyStrictSchema = z
   .strictObject({
     kind: z.enum(DEPENDENCY_STRATEGY_KINDS),
     includeTypeRoots: z.boolean().optional(),

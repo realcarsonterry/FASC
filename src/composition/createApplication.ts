@@ -1,4 +1,5 @@
 import { openAnalysisSession } from "../modules/analysis/public.js";
+import { applyVerifiedPatch, planVerifiedPatch } from "../modules/patching/public.js";
 import {
   applyTransformPlan,
   planMoveSymbol,
@@ -137,6 +138,8 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     planMoveSymbol,
     planRenameSymbol,
     applyTransformPlan,
+    planVerifiedPatch,
+    applyVerifiedPatch,
     sandboxManager,
     runVerificationPipeline,
     evidenceStore,

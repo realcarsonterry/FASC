@@ -1,4 +1,9 @@
 export {
+  applyVerifiedPatchArgsSchema,
+  applyVerifiedPatchWireSchema,
+} from "./patchSchemas.js";
+export type { ApplyVerifiedPatchArgs } from "./patchSchemas.js";
+export {
   generateRefactorPlanArgsSchema,
   generateRefactorPlanWireSchema,
   getEvidenceArgsSchema,

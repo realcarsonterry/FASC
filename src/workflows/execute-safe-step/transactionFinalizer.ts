@@ -20,6 +20,7 @@ export interface CommitMetadataInput {
   readonly authorName?: string;
   readonly authorEmail?: string;
   readonly signal?: AbortSignal;
+  readonly requireTestScript?: boolean;
 }
 
 export type TransactionFinalizationResult =
@@ -169,6 +170,31 @@ async function handleCommitOutcome(
   );
 }
 
+function resolveVerificationFailure(
+  gateReport: VerificationReport,
+  requireTestScript: boolean | undefined,
+): SafeRefactorFailureDetail {
+  if (requireTestScript === true) {
+    const testGate = gateReport.gates.find((gate) => gate.gateId === "project_tests");
+    if (
+      testGate !== undefined &&
+      testGate.status === "skipped" &&
+      (testGate.reasonCode === "NO_TEST_SCRIPT" ||
+        testGate.reasonCode === "DEFAULT_NPM_PLACEHOLDER")
+    ) {
+      return {
+        code: "LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT",
+        message:
+          "Mode 'lock_behavior' requires an executable package.json#scripts.test script; configure scripts.test before locking behavior.",
+      };
+    }
+  }
+  return {
+    code: mapDecisionToErrorCode(gateReport.decision),
+    message: gateReport.decisionReason,
+  };
+}
+
 export async function finalizeAfterVerification(
   tx: SafeRefactorTransactionPort,
   gateReport: VerificationReport,
@@ -178,7 +204,7 @@ export async function finalizeAfterVerification(
   if (gateReport.decision !== "safe_to_commit") {
     return rollbackPreservingPrimaryError(
       tx,
-      { code: mapDecisionToErrorCode(gateReport.decision), message: gateReport.decisionReason },
+      resolveVerificationFailure(gateReport, commitMeta.requireTestScript),
       cleanupDiagnostics,
     );
   }

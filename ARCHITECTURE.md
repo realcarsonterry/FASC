@@ -15,10 +15,11 @@ src/
 │   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
 │   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
 │   └── config/             # 客户端配置文件读写与备份
-├── modules/                # 5 个高内聚业务模块（跨模块仅允许经由 public.ts 访问）
+├── modules/                # 6 个高内聚业务模块（跨模块仅允许经由 public.ts 访问）
 │   ├── workspace/          # 工作区身份、健康检查、revision 指纹
 │   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown
 │   ├── refactoring/        # 支持/拒绝矩阵、Move/Rename 计划生成、AST 应用与回执
+│   ├── patching/           # 通用受控多文件补丁引擎（refactor / lock_behavior 双模式、爆炸半径与语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
 │   └── verification/       # 验证策略、Typecheck / Public API / Project Test 门禁与报告
 ├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（拥有窄端口）
@@ -48,9 +49,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M11）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；`modules/refactoring` 零依赖 `platform/git-cli`；`workflows/evidence` 零依赖 `modules/refactoring`；跨模块业务编排统一经由 `workflows/` 与窄端口协调；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M12）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；`modules/refactoring` 零依赖 `platform/git-cli` 且 M12 零修改；`workflows/evidence` 零依赖 `modules/refactoring` 与 `modules/patching`；跨模块业务编排统一经由 `workflows/` 与窄端口协调；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M11）
+### 当前真实模块依赖图（M12）
 
 ```mermaid
 flowchart LR
@@ -71,6 +72,7 @@ flowchart LR
   createApp --> wsPub["modules/workspace/public.ts"]
   createApp --> anPub["modules/analysis/public.ts"]
   createApp --> rfPub["modules/refactoring/public.ts"]
+  createApp --> ptPub["modules/patching/public.ts"]
   createApp --> sbPub["modules/sandbox/public.ts"]
   createApp --> vfPub["modules/verification/public.ts"]
   cli --> wfAnalyze
@@ -79,12 +81,14 @@ flowchart LR
   cli --> wfEvidence
   cli --> wfSafeStep
   cli -. "type-only" .-> wfSetup
+  cli -. "type-only" .-> ptPub
   mcp -. "type-only" .-> wfAnalyze
   mcp -. "type-only" .-> wfSymbols
   mcp -. "type-only" .-> wfPlan
   mcp -. "type-only" .-> wfEvidence
   mcp -. "type-only" .-> wfSafeStep
   mcp -. "type-only" .-> wsPub
+  mcp -. "type-only" .-> ptPub
   wfAnalyze -. "type-only" .-> wsPub
   wfAnalyze -. "type-only" .-> anPub
   wfSymbols -. "type-only" .-> wsPub
@@ -101,6 +105,7 @@ flowchart LR
   wfSafeStep -. "type-only" .-> wsPub
   wfSafeStep -. "type-only" .-> anPub
   wfSafeStep -. "type-only" .-> rfPub
+  wfSafeStep -. "type-only" .-> ptPub
   wfSafeStep -. "type-only" .-> sbPub
   wfSafeStep --> vfPub
   wsPub --> platFs["platform/fs"]
@@ -111,6 +116,9 @@ flowchart LR
   rfPub --> rfDomain["modules/refactoring/domain"]
   rfPub --> platFs
   rfPub --> platTs
+  ptPub --> ptDomain["modules/patching/domain"]
+  ptPub --> platFs
+  ptPub --> platTs
   sbPub --> sbDomain["modules/sandbox/domain"]
   sbPub --> platFs
   sbPub --> platGit
@@ -126,6 +134,7 @@ flowchart LR
   platCfg --> shared
   anDomain --> shared
   rfDomain --> shared
+  ptDomain --> shared
   sbDomain --> shared
   vfDomain --> shared
   wfAnalyze --> shared
@@ -153,6 +162,9 @@ flowchart LR
     - 纯领域层（`domain/refactoringTypes.ts`、`domain/renameValidation.ts`、`domain/supportMatrix.ts` 固化 v1 `moveSymbol` + `renameSymbol` 判别联合计划/回执、标识符/保留字校验、支持/拒绝矩阵、稳定错误码与规范化计划指纹序列化器，零 I/O）；
     - `moveSymbol` 与 `renameSymbol` 共享只读符号解析/支持检查底座（`supportChecker.ts` + `renameSupportChecker.ts` + `renameScopeChecker.ts` + `renamePublicApiCheck.ts`）、纯规划零落盘（`movePlanner.ts` + `renamePlanner.ts`）、内存重写（`importRewriter.ts` + `renameApplier.ts`）以及统一执行管线（`planExecutionHelpers.ts` + `planApplier.ts`：指纹与磁盘指纹校验、原子落盘、读回 AST 语法验证与无源码 `TransformReceipt`）及唯一公开出口 `public.ts`；
     - 详见 [docs/supported-transformations.md](./docs/supported-transformations.md)。
+  - `src/modules/patching/`：
+    - 纯领域层（`domain/patchTypes.ts`、`domain/patchPolicy.ts`、`domain/hunkApplier.ts`：定义 `refactor`/`lock_behavior` 双模式、7 类补丁意图、4 种判别联合文件操作、默认/绝对爆炸半径护栏、18 个稳定错误码、测试路径判定、LF 归一化精确唯一 hunk 匹配与 CRLF 还原，以及覆盖完整规范化操作载荷的确定性指纹序列化，零 I/O）；
+    - 只读规划与原子落盘（`patchPathResolver.ts`、`patchComputation.ts`、`patchPlanner.ts`、`patchApplier.ts` 与纯出口 `public.ts`：工作区边界与磁盘大小写冲突拦截、SHA-256 实时指纹与 `planFingerprint` 二次防漂移核验、经 `platform/fs` 原子写入/安全删除、读回 `.ts/.tsx/.mts/.cts` 调用 `platform/ts-project/syntaxVerifier.ts` 做 AST 语法校验，返回严格无源码的 `VerifiedPatchPlan`/`VerifiedPatchReceipt`）。
   - `src/modules/sandbox/`：
     - 纯领域层（`domain/transactionStateMachine.ts` 11 态判别联合与显式转移矩阵、`InvalidTransitionError`、`domain/dependencyStrategy.ts` fail-closed 策略校验）；
     - 运行期组件（`repoPreflight.ts` 含 `DIRTY_SUBMODULE` 拦截、实例级 `repoWriteLock.ts`、受管临时根 `rmcp/t_` 二次校验与 `retryFs` 清理 `managedTempRoot.ts`、`worktreeDependencyResolver.ts` 含主仓与 Monorepo 祖先只读依赖根收集、`transactionCommit.ts`、`sandboxTransaction.ts`、`sandboxManager.ts` 与纯出口 `public.ts`）；
@@ -163,11 +175,11 @@ flowchart LR
   - `src/workflows/`：
     - `analyze-workspace/`、`inspect-symbols/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常；
     - `evidence/`：轻量有界内存 Evidence 子域（零依赖 `modules/refactoring`，自包含 `EvidenceReceiptSummary` 与多文件兼容 `EvidenceTargetSummary`、`EvidenceStorePort`、`InMemoryEvidenceStore` 支持可配置 `maxEntries` 与 `fifo`/`lru` 淘汰、`schemaVersion: "1.0"`，`pathRedactor.ts` + `verificationSanitizer.ts` + `evidenceSanitizer.ts` 实现双路径 `workspaceRoot`/`worktreePath` 脱敏与白名单结构投影，严禁存源码与环境变量值）；
-    - `execute-safe-step/`：安全重构事务闭环（薄协调器 `executeSafeRefactorStep` + OCP 通用变换适配 `changeAdapter.ts` (`PreparedChangeStep` / `PreparedChangeExecution`) + `preflightCheck`（含 `SUBMODULE_BOUNDARY_UNSUPPORTED` 通用边界拦截） / `approvalVerifier` / `baselineCapture`（单次主工作区只读会话，`dryRun` 与未通过审批严格短路不跑基线诊断/Public API，并在 `sandbox.begin()` 前幂等释放） / `candidateRunner`（接通 `explicit-install` 受控执行链与 `WORKTREE_DEPENDENCY_INSTALL_FAILED` 回滚，并向 candidate 会话与 Worktree 应用透传 `readonlyDependencyLookupRoots`） / `transactionFinalizer` / `evidenceRecorder` / `outcomeAssembler`，事务协作者零直接导入 `modules/refactoring`，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）；
+    - `execute-safe-step/`：安全重构事务闭环（薄协调器 `executeSafeRefactorStep` + OCP 通用变换适配 `changeAdapter.ts` / `patchExecutorAdapter.ts` (`PreparedChangeStep` / `PreparedChangeExecution`) + `preflightCheck`（含 `SUBMODULE_BOUNDARY_UNSUPPORTED` 通用边界拦截） / `approvalVerifier`（支持 `moveSymbol` / `renameSymbol` / `verifiedPatch` 精确作用域绑定） / `baselineCapture` / `candidateRunner` / `transactionFinalizer`（`lock_behavior` 缺少 `scripts.test` 时诚实映射 `LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT`） / `evidenceRecorder` / `outcomeAssembler`，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）；
     - `setup/`：通过窄端口 `ClientConfigStorePort`（零 `node:fs` 依赖）实现字符串感知 JSONC 检测、无损保留其他 `mcpServers`/顶层字段、已有冲突项 `EXISTING_ENTRY_CONFLICT` 防覆写、严格零写 `--dry-run` 与多目标逐项 `planned/written/skipped/failed` 报告。
   - `src/adapters/cli/`、`src/adapters/mcp/` + `src/composition/`：
-    - 薄 `commander` + `zod` CLI（`runCli.ts` 极薄装配 + `analysisCommands.ts`、`refactorCommand.ts`、`setupCommand.ts`：`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move ...` / `refactor rename ...` / `setup --client ...` / `serve`），`serve` 通过组合根注入回调启动 MCP stdio server，保持 `adapters/cli` 与 `adapters/mcp` 零相互导入；
-    - 薄 `@modelcontextprotocol/sdk` + `zod` MCP 适配器（`server.ts`、`readCache.ts`、`concurrencyGuard.ts`、`responseFormatter.ts`、`schemas/{common,workspaceSchemas,symbolSchemas,planAndEvidenceSchemas,refactorSchemas,index}.ts`、`tools/readCacheHelper.ts`、`tools/workspaceTools.ts`、`tools/symbolTools.ts`、`tools/planAndEvidenceTools.ts`、`tools/refactorTool.ts` 与显式出口 `index.ts`），提供 8 个只读/写工具、显式实例化有界 LRU 只读分析缓存（绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树绕过缓存，写提交后立即失效，shutdown 清空）、同工作区写互斥（`WORKSPACE_BUSY`）+ 跨工作区并发上限与 `AbortSignal` 取消传播、`stdout` 100% 协议纯净与 `stderr` 脱敏日志；
+    - 薄 `commander` + `zod` CLI（`runCli.ts` 极薄装配 + `analysisCommands.ts`、`refactorCommand.ts`、`patchCommand.ts`、`patchFileLoader.ts`、`setupCommand.ts`：`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move ...` / `refactor rename ...` / `refactor patch ...` / `setup --client ...` / `serve`），`serve` 通过组合根注入回调启动 MCP stdio server，保持 `adapters/cli` 与 `adapters/mcp` 零相互导入；
+    - 薄 `@modelcontextprotocol/sdk` + `zod` MCP 适配器（`server.ts`、`readCache.ts`、`concurrencyGuard.ts`、`responseFormatter.ts`、`schemas/{common,workspaceSchemas,symbolSchemas,planAndEvidenceSchemas,refactorSchemas,patchSchemas,index}.ts`、`tools/readCacheHelper.ts`、`tools/workspaceTools.ts`、`tools/symbolTools.ts`、`tools/planAndEvidenceTools.ts`、`tools/refactorTool.ts`、`tools/patchTool.ts` 与显式出口 `index.ts`），提供 9 个只读/写工具（新增 `apply_verified_patch`）、显式实例化有界 LRU 只读分析缓存（绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树绕过缓存，写提交后立即失效，shutdown 清空）、同工作区写互斥（`WORKSPACE_BUSY`）+ 跨工作区并发上限与 `AbortSignal` 取消传播、`stdout` 100% 协议纯净与 `stderr` 脱敏日志；
     - `composition/cliEntry.ts`（`refact-mcp` bin）与 `composition/mcpEntry.ts`（`refact-mcp-server` bin）共享同一 `createApplication()`，维持组合根单向装配边界。
 
 ---

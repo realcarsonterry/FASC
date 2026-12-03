@@ -127,13 +127,22 @@ async function verifyWithCandidateSession(
           : candidateSession.capturePublicApi(),
     };
 
+    const effectivePolicy =
+      input.execution.step.verificationPolicyOverride ??
+      input.policy ??
+      DEFAULT_REFACTOR_VERIFICATION_POLICY;
+    const additionalLimitations = [
+      ...input.transaction.dependencyContext.limitations,
+      ...(input.execution.step.extraLimitations ?? []),
+    ];
+
     return await ports.runVerificationPipeline({
       workspacePath: input.transaction.worktreePath,
-      policy: input.policy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY,
+      policy: effectivePolicy,
       typeDiagnosticsProvider,
       publicApiProvider,
       envOverrides: input.transaction.dependencyContext.envOverrides,
-      additionalLimitations: input.transaction.dependencyContext.limitations,
+      additionalLimitations,
       ...(input.executionAuthorization !== undefined
         ? { authorization: input.executionAuthorization }
         : {}),
@@ -175,7 +184,7 @@ export async function runCandidateInWorktree(
   }
 
   const lookupRoots = input.transaction.dependencyContext.readonlyDependencyLookupRoots;
-  const applyResult = input.execution.applyInWorktree(
+  const applyResult = await input.execution.applyInWorktree(
     input.transaction.worktreePath,
     lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : undefined,
   );

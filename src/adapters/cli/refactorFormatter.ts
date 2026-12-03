@@ -60,7 +60,8 @@ export function formatSafeRefactorOutcomeText(outcome: SafeRefactorOutcome): str
       lines.push(
         `Plan: move ${outcome.plan.symbolName} (${outcome.plan.sourceFile} -> ${outcome.plan.targetFile}) | fingerprint=${outcome.plan.planFingerprint}`,
       );
-    } else {
+      lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
+    } else if (outcome.plan.operation === "renameSymbol") {
       lines.push(
         `Plan: rename ${outcome.plan.symbolName} -> ${outcome.plan.newName} (${outcome.plan.sourceFile}, ${String(outcome.plan.edits.length)} edits) | fingerprint=${outcome.plan.planFingerprint}`,
       );
@@ -69,8 +70,14 @@ export function formatSafeRefactorOutcomeText(outcome: SafeRefactorOutcome): str
           `[WARNING] Public API entry file(s) affected: ${outcome.plan.publicApiEntryFilesAffected.join(", ")} (subject to PublicApiGate verification).`,
         );
       }
+      lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
+    } else {
+      const { blastRadiusSummary: br } = outcome.plan;
+      lines.push(
+        `Plan: verifiedPatch (${outcome.plan.mode}/${outcome.plan.intent}, ${String(br.fileCount)} files, ${String(br.totalChangedLines)} changed lines) | fingerprint=${outcome.plan.planFingerprint}`,
+      );
+      lines.push(`Planned Operations: ${outcome.plan.operations.map((op) => `${op.kind}:${op.path}`).join(", ")}`);
     }
-    lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
   }
 
   if (outcome.status === "committed" || outcome.status === "committed_with_cleanup_warning") {

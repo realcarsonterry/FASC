@@ -58,10 +58,22 @@ export function parseApprovals(
     }
 
     const data = validated.data;
+    const scope =
+      data.scope.operation === "verifiedPatch"
+        ? {
+            operation: "verifiedPatch" as const,
+            ...(data.scope.planFingerprint !== undefined
+              ? { planFingerprint: data.scope.planFingerprint }
+              : {}),
+            ...(data.scope.touchedFiles !== undefined
+              ? { touchedFiles: data.scope.touchedFiles }
+              : {}),
+          }
+        : data.scope;
     parsedList.push({
       unknownId: data.unknownId,
       sourceFingerprint: data.sourceFingerprint,
-      scope: data.scope,
+      scope,
       approvedBy: data.approvedBy,
       reason: data.reason,
       ...(data.approvedAt !== undefined ? { approvedAt: data.approvedAt } : {}),

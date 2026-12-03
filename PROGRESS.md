@@ -20,6 +20,47 @@
 | M9 | 客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口 | 已完成 | 160 模块 0 架构违规、151 项测试（含安全 `setup` 单测/FS/CLI E2E）、`npm pack --dry-run` 洁净校验、本仓库自分析（0 环 0 unknown）+ 临时副本正负向真实 Dogfooding、`src/modules/refactoring/` 人工架构审查与 `npm ci && npm run clean && npm run check` 全绿 |
 | M10 | 纯结构整备：事务/证据层解耦、主仓会话合并与高压入口预防性拆分 | 已完成 | 169 模块 0 架构违规、160 项测试（零削弱断言 + 4 项新增行为型/脱敏单测）、`workflows/evidence` 零依赖 `modules/refactoring`、所有新建/改造生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
 | M11 | 真实环境底座加固与 Worktree 依赖闭环 | 已完成 | 176 模块 0 架构违规、184 项测试（+24 项 M11 正负向单测/集成/E2E）、`modules/refactoring` 零依赖 `platform/git-cli`、所有新建/重构生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
+| M12 | 控制平面核心 #1：通用受控补丁模块 `src/modules/patching/` 与「先锁后改」模式 | 已完成 | 189 模块 0 架构违规、205 项测试（+21 项 M12 纯领域/模块集成/真实 Git+CLI+MCP E2E）、零修改 `modules/refactoring/`、所有新增/重构生产文件 ≤ 235 有效行与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M12：控制平面核心 #1——通用受控补丁模块 `src/modules/patching/` 与「先锁后改」模式
+
+### 交付范围
+- **新建独立高内聚模块 `src/modules/patching/`（零跨业务模块耦合、零修改 `src/modules/refactoring/`、全部文件 ≤ 216 有效行）**：
+  - 纯领域层（零 I/O、零第三方依赖）：
+    - `domain/patchTypes.ts`（179 有效行）：定义 `PatchExecutionMode`（`refactor` / `lock_behavior`）、7 类 `PatchIntent`、4 种判别联合文件操作（`create` / `replace_full` / `edit_hunks` / `delete`）、`PatchBlastRadiusPolicy`（默认 12 文件 / 600 行，硬上限 30 文件 / 2000 行，`refactor` 默认禁止改测试与删文件，`lock_behavior` 强制仅允许测试文件与 `add_characterization_tests`）、严格无源码 `VerifiedPatchPlan` / `VerifiedPatchReceipt` 与 18 个稳定错误码；
+    - `domain/patchPolicy.ts`（216 有效行）：确定性测试路径判定 `isTestFilePath`、去重与大小写冲突检测、爆炸半径/删除/测试编辑规则引擎，以及覆盖规范化完整 `operations` 载荷（含 `content` / 每个 hunk 的 `oldText` & `newText`、`mode`、`intent`、`effectivePolicy`、`tsconfigPath`）的 `serializePatchPlanForFingerprint`；
+    - `domain/hunkApplier.ts`（147 有效行）：LF 归一化唯一精确匹配（`EMPTY_HUNK_ANCHOR`、`HUNK_NOT_FOUND`、`HUNK_AMBIGUOUS_MATCH`、`HUNK_OVERLAP`）、倒序应用、原文件 LF/CRLF 行尾还原与去上下文前后缀的精确增删行数统计。
+  - 规划、落盘与出口：
+    - `patchPathResolver.ts`（118 有效行）：经 `platform/fs/workspaceBoundary.ts` 执行越界/符号链接校验与跨平台磁盘大小写冲突检测（`PATCH_PATH_OUTSIDE_WORKSPACE`、`CASE_CONFLICT_PATH`）；
+    - `patchComputation.ts`（119 有效行）：只读存在性与 SHA-256 指纹校验（`CREATE_TARGET_ALREADY_EXISTS`、`TARGET_FILE_NOT_FOUND`、`STALE_FILE_FINGERPRINT`）、内存预演与 `preserveLineEndings` 行尾保真；
+    - `patchPlanner.ts`（162 有效行）：零落盘只读规划并生成无源码 `VerifiedPatchPlan`；
+    - `patchApplier.ts`（210 有效行）：落盘前重算全载荷 `planFingerprint` 防止等行数内容漂移（`STALE_PLAN_FINGERPRINT`）、经 `platform/fs/atomicWrite.ts` 原子写入与 `deleteFileInBoundary` 安全删除并记录 `writtenFilesBeforeFailure`、读回 `.ts/.tsx/.mts/.cts` 经 `platform/ts-project/syntaxVerifier.ts` 做 AST 语法校验（`POST_WRITE_PARSE_FAILED`）、输出无源码 `VerifiedPatchReceipt`；
+    - `public.ts`（29 有效行）：唯一跨模块出口，显式具名导出，零 `export *`，零底层类型泄漏。
+- **薄接入安全重构事务闭环（复用 M10 `PreparedChangeExecution`，零复制管线）**：
+  - 新建 `src/workflows/execute-safe-step/patchExecutorAdapter.ts`（144 有效行）：闭包持有不可变 `operations` 并在 Worktree 落盘时二次核验指纹；扩展 `UnknownApprovalScope` 的 `verifiedPatch` 精确作用域（绑定 `planFingerprint` 或受影响文件集）；`lock_behavior` 强制三道门禁全部 `enabled + required` 并披露 `tsconfig include` 限制；
+  - `ports.ts` / `types.ts` / `changeAdapter.ts` / `candidateRunner.ts` / `transactionFinalizer.ts` / `executeSafeRefactorStep.ts` 最小扩展：`applyInWorktree` 支持异步，`lock_behavior` 缺少有效 `package.json#scripts.test` 时诚实回滚返回 `LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT`；
+  - `src/composition/createApplication.ts` 注入 `planVerifiedPatch` 与 `applyVerifiedPatch`。
+- **薄 CLI 与 MCP 入口**：
+  - CLI：新建 `src/adapters/cli/patchFileLoader.ts`（148 有效行）+ `src/adapters/cli/patchCommand.ts`（165 有效行），注册 `refact-mcp refactor patch <workspace> --patch-file <jsonPath> [--mode ...] [--intent ...] [--allow-delete] [--allow-test-edits] [--dry-run] [--allow-exec] [--dependency-strategy ...] [--json]`，同步扩展 `refactorFormatter.ts` 与 `schemas.ts`；
+  - MCP：新建 `src/adapters/mcp/schemas/patchSchemas.ts`（162 有效行，扁平 `z.strictObject` `applyVerifiedPatchWireSchema` 无 `oneOf/anyOf` + 严格判别校验 `applyVerifiedPatchArgsSchema`）+ `src/adapters/mcp/tools/patchTool.ts`（229 有效行），注册第 9 个工具 `apply_verified_patch`（复用 `concurrencyGuard` 同工作区写互斥与提交后 `readCache` 失效）。
+- **新增测试（+21 项，4 个新测试文件 + 同步更新 `tests/e2e/mcp.e2e.test.ts` 注册工具断言）**：
+  - `tests/modules/patching/hunkApplier.test.ts`（8 项）：唯一精确匹配、多 hunk 倒序、CRLF 保留、行统计与 4 类负向错误码；
+  - `tests/modules/patching/patchPolicy.test.ts`（6 项）：测试路径分类、爆炸半径文件数/行数/绝对上限、`lock_behavior` 非测试文件/非法意图、`refactor` 默认禁改测试/禁删文件、大小写重复路径与等行数内容指纹差异；
+  - `tests/modules/patching/patching.integration.test.ts`（4 项）：4 类文件操作原子落盘与 CRLF 保真、越界/大小写冲突、过期文件/等行数篡改 `planFingerprint`、`POST_WRITE_PARSE_FAILED` 与模拟 `FS_WRITE_FAILED`；
+  - `tests/workflows/execute-safe-step/verifiedPatch.e2e.test.ts`（3 项真实临时 Git 仓库 + CLI + MCP E2E）：`lock_behavior` 阻断 `src/*.ts` 零写盘、无 `scripts.test` 返 `LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT`、补齐特征测试真跑提交 +1 commit；`refactor` 拆解 ~100 行含私有状态 `OrderLedger` 类并安全删除旧文件、故意破坏 `PublicApiGate` 与引入 `TS2322` 自动回滚（主分支字节级零变化且脱敏 Evidence 零源码/零本机绝对路径）；MCP `apply_verified_patch`（`dryRun` + 提交后缓存失效）与 CLI `refactor patch` 全链路。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (189 modules, 987 dependencies)；`modules/patching` 零跨业务模块耦合；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全部新增/重构生产文件 ≤ 235 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 44 files, 205 passed（+21 项新增 M12 测试，零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 
