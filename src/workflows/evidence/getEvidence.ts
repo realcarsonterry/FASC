@@ -13,10 +13,24 @@ export interface GetEvidenceInput {
   readonly evidenceId: string;
 }
 
-export function runGetEvidence(
+function extractCorruptEvidenceError(error: unknown): EvidenceError | null {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "CORRUPT_EVIDENCE_FILE"
+  ) {
+    const message =
+      error instanceof Error ? error.message : "Stored evidence file is corrupt or unreadable.";
+    return { code: "CORRUPT_EVIDENCE_FILE", message };
+  }
+  return null;
+}
+
+export async function runGetEvidence(
   store: EvidenceStorePort,
   input: GetEvidenceInput,
-): Result<RefactorEvidenceRecord, EvidenceError> {
+): Promise<Result<RefactorEvidenceRecord, EvidenceError>> {
   const normalizedId = input.evidenceId.trim();
   if (normalizedId.length === 0) {
     return err({
@@ -25,7 +39,17 @@ export function runGetEvidence(
     });
   }
 
-  const record = store.getById(normalizedId);
+  let record: RefactorEvidenceRecord | null;
+  try {
+    record = await store.getById(normalizedId);
+  } catch (error: unknown) {
+    const corrupt = extractCorruptEvidenceError(error);
+    if (corrupt !== null) {
+      return err(corrupt);
+    }
+    throw error;
+  }
+
   if (record === null) {
     return err({
       code: "EVIDENCE_NOT_FOUND",
@@ -36,10 +60,10 @@ export function runGetEvidence(
   return ok(record);
 }
 
-export function runListEvidenceSummaries(
+export async function runListEvidenceSummaries(
   store: EvidenceStorePort,
   input?: ListEvidenceSummaryInput,
-): Result<EvidenceSummaryPage, EvidenceError> {
+): Promise<Result<EvidenceSummaryPage, EvidenceError>> {
   const offset = input?.offset ?? 0;
   const limit = input?.limit ?? DEFAULT_EVIDENCE_LIST_LIMIT;
 
@@ -56,5 +80,13 @@ export function runListEvidenceSummaries(
     });
   }
 
-  return ok(store.listSummary({ offset, limit }));
+  try {
+    return ok(await store.listSummary({ offset, limit }));
+  } catch (error: unknown) {
+    const corrupt = extractCorruptEvidenceError(error);
+    if (corrupt !== null) {
+      return err(corrupt);
+    }
+    throw error;
+  }
 }

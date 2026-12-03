@@ -12,6 +12,7 @@ import { inspectWorkspace } from "../modules/workspace/public.js";
 import { createFileClientConfigStore } from "../platform/config/index.js";
 import type { ClientPathEnvironment } from "../platform/config/index.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
+import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
@@ -25,11 +26,7 @@ import type {
   WorkflowError,
   WorkspaceDoctorReport,
 } from "../workflows/analyze-workspace/index.js";
-import {
-  createInMemoryEvidenceStore,
-  runGetEvidence,
-  runListEvidenceSummaries,
-} from "../workflows/evidence/index.js";
+import { runGetEvidence, runListEvidenceSummaries } from "../workflows/evidence/index.js";
 import type {
   EvidenceError,
   EvidenceSummaryPage,
@@ -66,6 +63,22 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../workflows/plan-refactor/index.js";
+import {
+  runSafeRollback,
+  runSandboxRecover,
+  runSandboxStatus,
+} from "../workflows/sandbox-maintenance/index.js";
+import type {
+  SafeRollbackInput,
+  SafeRollbackPorts,
+  SafeRollbackReport,
+  SandboxMaintenanceError,
+  SandboxMaintenancePorts,
+  SandboxRecoverInput,
+  SandboxRecoverWorkflowReport,
+  SandboxStatusInput,
+  SandboxStatusReport,
+} from "../workflows/sandbox-maintenance/index.js";
 import { runSetupClient } from "../workflows/setup/index.js";
 import type { SetupClientInput, SetupClientReport } from "../workflows/setup/index.js";
 import { runVerifyWorkspace } from "../workflows/verify-workspace/index.js";
@@ -75,8 +88,16 @@ import type {
   VerifyWorkspacePorts,
   VerifyWorkspaceReport,
 } from "../workflows/verify-workspace/index.js";
+import { createStorageBackends } from "./createStorageBackends.js";
+import type { ApplicationStorageMode } from "./createStorageBackends.js";
+
+export type { ApplicationStorageMode } from "./createStorageBackends.js";
 
 export interface CreateApplicationOptions {
+  readonly storageMode?: ApplicationStorageMode;
+  readonly stateRoot?: string;
+  readonly storageEnvironment?: StateDirectoryEnvironment;
+  readonly maxEvidenceEntries?: number;
   readonly sandboxOptions?: SandboxManagerOptions;
   readonly evidenceStoreOptions?: InMemoryEvidenceStoreOptions;
   readonly clientConfigEnvironment?: ClientPathEnvironment;
@@ -109,30 +130,33 @@ export interface Application {
   ): Promise<SafeRefactorOutcome>;
   getEvidence(
     input: GetEvidenceInput,
-  ): Result<RefactorEvidenceRecord, EvidenceError>;
+  ): Promise<Result<RefactorEvidenceRecord, EvidenceError>>;
   listEvidenceSummaries(
     input?: ListEvidenceSummaryInput,
-  ): Result<EvidenceSummaryPage, EvidenceError>;
+  ): Promise<Result<EvidenceSummaryPage, EvidenceError>>;
+  sandboxStatus(
+    input: SandboxStatusInput,
+  ): Promise<Result<SandboxStatusReport, SandboxMaintenanceError>>;
+  sandboxRecover(
+    input: SandboxRecoverInput,
+  ): Promise<Result<SandboxRecoverWorkflowReport, SandboxMaintenanceError>>;
+  safeRollback(
+    input: SafeRollbackInput,
+  ): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
   setupClient(input: SetupClientInput): SetupClientReport;
 }
 
 export function createApplication(options?: CreateApplicationOptions): Application {
-  const sandboxManager = createSandboxManager(options?.sandboxOptions);
-  const evidenceStore = createInMemoryEvidenceStore(options?.evidenceStoreOptions);
+  const { evidenceStore, repoWriteLock } = createStorageBackends(options);
+  const sandboxManager = createSandboxManager({
+    ...options?.sandboxOptions,
+    repoWriteLock,
+  });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
 
-  const analyzePorts: AnalyzeWorkspacePorts = {
-    inspectWorkspace,
-    openAnalysisSession,
-  };
-  const inspectSymbolsPorts: InspectSymbolsPorts = {
-    inspectWorkspace,
-    openAnalysisSession,
-  };
-  const planPorts: PlanRefactorPorts = {
-    inspectWorkspace,
-    openAnalysisSession,
-  };
+  const analyzePorts: AnalyzeWorkspacePorts = { inspectWorkspace, openAnalysisSession };
+  const inspectSymbolsPorts: InspectSymbolsPorts = { inspectWorkspace, openAnalysisSession };
+  const planPorts: PlanRefactorPorts = { inspectWorkspace, openAnalysisSession };
   const verifyPorts: VerifyWorkspacePorts = {
     inspectWorkspace,
     openAnalysisSession,
@@ -149,10 +173,10 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     sandboxManager,
     runVerificationPipeline,
     evidenceStore,
-    processRunner: {
-      run: (request) => runControlledPackageOrProcess(request),
-    },
+    processRunner: { run: (request) => runControlledPackageOrProcess(request) },
   };
+  const maintenancePorts: SandboxMaintenancePorts = { inspectWorkspace, sandboxManager };
+  const rollbackPorts: SafeRollbackPorts = { inspectWorkspace, sandboxManager, evidenceStore };
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
@@ -165,6 +189,9 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),
     getEvidence: (input) => runGetEvidence(evidenceStore, input),
     listEvidenceSummaries: (input) => runListEvidenceSummaries(evidenceStore, input),
+    sandboxStatus: (input) => runSandboxStatus(maintenancePorts, input),
+    sandboxRecover: (input) => runSandboxRecover(maintenancePorts, input),
+    safeRollback: (input) => runSafeRollback(rollbackPorts, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
   };
 }

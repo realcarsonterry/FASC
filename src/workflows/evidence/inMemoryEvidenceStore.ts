@@ -13,7 +13,7 @@ import {
   MAX_EVIDENCE_LIST_LIMIT,
 } from "./types.js";
 
-function toSummaryItem(record: RefactorEvidenceRecord): EvidenceSummaryItem {
+export function toEvidenceSummaryItem(record: RefactorEvidenceRecord): EvidenceSummaryItem {
   return {
     schemaVersion: record.schemaVersion,
     evidenceId: record.evidenceId,
@@ -33,6 +33,28 @@ function toSummaryItem(record: RefactorEvidenceRecord): EvidenceSummaryItem {
     errorCode: record.error?.code ?? null,
     cleanupDiagnosticCount: record.cleanupDiagnostics.length,
   };
+}
+
+export function isValidEvidenceRecord(raw: unknown): raw is RefactorEvidenceRecord {
+  if (typeof raw !== "object" || raw === null) {
+    return false;
+  }
+  const obj = raw as Record<string, unknown>;
+  const target = obj["target"];
+  return (
+    obj["schemaVersion"] === "1.0" &&
+    typeof obj["evidenceId"] === "string" &&
+    obj["evidenceId"].length > 0 &&
+    typeof obj["createdAt"] === "string" &&
+    typeof obj["operation"] === "string" &&
+    typeof obj["dryRun"] === "boolean" &&
+    typeof obj["outcome"] === "string" &&
+    typeof target === "object" &&
+    target !== null &&
+    Array.isArray(obj["approvalsEvaluated"]) &&
+    Array.isArray(obj["cleanupDiagnostics"]) &&
+    Array.isArray(obj["limitations"])
+  );
 }
 
 function normalizePageBounds(input?: ListEvidenceSummaryInput): {
@@ -62,7 +84,7 @@ export function createInMemoryEvidenceStore(
   const entries = new Map<string, RefactorEvidenceRecord>();
 
   return {
-    save(record: RefactorEvidenceRecord): void {
+    async save(record: RefactorEvidenceRecord): Promise<void> {
       const sanitized = sanitizeEvidenceRecord(record);
       if (entries.has(sanitized.evidenceId)) {
         entries.delete(sanitized.evidenceId);
@@ -75,7 +97,7 @@ export function createInMemoryEvidenceStore(
       entries.set(sanitized.evidenceId, sanitized);
     },
 
-    getById(evidenceId: string): RefactorEvidenceRecord | null {
+    async getById(evidenceId: string): Promise<RefactorEvidenceRecord | null> {
       const found = entries.get(evidenceId);
       if (found === undefined) {
         return null;
@@ -87,10 +109,10 @@ export function createInMemoryEvidenceStore(
       return found;
     },
 
-    listSummary(input?: ListEvidenceSummaryInput): EvidenceSummaryPage {
+    async listSummary(input?: ListEvidenceSummaryInput): Promise<EvidenceSummaryPage> {
       const { offset, limit } = normalizePageBounds(input);
       const newestFirst = [...entries.values()].reverse();
-      const pageItems = newestFirst.slice(offset, offset + limit).map(toSummaryItem);
+      const pageItems = newestFirst.slice(offset, offset + limit).map(toEvidenceSummaryItem);
       return {
         total: entries.size,
         offset,

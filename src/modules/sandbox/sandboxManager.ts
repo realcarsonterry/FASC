@@ -1,4 +1,3 @@
-import path from "node:path";
 import { createGitClient } from "../../platform/git-cli/gitClient.js";
 import type { GitClient } from "../../platform/git-cli/types.js";
 import { err, ok } from "../../shared/result.js";
@@ -10,25 +9,29 @@ import {
 } from "./domain/transactionStateMachine.js";
 import type {
   BeginTransactionInput,
+  RecoverSandboxInput,
+  RepoWriteLockHandle,
+  RepoWriteLockPort,
+  RevertCommittedShaInput,
+  RevertCommittedShaResult,
   SandboxError,
   SandboxManagerOptions,
+  SandboxRecoveryReport,
   StaleSandboxInventory,
-  StaleWorktreeEntry,
   WorktreeDependencyContext,
 } from "./domain/transactionTypes.js";
 import {
-  SANDBOX_BRANCH_PREFIX,
   allocateManagedWorktreePath,
   createTransactionIdentity,
   generateTransactionId,
-  isManagedSandboxBranch,
-  isPathInsideManagedTempRoot,
   resolveManagedTempRoot,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
 import { resolveCanonicalRepoRoot, verifyMainRepoReadyForBegin } from "./repoPreflight.js";
-import { createRepoWriteLockRegistry } from "./repoWriteLock.js";
-import type { RepoWriteLockRegistry } from "./repoWriteLock.js";
+import { createInMemoryRepoWriteLock, safeReleaseLock } from "./repoWriteLock.js";
+import { inventoryStaleResourcesImpl } from "./sandboxInventory.js";
+import { recoverStaleResourcesImpl } from "./sandboxMaintenanceOps.js";
+import { revertCommittedShaImpl } from "./sandboxRevertOps.js";
 import { createSandboxTransaction } from "./sandboxTransaction.js";
 import type { SandboxTransaction } from "./sandboxTransaction.js";
 import { resolveWorktreeDependencyContext } from "./worktreeDependencyResolver.js";
@@ -38,11 +41,17 @@ export interface SandboxManager {
   inventoryStaleResources(
     workspacePath: string,
   ): Promise<Result<StaleSandboxInventory, SandboxError>>;
+  recoverStaleResources(
+    input: RecoverSandboxInput,
+  ): Promise<Result<SandboxRecoveryReport, SandboxError>>;
+  revertCommittedSha(
+    input: RevertCommittedShaInput,
+  ): Promise<Result<RevertCommittedShaResult, SandboxError>>;
 }
 
 async function beginTransactionImpl(
   gitClient: GitClient,
-  lockRegistry: RepoWriteLockRegistry,
+  lockPort: RepoWriteLockPort,
   managedTempRootOption: string | undefined,
   input: BeginTransactionInput,
 ): Promise<Result<SandboxTransaction, SandboxError>> {
@@ -69,7 +78,7 @@ async function beginTransactionImpl(
   const canonicalManagedRoot = managedRootResult.value;
 
   const transactionId = generateTransactionId();
-  const lockHandle = lockRegistry.tryAcquire(canonicalRepoRoot, transactionId);
+  const lockHandle = lockPort.tryAcquire(canonicalRepoRoot, transactionId);
   if (lockHandle === null) {
     return err({
       code: "REPO_WRITE_LOCKED",
@@ -94,7 +103,7 @@ async function beginTransactionImpl(
     return prepared;
   } finally {
     if (!transferredOwnership) {
-      lockHandle.release();
+      await safeReleaseLock(lockHandle);
     }
   }
 }
@@ -105,7 +114,7 @@ async function prepareWorktreeUnderLock(params: {
   readonly canonicalManagedRoot: string;
   readonly transactionId: string;
   readonly dependencyContext: WorktreeDependencyContext;
-  readonly lockHandle: NonNullable<ReturnType<RepoWriteLockRegistry["tryAcquire"]>>;
+  readonly lockHandle: RepoWriteLockHandle;
   readonly signal?: AbortSignal;
 }): Promise<Result<SandboxTransaction, SandboxError>> {
   const readyResult = await verifyMainRepoReadyForBegin(
@@ -165,79 +174,20 @@ async function prepareWorktreeUnderLock(params: {
   );
 }
 
-async function inventoryStaleResourcesImpl(
-  gitClient: GitClient,
-  lockRegistry: RepoWriteLockRegistry,
-  managedTempRootOption: string | undefined,
-  workspacePath: string,
-): Promise<Result<StaleSandboxInventory, SandboxError>> {
-  const repoRootResult = await resolveCanonicalRepoRoot(gitClient, workspacePath);
-  if (!repoRootResult.ok) {
-    return repoRootResult;
-  }
-  const canonicalRepoRoot = repoRootResult.value;
-
-  const managedRootResult = resolveManagedTempRoot(managedTempRootOption);
-  if (!managedRootResult.ok) {
-    return managedRootResult;
-  }
-  const canonicalManagedRoot = managedRootResult.value;
-
-  const worktreesResult = await gitClient.listWorktrees(canonicalRepoRoot);
-  if (!worktreesResult.ok) {
-    return err({ code: "GIT_OPERATION_FAILED", message: worktreesResult.error.message });
-  }
-
-  const branchesResult = await gitClient.listBranches(
-    canonicalRepoRoot,
-    `${SANDBOX_BRANCH_PREFIX}*`,
-  );
-  if (!branchesResult.ok) {
-    return err({ code: "GIT_OPERATION_FAILED", message: branchesResult.error.message });
-  }
-
-  const activeOwner = lockRegistry.getActiveOwner(canonicalRepoRoot);
-  const managedWorktrees: StaleWorktreeEntry[] = [];
-
-  for (const record of worktreesResult.value) {
-    const insideManaged = isPathInsideManagedTempRoot(canonicalManagedRoot, record.path);
-    const hasManagedBranch = record.branch !== null && isManagedSandboxBranch(record.branch);
-    if (!insideManaged && !hasManagedBranch) {
-      continue;
-    }
-
-    const hint = path.basename(record.path);
-    const isActive =
-      activeOwner !== null &&
-      (hint === activeOwner || record.branch === `${SANDBOX_BRANCH_PREFIX}${activeOwner}`);
-
-    managedWorktrees.push({
-      branch: record.branch,
-      headSha: record.headSha,
-      worktreeRelativeHint: hint,
-      insideManagedTempRoot: insideManaged,
-      isActiveTransaction: isActive,
-      prunable: record.prunable,
-    });
-  }
-
-  return ok({
-    managedWorktrees,
-    managedBranches: branchesResult.value,
-  });
-}
-
 export function createSandboxManagerWithGitClient(
   gitClient: GitClient,
   options?: SandboxManagerOptions,
 ): SandboxManager {
-  const lockRegistry = createRepoWriteLockRegistry();
+  const lockPort = options?.repoWriteLock ?? createInMemoryRepoWriteLock();
   const managedTempRoot = options?.managedTempRoot;
 
   return {
-    begin: (input) => beginTransactionImpl(gitClient, lockRegistry, managedTempRoot, input),
+    begin: (input) => beginTransactionImpl(gitClient, lockPort, managedTempRoot, input),
     inventoryStaleResources: (workspacePath) =>
-      inventoryStaleResourcesImpl(gitClient, lockRegistry, managedTempRoot, workspacePath),
+      inventoryStaleResourcesImpl(gitClient, lockPort, managedTempRoot, workspacePath),
+    recoverStaleResources: (input) =>
+      recoverStaleResourcesImpl(gitClient, lockPort, managedTempRoot, input),
+    revertCommittedSha: (input) => revertCommittedShaImpl(gitClient, lockPort, input),
   };
 }
 

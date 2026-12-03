@@ -62,73 +62,73 @@ function makeRecord(
 }
 
 describe("InMemoryEvidenceStore and evidence sanitization", () => {
-  it("enforces maxEntries with FIFO eviction by default and paginates newest-first", () => {
+  it("enforces maxEntries with FIFO eviction by default and paginates newest-first", async () => {
     const store = createInMemoryEvidenceStore({ maxEntries: 2, evictionPolicy: "fifo" });
-    store.save(makeRecord("evd_1"));
-    store.save(makeRecord("evd_2"));
+    await store.save(makeRecord("evd_1"));
+    await store.save(makeRecord("evd_2"));
 
     // Reading evd_1 does NOT prevent eviction under FIFO.
-    expect(store.getById("evd_1")?.evidenceId).toBe("evd_1");
+    expect((await store.getById("evd_1"))?.evidenceId).toBe("evd_1");
 
-    store.save(makeRecord("evd_3"));
-    expect(store.getById("evd_1")).toBeNull();
-    expect(store.getById("evd_2")?.schemaVersion).toBe("1.0");
-    expect(store.getById("evd_3")?.evidenceId).toBe("evd_3");
+    await store.save(makeRecord("evd_3"));
+    expect(await store.getById("evd_1")).toBeNull();
+    expect((await store.getById("evd_2"))?.schemaVersion).toBe("1.0");
+    expect((await store.getById("evd_3"))?.evidenceId).toBe("evd_3");
 
-    const page = store.listSummary({ offset: 0, limit: 1 });
+    const page = await store.listSummary({ offset: 0, limit: 1 });
     expect(page.total).toBe(2);
     expect(page.items.map((item) => item.evidenceId)).toEqual(["evd_3"]);
 
-    const secondPage = store.listSummary({ offset: 1, limit: 1 });
+    const secondPage = await store.listSummary({ offset: 1, limit: 1 });
     expect(secondPage.items.map((item) => item.evidenceId)).toEqual(["evd_2"]);
   });
 
-  it("supports LRU eviction policy when configured", () => {
+  it("supports LRU eviction policy when configured", async () => {
     const store = createInMemoryEvidenceStore({ maxEntries: 2, evictionPolicy: "lru" });
-    store.save(makeRecord("evd_1"));
-    store.save(makeRecord("evd_2"));
+    await store.save(makeRecord("evd_1"));
+    await store.save(makeRecord("evd_2"));
 
     // Touch evd_1 so evd_2 becomes least recently used.
-    expect(store.getById("evd_1")?.evidenceId).toBe("evd_1");
+    expect((await store.getById("evd_1"))?.evidenceId).toBe("evd_1");
 
-    store.save(makeRecord("evd_3"));
-    expect(store.getById("evd_1")?.evidenceId).toBe("evd_1");
-    expect(store.getById("evd_2")).toBeNull();
-    expect(store.getById("evd_3")?.evidenceId).toBe("evd_3");
+    await store.save(makeRecord("evd_3"));
+    expect((await store.getById("evd_1"))?.evidenceId).toBe("evd_1");
+    expect(await store.getById("evd_2")).toBeNull();
+    expect((await store.getById("evd_3"))?.evidenceId).toBe("evd_3");
   });
 
-  it("rejects invalid maxEntries and validates getEvidence / listSummary pagination boundaries", () => {
+  it("rejects invalid maxEntries and validates getEvidence / listSummary pagination boundaries", async () => {
     expect(() => createInMemoryEvidenceStore({ maxEntries: 0 })).toThrow(RangeError);
     expect(() => createInMemoryEvidenceStore({ maxEntries: -5 })).toThrow(RangeError);
 
     const store = createInMemoryEvidenceStore();
-    store.save(makeRecord("evd_a"));
+    await store.save(makeRecord("evd_a"));
 
-    const emptyId = runGetEvidence(store, { evidenceId: "   " });
+    const emptyId = await runGetEvidence(store, { evidenceId: "   " });
     expect(emptyId.ok).toBe(false);
     if (!emptyId.ok) {
       expect(emptyId.error.code).toBe("INVALID_EVIDENCE_ID");
     }
 
-    const missing = runGetEvidence(store, { evidenceId: "evd_missing" });
+    const missing = await runGetEvidence(store, { evidenceId: "evd_missing" });
     expect(missing.ok).toBe(false);
     if (!missing.ok) {
       expect(missing.error.code).toBe("EVIDENCE_NOT_FOUND");
     }
 
-    const badOffset = runListEvidenceSummaries(store, { offset: -1, limit: 10 });
+    const badOffset = await runListEvidenceSummaries(store, { offset: -1, limit: 10 });
     expect(badOffset.ok).toBe(false);
     if (!badOffset.ok) {
       expect(badOffset.error.code).toBe("INVALID_PAGINATION");
     }
 
-    const tooLargeLimit = runListEvidenceSummaries(store, { offset: 0, limit: 500 });
+    const tooLargeLimit = await runListEvidenceSummaries(store, { offset: 0, limit: 500 });
     expect(tooLargeLimit.ok).toBe(false);
     if (!tooLargeLimit.ok) {
       expect(tooLargeLimit.error.code).toBe("INVALID_PAGINATION");
     }
 
-    const valid = runGetEvidence(store, { evidenceId: "evd_a" });
+    const valid = await runGetEvidence(store, { evidenceId: "evd_a" });
     expect(valid.ok).toBe(true);
   });
 
@@ -263,7 +263,7 @@ describe("InMemoryEvidenceStore and evidence sanitization", () => {
     expect(sanitized.error?.message).toContain("<worktree>");
   });
 
-  it("sanitizes self-contained EvidenceReceiptSummary details and multi-file target summaries with symbolId=null", () => {
+  it("sanitizes self-contained EvidenceReceiptSummary details and multi-file target summaries with symbolId=null", async () => {
     const context = {
       workspaceRoot: "C:\\Users\\Alice\\Repo\\messy-monolith",
       worktreePath: "C:\\Users\\Alice\\AppData\\Local\\Temp\\refact-wt-77",
@@ -349,8 +349,8 @@ describe("InMemoryEvidenceStore and evidence sanitization", () => {
     });
 
     const store = createInMemoryEvidenceStore();
-    store.save(sanitized);
-    const page = store.listSummary();
+    await store.save(sanitized);
+    const page = await store.listSummary();
     expect(page.total).toBe(1);
     expect(page.items[0]?.operation).toBe("verifiedPatch");
     expect(page.items[0]?.symbolId).toBeNull();

@@ -198,7 +198,8 @@ describe("MCP Server protocol E2E", () => {
 
   it("runs full read -> safe refactor -> cache invalidation -> rollback -> evidence -> concurrency -> validation -> shutdown over InMemoryTransport", async () => {
     const { repoDir, managedTempRoot, initialSha } = createTempMcpGitRepo();
-    const app = createApplication({ sandboxOptions: { managedTempRoot } });
+    const stateRoot = path.join(path.dirname(repoDir), "state-root");
+    const app = createApplication({ stateRoot, sandboxOptions: { managedTempRoot } });
     const serverHandle = createMcpServerInstance(app, { maxCacheEntries: 32 });
     const client = new Client({ name: "mcp-e2e-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -206,7 +207,7 @@ describe("MCP Server protocol E2E", () => {
     await Promise.all([serverHandle.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 0) Verify all 10 tools are registered with flat object schemas & honest descriptions
+      // 0) Verify all 12 tools are registered with flat object schemas & honest descriptions
       const toolsList = await client.listTools();
       const toolNames = toolsList.tools.map((tool) => tool.name).sort();
       expect(toolNames).toEqual([
@@ -220,6 +221,8 @@ describe("MCP Server protocol E2E", () => {
         "list_symbols",
         "list_unknowns",
         "open_workspace",
+        "rollback_evidence",
+        "sandbox_maintenance",
       ]);
       for (const tool of toolsList.tools) {
         expect(tool.inputSchema.type).toBe("object");
@@ -545,13 +548,48 @@ describe("MCP Server protocol E2E", () => {
       );
       expect(traversalPath.error.code).toBe("INVALID_ARGUMENTS");
 
-      // Populate cache after the concurrent commit, then verify shutdown clears all cached entries
+      // Populate cache after the concurrent commit, verify sandbox_maintenance + rollback_evidence cache invalidation, then shutdown
       const postConcurrentSummaryRaw = await client.callTool({
         name: "get_dependency_summary",
         arguments: { workspacePath: repoDir },
       });
       expect(postConcurrentSummaryRaw.isError).not.toBe(true);
       expect(serverHandle.readCache.getStats().size).toBeGreaterThan(0);
+
+      const statusRaw = await client.callTool({
+        name: "sandbox_maintenance",
+        arguments: { workspacePath: repoDir, action: "status" },
+      });
+      expect(statusRaw.isError).not.toBe(true);
+      const statusPayload = parseJsonToolResult<{
+        readonly inventory: { readonly lockStatus: { readonly status: string } };
+      }>(statusRaw);
+      expect(statusPayload.inventory.lockStatus.status).toBe("unlocked");
+
+      const committedId = (committedResults[0]?.payload as { readonly evidenceId?: string } | undefined)
+        ?.evidenceId;
+      expect(typeof committedId).toBe("string");
+      const rollbackApplyRaw = await client.callTool({
+        name: "rollback_evidence",
+        arguments: { workspacePath: repoDir, evidenceId: committedId as string, apply: true },
+      });
+      expect(rollbackApplyRaw.isError).not.toBe(true);
+      const rollbackPayload = parseJsonToolResult<{
+        readonly dryRun: boolean;
+        readonly revertCommitSha: string | null;
+      }>(rollbackApplyRaw);
+      expect(rollbackPayload.dryRun).toBe(false);
+      expect(rollbackPayload.revertCommitSha).toBeTruthy();
+
+      // Cache MUST be invalidated after rollback_evidence apply=true
+      const postRollbackSummaryRaw = await client.callTool({
+        name: "get_dependency_summary",
+        arguments: { workspacePath: repoDir },
+      });
+      expect(postRollbackSummaryRaw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(postRollbackSummaryRaw).cached).toBe(
+        false,
+      );
 
       await serverHandle.shutdown();
       expect(serverHandle.readCache.getStats().size).toBe(0);
@@ -564,12 +602,21 @@ describe("MCP Server protocol E2E", () => {
 
   it("keeps MCP stdio stdout 100% pure even when target project tests print noisy console.log via compiled mcpEntry and cliEntry serve", async () => {
     const { repoDir } = createTempMcpGitRepo({ noisyTests: true });
+    const stdioStateRoot = path.join(path.dirname(repoDir), "stdio-state");
+    const childEnv: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (v !== undefined) {
+        childEnv[k] = v;
+      }
+    }
+    childEnv["REFACT_MCP_STATE_DIR"] = stdioStateRoot;
     let capturedStderr = "";
 
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [DIST_MCP_ENTRY],
       cwd: REPO_ROOT,
+      env: childEnv,
       stderr: "pipe",
     });
     transport.stderr?.on("data", (chunk: Buffer | string) => {
@@ -629,13 +676,14 @@ describe("MCP Server protocol E2E", () => {
       command: process.execPath,
       args: [DIST_CLI_ENTRY, "serve"],
       cwd: REPO_ROOT,
+      env: childEnv,
       stderr: "pipe",
     });
     const cliServeClient = new Client({ name: "cli-serve-client", version: "1.0.0" });
     await cliServeClient.connect(cliServeTransport);
     try {
       const tools = await cliServeClient.listTools();
-      expect(tools.tools).toHaveLength(10);
+      expect(tools.tools).toHaveLength(12);
     } finally {
       await cliServeClient.close();
     }

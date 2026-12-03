@@ -1,7 +1,9 @@
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import {
+  classifyFailedGitOutput,
   execGitChecked,
+  execGitRaw,
   isSafeGitRefName,
   validateStagePaths,
 } from "./gitCommandRunner.js";
@@ -13,6 +15,8 @@ import type {
   GitDeleteBranchParams,
   GitMergeFastForwardParams,
   GitRemoveWorktreeParams,
+  GitRevertCommitParams,
+  GitRevertCommitResult,
   GitStagePathsParams,
   ResolvedGitClientOptions,
 } from "./types.js";
@@ -148,4 +152,85 @@ export async function deleteBranchImpl(
     params.signal !== undefined ? { signal: params.signal } : undefined,
   );
   return result.ok ? ok(undefined) : result;
+}
+
+export async function pruneWorktreesImpl(
+  cwd: string,
+  options: ResolvedGitClientOptions,
+  signal?: AbortSignal,
+): Promise<Result<void, GitCliError>> {
+  const result = await execGitChecked(
+    cwd,
+    ["worktree", "prune"],
+    options,
+    signal !== undefined ? { signal } : undefined,
+  );
+  return result.ok ? ok(undefined) : result;
+}
+
+function isRevertConflictOutput(stderr: string, stdout: string): boolean {
+  const lower = `${stderr}\n${stdout}`.toLowerCase();
+  return (
+    lower.includes("conflict") ||
+    lower.includes("could not revert") ||
+    lower.includes("unmerged") ||
+    lower.includes("after resolving the conflicts")
+  );
+}
+
+function buildRevertArgs(params: GitRevertCommitParams): readonly string[] {
+  const args: string[] = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
+  if (params.authorName !== undefined && params.authorName.trim().length > 0) {
+    args.push("-c", `user.name=${params.authorName}`);
+  }
+  if (params.authorEmail !== undefined && params.authorEmail.trim().length > 0) {
+    args.push("-c", `user.email=${params.authorEmail}`);
+  }
+  args.push("revert", "--no-edit", params.commitSha);
+  return args;
+}
+
+export async function revertCommitImpl(
+  params: GitRevertCommitParams,
+  options: ResolvedGitClientOptions,
+): Promise<Result<GitRevertCommitResult, GitCliError>> {
+  if (!isSafeGitRefName(params.commitSha)) {
+    return err({ code: "INVALID_GIT_ARGUMENT", message: "Invalid commit SHA to revert." });
+  }
+
+  const raw = await execGitRaw(
+    params.cwd,
+    buildRevertArgs(params),
+    options,
+    params.signal !== undefined ? { signal: params.signal } : undefined,
+  );
+  if (!raw.ok) {
+    return raw;
+  }
+
+  if (raw.value.timedOut || raw.value.aborted || raw.value.exitCode !== 0) {
+    // Always abort any partial revert state so the user's working tree stays clean.
+    await execGitRaw(params.cwd, ["revert", "--abort"], options);
+    const conflictDetected =
+      !raw.value.timedOut &&
+      !raw.value.aborted &&
+      isRevertConflictOutput(raw.value.stderr, raw.value.stdout);
+    if (conflictDetected) {
+      return err({
+        code: "REVERT_CONFLICT",
+        message:
+          "Non-destructive git revert encountered a conflict and was automatically aborted; working tree remains clean.",
+        exitCode: raw.value.exitCode,
+      });
+    }
+    return err(classifyFailedGitOutput(raw.value));
+  }
+
+  const headRes = await execGitChecked(
+    params.cwd,
+    ["rev-parse", "--verify", "HEAD"],
+    options,
+    { readOnly: true, ...(params.signal !== undefined ? { signal: params.signal } : {}) },
+  );
+  return headRes.ok ? ok({ sha: headRes.value.stdout.trim(), signed: false }) : headRes;
 }

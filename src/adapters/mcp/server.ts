@@ -9,6 +9,7 @@ import type { WorkspaceConcurrencyGuard } from "./concurrencyGuard.js";
 import { createMcpReadCache, DEFAULT_READ_CACHE_MAX_ENTRIES } from "./readCache.js";
 import type { McpReadCache } from "./readCache.js";
 import { createStderrLogger } from "./responseFormatter.js";
+import { registerMaintenanceTools } from "./tools/maintenanceTools.js";
 import { registerPatchTool } from "./tools/patchTool.js";
 import { registerPlanAndEvidenceTools } from "./tools/planAndEvidenceTools.js";
 import { registerRefactorTool } from "./tools/refactorTool.js";
@@ -65,6 +66,7 @@ export function createMcpServerInstance(
   registerPlanAndEvidenceTools(server, ctx);
   registerRefactorTool(server, ctx);
   registerPatchTool(server, ctx);
+  registerMaintenanceTools(server, ctx);
 
   let shutdownPromise: Promise<void> | null = null;
 

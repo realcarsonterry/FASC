@@ -7,9 +7,9 @@ description: Safe, incremental TypeScript monolith analysis and rollback-safe mi
 
 This skill defines the mandatory **Control Plane SOP** for using `refact-mcp` against real-world TypeScript monoliths.
 
-## Available MCP Tools (Exact Schema Reference — 10 Tools)
+## Available MCP Tools (Exact Schema Reference — 12 Tools)
 
-All 10 tools registered by `refact-mcp serve` / `refact-mcp-server`:
+All 12 tools registered by `refact-mcp serve` / `refact-mcp-server`:
 
 | Tool | Mode | Key Parameters |
 |---|---|---|
@@ -22,7 +22,9 @@ All 10 tools registered by `refact-mcp serve` / `refact-mcp-server`:
 | `get_refactor_slice` | Read-only | `workspacePath` (required), `file` (required, workspace-relative POSIX path), `symbolId?`, `maxConsumers?` (`1..200`, default `50`), `tsconfigPath?` |
 | `apply_verified_patch` | **Write** (`dryRun: true` preview) | `workspacePath` (required), `mode?` (`"refactor" \| "lock_behavior"`), `intent?` (`extract_function\|split_module\|decouple_class\|decouple_state\|break_cycle\|add_characterization_tests\|general_refactor`), `operations` (`[{ kind: create\|replace_full\|edit_hunks\|delete, path, content?, expectedBeforeFingerprint?, hunks? }]`), `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `apply_safe_refactor_step` | **Write** (`dryRun: true` preview) | `workspacePath` (required), `operation` (`"moveSymbol" \| "renameSymbol"`), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
-| `get_evidence` | Read-only | `evidenceId?`, `offset?`, `limit?` (`1..100`) |
+| `get_evidence` | Read-only | `evidenceId?`, `offset?`, `limit?` (`1..100`) — reads cross-restart persisted sanitized evidence |
+| `sandbox_maintenance` | Read-only / **Write** (`apply: true`) | `workspacePath` (required), `action` (`"status" \| "recover"`), `apply?` (default `false` dry-run), `tsconfigPath?` |
+| `rollback_evidence` | **Write** (`apply: false` preview) | `workspacePath` (required), `evidenceId` (required), `apply?` (default `false` dry-run), `tsconfigPath?`, `authorName?`, `authorEmail?` — non-destructive `git revert --no-edit` |
 
 ---
 

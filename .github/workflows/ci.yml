@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node-version: [22]
 
     steps:
@@ -28,32 +28,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Architecture & public.ts guardrail check
-        run: npm run lint:arch
-
-      - name: ESLint cohesion & complexity check
-        run: npm run lint
-
-      - name: TypeScript typecheck
-        run: npm run typecheck
-
-      - name: Unit, integration & E2E tests
-        run: npm test
-
-      - name: Build production artifacts
-        run: npm run build
+      - name: Clean and run full verification gates
+        run: npm run clean && npm run check
 
       - name: Smoke test built CLI artifacts
         shell: bash
+        env:
+          REFACT_MCP_STATE_DIR: ${{ runner.temp }}/ci-smoke-state
         run: |
           node dist/composition/cliEntry.js doctor fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js analyze fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js plan fixtures/messy-monolith --json > /dev/null
+          node dist/composition/cliEntry.js slice fixtures/messy-monolith --file src/godService.ts --json > /dev/null
+          node dist/composition/cliEntry.js sandbox status . --tsconfig tsconfig.build.json --json > /dev/null
           node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null
           test ! -e "${RUNNER_TEMP}/ci-smoke-mcp.json"
 
       - name: Smoke test built MCP stdio server
         shell: bash
+        env:
+          REFACT_MCP_STATE_DIR: ${{ runner.temp }}/ci-smoke-mcp-state
         run: |
           node --input-type=module -e '
             import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -72,13 +66,17 @@ jobs:
               const names = tools.tools.map((t) => t.name).sort();
               const expected = [
                 "apply_safe_refactor_step",
+                "apply_verified_patch",
                 "find_references",
                 "generate_refactor_plan",
                 "get_dependency_summary",
                 "get_evidence",
+                "get_refactor_slice",
                 "list_symbols",
                 "list_unknowns",
                 "open_workspace",
+                "rollback_evidence",
+                "sandbox_maintenance",
               ];
               if (JSON.stringify(names) !== JSON.stringify(expected)) {
                 throw new Error(`Unexpected MCP tools: ${JSON.stringify(names)}`);

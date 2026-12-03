@@ -1,4 +1,14 @@
 export {
+  rollbackEvidenceArgsSchema,
+  rollbackEvidenceWireSchema,
+  sandboxMaintenanceArgsSchema,
+  sandboxMaintenanceWireSchema,
+} from "./maintenanceSchemas.js";
+export type {
+  RollbackEvidenceArgs,
+  SandboxMaintenanceArgs,
+} from "./maintenanceSchemas.js";
+export {
   applyVerifiedPatchArgsSchema,
   applyVerifiedPatchWireSchema,
 } from "./patchSchemas.js";

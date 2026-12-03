@@ -147,6 +147,45 @@ export function writeFileAtomicallyInsideBoundary(
   }
 }
 
+async function cleanupTempFileAsync(tempPath: string): Promise<void> {
+  try {
+    await fs.promises.unlink(tempPath);
+  } catch {
+    // Best-effort cleanup must never mask the primary write error.
+  }
+}
+
+export async function writeFileAtomicallyInsideBoundaryAsync(
+  boundary: WorkspaceBoundary,
+  workspacePath: WorkspacePath,
+  content: string,
+  retryOptions?: RetryFsOptions,
+): Promise<Result<void, AtomicWriteError>> {
+  const targetResult = ensureParentDirInsideBoundary(boundary, workspacePath);
+  if (!targetResult.ok) {
+    return targetResult;
+  }
+
+  const targetAbsolutePath = targetResult.value;
+  const parentDir = path.dirname(targetAbsolutePath);
+  const baseName = path.basename(targetAbsolutePath);
+  const nonce = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
+  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.refact-tmp`);
+
+  try {
+    await fs.promises.writeFile(tempPath, content, { encoding: "utf8", flag: "wx" });
+    await retryFsAsync(() => fs.promises.rename(tempPath, targetAbsolutePath), retryOptions);
+    return ok(undefined);
+  } catch (error: unknown) {
+    await cleanupTempFileAsync(tempPath);
+    const detail = error instanceof Error ? error.message : "Unknown write failure.";
+    return err({
+      code: "FS_WRITE_ERROR",
+      message: `Failed to atomically write '${workspacePath}': ${detail}`,
+    });
+  }
+}
+
 export async function deleteFileInBoundary(
   boundary: WorkspaceBoundary,
   relativePath: WorkspacePath,

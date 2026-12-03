@@ -169,3 +169,38 @@ export async function listSubmodulesImpl(
   );
   return fallback.ok ? ok(parseSubmoduleStatus(fallback.value.stdout)) : fallback;
 }
+
+export async function isAncestorImpl(
+  cwd: string,
+  commitSha: string,
+  ref: string,
+  options: ResolvedGitClientOptions,
+  signal?: AbortSignal,
+): Promise<Result<boolean, GitCliError>> {
+  if (!isSafeGitRefName(commitSha) || !isSafeGitRefName(ref)) {
+    return err({ code: "INVALID_GIT_ARGUMENT", message: "Invalid commit SHA or target ref." });
+  }
+  const raw = await execGitRaw(
+    cwd,
+    ["merge-base", "--is-ancestor", commitSha, ref],
+    options,
+    { readOnly: true, ...(signal !== undefined ? { signal } : {}) },
+  );
+  if (!raw.ok) {
+    return raw;
+  }
+  if (raw.value.timedOut || raw.value.aborted) {
+    return err(classifyFailedGitOutput(raw.value));
+  }
+  if (raw.value.exitCode === 0) {
+    return ok(true);
+  }
+  if (raw.value.exitCode === 1) {
+    return ok(false);
+  }
+  const lower = `${raw.value.stderr}\n${raw.value.stdout}`.toLowerCase();
+  if (lower.includes("not a valid commit") || lower.includes("not a valid object")) {
+    return ok(false);
+  }
+  return err(classifyFailedGitOutput(raw.value));
+}

@@ -6,6 +6,7 @@ export type GitErrorCode =
   | "INVALID_GIT_ARGUMENT"
   | "NOTHING_TO_COMMIT"
   | "FF_MERGE_FAILED"
+  | "REVERT_CONFLICT"
   | "GIT_TIMED_OUT"
   | "GIT_ABORTED"
   | "GIT_COMMAND_FAILED";
@@ -104,6 +105,19 @@ export interface GitDeleteBranchParams {
   readonly signal?: AbortSignal;
 }
 
+export interface GitRevertCommitParams {
+  readonly cwd: string;
+  readonly commitSha: string;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitRevertCommitResult {
+  readonly sha: string;
+  readonly signed: false;
+}
+
 export interface GitClientOptions {
   readonly timeoutMs?: number;
   readonly cleanupTimeoutMs?: number;
@@ -139,12 +153,20 @@ export interface GitClient {
     cwd: string,
     signal?: AbortSignal,
   ): Promise<Result<readonly GitSubmoduleRecord[], GitCliError>>;
+  isAncestor(
+    cwd: string,
+    commitSha: string,
+    ref: string,
+    signal?: AbortSignal,
+  ): Promise<Result<boolean, GitCliError>>;
   addWorktree(params: GitAddWorktreeParams): Promise<Result<void, GitCliError>>;
   removeWorktree(params: GitRemoveWorktreeParams): Promise<Result<void, GitCliError>>;
+  pruneWorktrees(cwd: string, signal?: AbortSignal): Promise<Result<void, GitCliError>>;
   stagePaths(params: GitStagePathsParams): Promise<Result<void, GitCliError>>;
   commit(params: GitCommitParams): Promise<Result<GitCommitResult, GitCliError>>;
   mergeFastForwardOnly(
     params: GitMergeFastForwardParams,
   ): Promise<Result<{ readonly headSha: string }, GitCliError>>;
   deleteBranch(params: GitDeleteBranchParams): Promise<Result<void, GitCliError>>;
+  revertCommit(params: GitRevertCommitParams): Promise<Result<GitRevertCommitResult, GitCliError>>;
 }

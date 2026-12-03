@@ -23,6 +23,45 @@
 | M12 | 控制平面核心 #1：通用受控补丁模块 `src/modules/patching/` 与「先锁后改」模式 | 已完成 | 189 模块 0 架构违规、205 项测试（+21 项 M12 纯领域/模块集成/真实 Git+CLI+MCP E2E）、零修改 `modules/refactoring/`、所有新增/重构生产文件 ≤ 235 有效行与 `npm run clean && npm run check` 全绿 |
 | M13 | 控制平面核心 #2：防作弊架构适应度门禁 `ArchitectureFitnessGate` 与结构化修复反馈 | 已完成 | 199 模块 0 架构违规、218 项测试（+13 项 M13 AST/领域/真实 Git+MCP E2E，4 门禁 625 态聚合矩阵）、零修改 `modules/refactoring/` 与 `modules/patching/`、全部新增/改造生产文件 ≤ 230 有效行与 `npm run clean && npm run check` 全绿 |
 | M14 | 控制平面核心 #3：外科手术只读切片、工单升级、SOP 闭环与 5 类真实复杂 TS 屎山 E2E 验收 | 已完成 | 207 模块 0 架构违规、224 项测试（+6 项新增单测/集成/5 类复杂 TS 屎山 E2E + 扩展 MCP 10 工具缓存闭环）、零修改 `modules/{refactoring,patching,sandbox,verification}/`、全部新增生产文件 ≤ 228 有效行与 `npm run clean && npm run check` 全绿 |
+| M15 | 生产运维闭环：无共享索引原子持久化 + 跨进程锁 + 自愈恢复与非破坏性回滚 + 跨平台 CI 收口 | 已完成 | 226 模块 0 架构违规、232 项测试（+8 项新增单测/真实子进程/跨重启回滚与自愈 E2E + 扩展 MCP 12 工具闭环）、全部新增/重构生产文件 ≤ 237 有效行、零污染宿主机状态目录、`npm pack --dry-run` 洁净与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M15：生产运维闭环——无共享索引原子持久化、跨进程锁、自愈恢复与非破坏性回滚
+
+### 交付范围
+- **异步 Evidence 端口与原子写底座（`src/platform/fs/` + `src/workflows/evidence/` + `src/workflows/execute-safe-step/`）**：
+  - `src/platform/fs/atomicWrite.ts`（190 有效行）：新增异步 `writeFileAtomicallyInsideBoundaryAsync`（`wx` 临时文件 + `retryFsAsync` rename），防磁盘 I/O 阻塞 MCP 事件循环；
+  - `src/workflows/evidence/`：`EvidenceStorePort` 全量升级为 `Promise` 异步接口，新增 `CORRUPT_EVIDENCE_FILE` fail-closed 错误码，导出 `toEvidenceSummaryItem` 与 `isValidEvidenceRecord`；`runGetEvidence`/`runListEvidenceSummaries`、`evidenceRecorder.ts`、`outcomeAssembler.ts` 与 `createApplication.ts` 同步异步化。
+- **零业务依赖独立原子持久化与跨进程锁（新建 `src/platform/storage/`，严守 `platform-isolation`）**：
+  - `stateDirectory.ts`（84 有效行）：按 OS 规范解析状态根目录（显式 `stateRoot` > `REFACT_MCP_STATE_DIR` > Linux `$XDG_STATE_HOME`/`~/.local/state`、macOS `~/Library/Application Support`、Windows `%LOCALAPPDATA%`），按 `sha256(canonicalRepoRoot).slice(0, 16)` 物理分仓，严禁向用户目标仓写入任何状态文件；
+  - `recordFileCodec.ts`（102 有效行）+ `fileEvidenceStore.ts`（183 有效行）：零业务依赖泛型 `FileAtomicRecordStore<TRecord, TSummary>`，每条记录独立原子落盘 `<stateRoot>/evidence/<repoHash>/<15位补零EpochMs>_<evidenceId>.json`，**零共享 `index.json`**，严格安全文件名防穿越，并发淘汰忽略 `ENOENT`，损坏或未知 JSON 文件一律 fail-closed 抛出 `CORRUPT_EVIDENCE_FILE`；
+  - `lockRecordClassifier.ts`（62 有效行）+ `fileRepoWriteLock.ts`（229 有效行）：物理分目录 `<stateRoot>/locks/<repoHash>.lock.json`，原子 `fs.openSync(lockPath, "wx")` 抢锁、`.unref()` 捕错降级心跳、`release()` 先标记 `released = true` + `clearInterval` + 等待在途心跳结束再校验 `txId` 归属并经 `retryFsAsync` 删除（绝不重创建锁文件）；`classifyLockRecord` 严格将 `process.kill(pid, 0)` 正常返回及 `EPERM` 均判定为存活，仅 `ESRCH` 判死，结合心跳 TTL 防 OS PID 复用误删。
+- **Git 非破坏性回滚原语与沙箱运维能力（`src/platform/git-cli/` + `src/modules/sandbox/`）**：
+  - `src/platform/git-cli/`：新增只读 `isAncestor`（`git merge-base --is-ancestor`）、`pruneWorktrees`（`git worktree prune`）与非破坏性 `revertCommit`（`-c commit.gpgsign=false revert --no-edit <sha>`，冲突自动 `git revert --abort` 恢复洁净工作树并返回 `REVERT_CONFLICT`）；
+  - `src/modules/sandbox/`：抽象窄端口 `RepoWriteLockPort` 与 `safeReleaseLock`（`repoWriteLock.ts` 76 有效行，所有 `finally` 块安全 `await` 释放且绝不覆盖原始业务异常）；拆分 `sandboxInventory.ts`（72 有效行，带跨进程锁状态诊断）、`sandboxMaintenanceOps.ts`（237 有效行，三重确认孤儿清理 + `git worktree prune`，零触碰用户分支与非受管目录）、`sandboxRevertOps.ts`（94 有效行，写锁互斥保护 + 洁净/非 detached/祖先校验 + 非破坏性 `git revert`）。
+- **生产运维工作流、薄 CLI / MCP（12 工具）与组合根装配**：
+  - 新建 `src/workflows/sandbox-maintenance/`（零 `platform/`/`node:fs` 依赖：`types.ts`、`ports.ts`、`sandboxMaintenance.ts`、`safeRollback.ts`、`index.ts`，全部 ≤ 210 有效行）：编排 `runSandboxStatus`、`runSandboxRecover`（默认 `dryRun: true`）与 `runSafeRollback`（默认 `dryRun: true`，`apply: true` 执行非破坏性 `git revert` 并写入新 `operation: "rollback"` 脱敏 Evidence）；
+  - CLI（`maintenanceCommands.ts` 169 有效行 + `maintenanceFormatter.ts` 66 有效行）：新增 `sandbox status <workspace>`、`sandbox recover <workspace> [--apply]`、`rollback <workspace> --evidence <id> [--apply]`；
+  - MCP（`maintenanceSchemas.ts` 32 有效行 + `maintenanceTools.ts` 177 有效行）：新增 `sandbox_maintenance` 与 `rollback_evidence`（总工具数 **12**，写操作走 `concurrencyGuard` 写互斥，回滚提交后立即失效 `readCache`）；
+  - 组合根（`createStorageBackends.ts` 101 有效行 + `createApplication.ts` 191 有效行）：默认 `storageMode: "file"` 启用原子持久化与跨进程锁，支持 `"memory"` 与 `stateRoot` 注入；`tests/globalSetup.ts` 统一将 `REFACT_MCP_STATE_DIR` 重定向至 `os.tmpdir()` 确保 `npm test` 零污染宿主机状态目录。
+- **跨平台 CI、活文档与新增测试（+8 项，3 个新测试文件 + 同步扩展 `mcp.e2e.test.ts`）**：
+  - `.github/workflows/ci.yml`：扩展至 `ubuntu-latest` + `windows-latest` + `macos-latest`（Node 22），执行 `npm ci` + `npm run clean && npm run check` + 构建产物 CLI（含 `slice`、`sandbox status`）与 MCP 12 工具 stdio 冒烟 + `npm pack --dry-run` 白名单校验；同步刷新 `ARCHITECTURE.md`、`README.md`、`docs/worktree-recovery.md`、`docs/security-and-limitations.md`、`.agents/skills/monolith-refactor/SKILL.md`；
+  - `tests/platform/storage/fileEvidenceStore.test.ts`（3 项）：OS 状态目录优先级、20 并发写入零丢失/零 `index.json`/确定性淘汰、穿越 ID 拦截与损坏 JSON fail-closed 返 `CORRUPT_EVIDENCE_FILE`；
+  - `tests/platform/storage/fileRepoWriteLock.test.ts`（2 项）：`classifyLockRecord` 存活/`EPERM` 存活/`ESRCH` 死锁/心跳 TTL 防 PID 复用矩阵、真实子进程持锁阻塞 + `release()` 零重写 + `SIGKILL` 后检出 `stale_dead_pid` 释放；
+  - `tests/workflows/sandbox-maintenance/maintenanceAndRollback.e2e.test.ts`（3 项）：实例 A 经 MCP `apply_verified_patch` 提交并销毁 → 实例 B 同 `stateRoot` 跨重启读回脱敏 Evidence → CLI `rollback` dry-run 与 `--apply` 非破坏性 `git revert` 并写入 `rollback` Evidence；真实子进程活锁阻断与 `SIGKILL` 后 `sandbox status`/`recover`（默认零删、`--apply` 精准清理孤儿并零误删用户分支与非受管 Worktree）；全量回滚负向矩阵（未知 ID、非 `committed`、`WORKSPACE_MISMATCH`、`DIRTY_WORKSPACE`、`DETACHED_HEAD_UNSUPPORTED`、`COMMIT_NOT_IN_HISTORY` 与 revert 冲突自动 `git revert --abort` 保持主仓洁净）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (226 modules, 1226 dependencies)；业务模块间继续 0 直接耦合；`platform-isolation` 与 `public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全部 M15 新增/重构生产文件 ≤ 237 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 54 files, 232 passed（+8 项新增 M15 测试 + 扩展 MCP 12 工具闭环，零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
+| `npm pack --dry-run --json` | PASSED | 865 个文件白名单洁净，含 `dist/composition/{cliEntry,mcpEntry}.js` 且零 `tests/`/`fixtures/`/`.git/` |
 
 ---
 

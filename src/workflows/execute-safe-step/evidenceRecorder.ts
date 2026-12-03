@@ -45,10 +45,10 @@ export interface EvidenceDraft {
   readonly sanitizationContext: PathSanitizationContext;
 }
 
-export function saveEvidenceSafely(
+export async function saveEvidenceSafely(
   ports: ExecuteSafeRefactorPorts,
   draft: EvidenceDraft,
-): RefactorEvidenceRecord {
+): Promise<RefactorEvidenceRecord> {
   const { workspace, step } = draft;
   const rawRecord: RefactorEvidenceRecord = {
     schemaVersion: EVIDENCE_SCHEMA_VERSION,
@@ -76,7 +76,7 @@ export function saveEvidenceSafely(
 
   const sanitized = sanitizeEvidenceRecord(rawRecord, draft.sanitizationContext);
   try {
-    ports.evidenceStore.save(sanitized);
+    await ports.evidenceStore.save(sanitized);
     return sanitized;
   } catch (saveError: unknown) {
     const detail = saveError instanceof Error ? saveError.message : "Unknown evidence store error.";

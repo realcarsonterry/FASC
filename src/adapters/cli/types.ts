@@ -29,6 +29,15 @@ import type {
 } from "../../workflows/plan-refactor/index.js";
 import type { SetupClientInput, SetupClientReport } from "../../workflows/setup/index.js";
 import type {
+  SafeRollbackInput,
+  SafeRollbackReport,
+  SandboxMaintenanceError,
+  SandboxRecoverInput,
+  SandboxRecoverWorkflowReport,
+  SandboxStatusInput,
+  SandboxStatusReport,
+} from "../../workflows/sandbox-maintenance/index.js";
+import type {
   VerifyWorkflowError,
   VerifyWorkspaceInput,
   VerifyWorkspaceReport,
@@ -59,10 +68,19 @@ export interface CliApplication {
   ): Promise<SafeRefactorOutcome>;
   getEvidence(
     input: GetEvidenceInput,
-  ): Result<RefactorEvidenceRecord, EvidenceError>;
+  ): Promise<Result<RefactorEvidenceRecord, EvidenceError>>;
   listEvidenceSummaries(
     input?: ListEvidenceSummaryInput,
-  ): Result<EvidenceSummaryPage, EvidenceError>;
+  ): Promise<Result<EvidenceSummaryPage, EvidenceError>>;
+  sandboxStatus(
+    input: SandboxStatusInput,
+  ): Promise<Result<SandboxStatusReport, SandboxMaintenanceError>>;
+  sandboxRecover(
+    input: SandboxRecoverInput,
+  ): Promise<Result<SandboxRecoverWorkflowReport, SandboxMaintenanceError>>;
+  safeRollback(
+    input: SafeRollbackInput,
+  ): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
   setupClient(input: SetupClientInput): SetupClientReport;
 }
 

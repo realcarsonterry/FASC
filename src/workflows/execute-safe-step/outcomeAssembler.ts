@@ -145,12 +145,12 @@ function mapFinalizationToOutcome(
     : { ...failureBase, status: "failed", manualRecovery: saved.manualRecovery };
 }
 
-export function assembleBlockedOutcome(
+export async function assembleBlockedOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
   params: PreflightFailureOutcomeParams,
-): SafeRefactorBlockedOutcome {
-  const saved = saveEvidenceSafely(ports, {
+): Promise<SafeRefactorBlockedOutcome> {
+  const saved = await saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
     meta,
     ...params,
@@ -166,7 +166,7 @@ export function assembleBlockedOutcome(
   };
 }
 
-export function assembleDryRunOutcome(
+export async function assembleDryRunOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
   params: {
@@ -175,9 +175,9 @@ export function assembleDryRunOutcome(
     readonly approvals: readonly ApprovalVerificationSummary[];
     readonly limitations: readonly string[];
   },
-): SafeRefactorDryRunOutcome {
+): Promise<SafeRefactorDryRunOutcome> {
   const baseSha = params.workspace.revision.kind === "git" ? params.workspace.revision.value : null;
-  const saved = saveEvidenceSafely(ports, {
+  const saved = await saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
     meta,
     ...params,
@@ -194,12 +194,12 @@ export function assembleDryRunOutcome(
   };
 }
 
-export function assembleBaselineFailedOutcome(
+export async function assembleBaselineFailedOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
   params: PreflightFailureOutcomeParams,
-): SafeRefactorFailedOutcome {
-  const saved = saveEvidenceSafely(ports, {
+): Promise<SafeRefactorFailedOutcome> {
+  const saved = await saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
     meta,
     ...params,
@@ -220,13 +220,13 @@ export function assembleBaselineFailedOutcome(
   };
 }
 
-export function assembleTransactionOutcome(
+export async function assembleTransactionOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
   params: TransactionOutcomeParams,
-): SafeRefactorOutcome {
+): Promise<SafeRefactorOutcome> {
   const extracted = extractFinalizationFields(params.finalization);
-  const saved = saveEvidenceSafely(ports, {
+  const saved = await saveEvidenceSafely(ports, {
     meta,
     workspace: params.workspace,
     baseSha: params.baseSha,

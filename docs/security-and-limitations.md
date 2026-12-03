@@ -7,9 +7,13 @@ This document states clearly what `refact-mcp` protects against, what it **does 
 ## 1. Execution & Trust Boundary
 
 ### What `refact-mcp` enforces
-- **Zero execution by default**: Read-only analysis (`doctor`, `analyze`, `plan`, `open_workspace`, `get_dependency_summary`, `list_symbols`, `find_references`, `list_unknowns`, `generate_refactor_plan`, `get_evidence`) only parses TypeScript AST / type-checker data in-process and never runs target repository scripts or imports target code (`import()`).
-- **Explicit capability authorization**: Executing a target repository's `package.json` `test` script requires an explicit opt-in capability (`--allow-exec` in CLI or `allowProjectTestExecution: true` in MCP `apply_safe_refactor_step`). Without it, `ProjectTestGate` returns `needs_approval` with zero process execution.
-- **No implicit `npm install` or `git push`**: `refact-mcp` never runs dependency installation lifecycle scripts without explicit authorization, never runs `git push`, and never destructively resets user working trees.
+- **Zero execution by default**: Read-only analysis (`doctor`, `analyze`, `plan`, `slice`, `sandbox status`, `open_workspace`, `get_dependency_summary`, `list_symbols`, `find_references`, `list_unknowns`, `generate_refactor_plan`, `get_refactor_slice`, `get_evidence`, `sandbox_maintenance(action="status")`) only parses TypeScript AST / type-checker or Git metadata and never runs target repository scripts or imports target code (`import()`).
+- **Explicit capability authorization**: Executing a target repository's `package.json` `test` script requires an explicit opt-in capability (`--allow-exec` in CLI or `allowProjectTestExecution: true` in MCP). Without it, `ProjectTestGate` returns `needs_approval` with zero process execution.
+- **No implicit `npm install`, `git push`, or `git reset --hard`**: `refact-mcp` never runs dependency installation lifecycle scripts without explicit authorization, never runs `git push`, and cross-session rollback strictly uses non-destructive `git revert --no-edit` (with automatic `git revert --abort` on conflict).
+- **Isolated external state storage (`src/platform/storage/`)**:
+  - Audit evidence (`<stateRoot>/evidence/<repoHash>/<epochMs>_<evidenceId>.json`) and cross-process write locks (`<stateRoot>/locks/<repoHash>.lock.json`) are stored strictly outside target repositories under OS state directories (overridable via `REFACT_MCP_STATE_DIR`).
+  - Evidence writes are individual atomic files (zero shared `index.json` race) containing only redacted metadata—never raw source code, secrets, or host absolute paths. Corrupt JSON files fail closed (`CORRUPT_EVIDENCE_FILE`).
+  - Cross-process locks use atomic `O_CREAT|O_EXCL` (`wx`), `.unref()` heartbeats, and `EPERM`-safe PID liveness + TTL verification so live processes from other sessions are never forcibly evicted.
 - **Controlled child process spawning (`src/platform/process/`)**:
   - Always spawns with `shell: false` and explicit argument arrays (no shell string interpolation).
   - Applies a minimal environment variable allowlist (`envSanitizer.ts`) to avoid leaking parent secrets/tokens into child processes.
@@ -28,7 +32,7 @@ This document states clearly what `refact-mcp` protects against, what it **does 
 ## 2. Verification Honesty & Static Analysis Blind Spots
 
 ### Verification is multi-evidence confidence, not mathematical proof
-Passing `TypeCheckGate` + `PublicApiGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, and TypeScript types are erased at runtime.
+Passing `TypeCheckGate` + `PublicApiGate` + `ArchitectureFitnessGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, and TypeScript types are erased at runtime.
 
 Every verification gate reports one of 5 explicit states:
 - `passed`

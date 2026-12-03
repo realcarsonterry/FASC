@@ -492,7 +492,7 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
     }
     expect(runGit(repoDir, ["rev-parse", "HEAD"])).toBe(shaAfterCommit);
     expect(fs.readFileSync(path.join(repoDir, "src/index.ts"), "utf8")).toBe(currentIndex);
-    const apiEvidence = app.getEvidence({ evidenceId: apiBroken.evidenceId });
+    const apiEvidence = await app.getEvidence({ evidenceId: apiBroken.evidenceId });
     expect(apiEvidence.ok).toBe(true);
     if (apiEvidence.ok) {
       assertEvidenceSanitized(JSON.stringify(apiEvidence.value), repoDir, [secretMarker]);
@@ -533,7 +533,7 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
     }
     expect(runGit(repoDir, ["rev-parse", "HEAD"])).toBe(shaAfterCommit);
     expect(fs.readFileSync(path.join(repoDir, "src/ledgerCalculator.ts"), "utf8")).toBe(currentCalc);
-    const tsEvidence = app.getEvidence({ evidenceId: typeBroken.evidenceId });
+    const tsEvidence = await app.getEvidence({ evidenceId: typeBroken.evidenceId });
     expect(tsEvidence.ok).toBe(true);
     if (tsEvidence.ok) {
       assertEvidenceSanitized(JSON.stringify(tsEvidence.value), repoDir, [tsSecretMarker]);

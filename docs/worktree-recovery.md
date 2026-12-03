@@ -1,63 +1,81 @@
-# Worktree & Transaction Recovery Guide
+# Worktree, Lock Recovery & Non-Destructive Rollback Guide
 
-`refact-mcp` executes every write refactoring inside an isolated temporary Git worktree (`refact-mcp/<tx-id>`) and only fast-forward merges back to your main branch after all required verification gates pass.
+`refact-mcp` executes every write refactoring inside an isolated temporary Git worktree (`rmcp/t_<id>` on branch `refact-mcp/tx/t_<id>`) protected by a cross-process file write lock under your OS state directory (never inside your target repository):
 
-Under normal failure (gate failure, cancellation, or runtime error), `refact-mcp` automatically removes the temporary worktree and branch. Manual recovery is only needed if:
-1. The process was forcefully killed (`SIGKILL` / power loss) mid-transaction; or
-2. A transaction returned `committed_with_cleanup_warning` (the fast-forward merge **succeeded**, but removing the temporary worktree or branch failed—for example, due to a Windows file lock held by an antivirus scanner or IDE watcher).
+- **Linux**: `$XDG_STATE_HOME/refact-mcp` (default `~/.local/state/refact-mcp`)
+- **macOS**: `~/Library/Application Support/refact-mcp`
+- **Windows**: `%LOCALAPPDATA%/refact-mcp`
+- **Override**: `REFACT_MCP_STATE_DIR`
 
----
-
-## 1. Handling `committed_with_cleanup_warning`
-
-> **Important:** `committed_with_cleanup_warning` means **your refactored commit HAS landed on the main branch**. Do **not** assume it rolled back, and do **not** run `git reset --hard` unless you intentionally want to discard the landed commit.
-
-1. Confirm the commit landed on your main branch:
-   ```bash
-   git log -1 --stat
-   git status
-   ```
-2. Inspect the `manualRecovery` fields in the CLI output, MCP JSON response, or `get_evidence` record. It provides the exact cleanup branch name and recovery steps.
-3. Close any editor/watcher or background process holding locks inside the temporary worktree directory, then remove the leftover worktree and branch:
-   ```bash
-   git worktree list
-   git worktree remove --force "<stale-worktree-path>"
-   git worktree prune
-   git branch -d "refact-mcp/<tx-id>"
-   ```
-   *(If Git reports the temporary branch is not recognized as merged because of a custom state, verify `git log -1` first and only then use `git branch -D "refact-mcp/<tx-id>"`.)*
+Physical isolation separates per-repository audit evidence (`<stateRoot>/evidence/<repoHash>/`) and write locks (`<stateRoot>/locks/<repoHash>.lock.json`).
 
 ---
 
-## 2. Cleaning Stale Worktrees After a Crash (`SIGKILL` / Power Loss)
+## 1. Self-Healing Crash Recovery (`sandbox status` & `sandbox recover`)
 
-1. List all Git worktrees and identify any managed `refact-mcp` entries under your OS temp directory:
+If a process was forcefully killed (`SIGKILL` / power loss) mid-transaction or returned `committed_with_cleanup_warning`:
+
+1. Inspect read-only lock status (`unlocked` / `active` / `stale_dead_pid`), managed worktrees, and orphan `refact-mcp/tx/*` branches:
    ```bash
-   git worktree list --porcelain
+   refact-mcp sandbox status <workspace>
    ```
-2. List any leftover transaction branches:
+2. Preview the exact cleanup plan with zero filesystem/Git writes (`dry-run` is the default):
    ```bash
-   git branch --list "refact-mcp/*"
+   refact-mcp sandbox recover <workspace>
    ```
-3. Verify your main workspace is clean and on the expected commit:
+3. Apply triple-verified cleanup when ready:
    ```bash
-   git status
-   git log -3 --oneline
+   refact-mcp sandbox recover <workspace> --apply
    ```
-4. Remove stale worktrees and prune metadata:
-   ```bash
-   git worktree remove --force "<stale-worktree-path>"
-   git worktree prune
-   ```
-5. Delete unmerged or leftover temporary transaction branches:
-   ```bash
-   git branch -D "refact-mcp/<tx-id>"
-   ```
+   *(In MCP, call `sandbox_maintenance` with `action: "status"` or `action: "recover"`, passing `apply: true` only after reviewing the dry-run plan.)*
+
+### Triple-Verification Safety Guarantee
+`sandbox recover --apply` **only** removes resources that satisfy all three conditions:
+1. Worktree directory is strictly inside the managed temporary root (`rmcp/t_*`);
+2. Branch name starts with `refact-mcp/tx/`;
+3. Cross-process write lock is confirmed **not active** (`unlocked` or `stale_dead_pid`; PID liveness treats both normal `kill(pid, 0)` and `EPERM` as alive, with heartbeat TTL protection against PID reuse).
+
+User-owned branches and unmanaged worktrees are **never** touched.
 
 ---
 
-## 3. What `refact-mcp` Never Does Automatically
+## 2. Cross-Session Non-Destructive Rollback (`rollback` / `rollback_evidence`)
 
-- Never runs `git worktree prune` or deletes arbitrary branches outside its own active transaction handle.
+Committed refactors persist sanitized audit evidence (`<epochMs>_<evidenceId>.json`, zero source code, zero host absolute paths) across restarts. To undo a landed refactor safely:
+
+1. Preview rollback eligibility (verifies clean working tree, attached branch, matching workspace, and commit ancestry):
+   ```bash
+   refact-mcp rollback <workspace> --evidence <evidence-id>
+   ```
+2. Apply non-destructive `git revert --no-edit <mergedCommitSha>`:
+   ```bash
+   refact-mcp rollback <workspace> --evidence <evidence-id> --apply
+   ```
+   *(In MCP, call `rollback_evidence` with `apply: false` for preview and `apply: true` to revert and invalidate read cache.)*
+
+- On success, Git creates a new inverse commit (preserving full history) and records a new sanitized `operation: "rollback"` evidence entry.
+- On merge conflict, `refact-mcp` automatically executes `git revert --abort` so your working tree stays clean and returns `REVERT_CONFLICT`.
+
+---
+
+## 3. Handling `committed_with_cleanup_warning` & Manual Recovery
+
+> **Important:** `committed_with_cleanup_warning` means **your refactored commit HAS landed on the main branch**. Do **not** assume it rolled back, and do **not** run `git reset --hard`.
+
+You can run `refact-mcp sandbox recover <workspace> --apply` after closing any file lock holder (antivirus / IDE watcher), or clean up manually:
+
+```bash
+git worktree list --porcelain
+git worktree remove --force "<managed-worktree-path>"
+git worktree prune
+git branch -d "refact-mcp/tx/<tx-id>"
+```
+
+---
+
+## 4. What `refact-mcp` Never Does Automatically
+
+- Never writes state files or locks inside your target Git repository.
 - Never runs `git reset --hard`, `git clean -fd`, or `git push`.
-- Never masks a cleanup failure as a rollback when a commit has already been merged.
+- Never deletes user-owned branches or unmanaged worktrees.
+- Never masks a cleanup failure as a rollback when a commit has already landed.

@@ -6,9 +6,9 @@ import type {
 } from "./types.js";
 
 export interface EvidenceStorePort {
-  save(record: RefactorEvidenceRecord): void;
-  getById(evidenceId: string): RefactorEvidenceRecord | null;
-  listSummary(input?: ListEvidenceSummaryInput): EvidenceSummaryPage;
+  save(record: RefactorEvidenceRecord): Promise<void>;
+  getById(evidenceId: string): Promise<RefactorEvidenceRecord | null>;
+  listSummary(input?: ListEvidenceSummaryInput): Promise<EvidenceSummaryPage>;
 }
 
 export interface InMemoryEvidenceStoreOptions {

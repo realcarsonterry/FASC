@@ -27,9 +27,17 @@ export type {
   ExecutionAuthorization,
   ManualRecoveryInfo,
   NonDirtySandboxErrorCode,
+  RecoverSandboxInput,
+  RepoWriteLockHandle,
+  RepoWriteLockInspection,
+  RepoWriteLockPort,
+  RepoWriteLockStatus,
+  RevertCommittedShaInput,
+  RevertCommittedShaResult,
   SandboxError,
   SandboxErrorCode,
   SandboxManagerOptions,
+  SandboxRecoveryReport,
   SandboxTransactionState,
   SandboxTransactionStatus,
   StaleSandboxInventory,
@@ -39,6 +47,7 @@ export type {
   WorktreeDependencyContext,
   WorktreeDependencyStrategy,
 } from "./domain/transactionTypes.js";
+export { createInMemoryRepoWriteLock } from "./repoWriteLock.js";
 export { createSandboxManager } from "./sandboxManager.js";
 export type { SandboxManager } from "./sandboxManager.js";
 export type { SandboxTransaction } from "./sandboxTransaction.js";

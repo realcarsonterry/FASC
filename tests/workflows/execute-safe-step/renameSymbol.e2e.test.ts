@@ -221,7 +221,7 @@ describe("M7 renameSymbol end-to-end safe refactor pipeline", () => {
     );
     expect(formatterAfter).toContain("const computeDiscount = 1;");
 
-    const evidence = app.getEvidence({ evidenceId: outcome.evidenceId });
+    const evidence = await app.getEvidence({ evidenceId: outcome.evidenceId });
     expect(evidence.ok).toBe(true);
     if (evidence.ok) {
       expect(evidence.value.operation).toBe("renameSymbol");

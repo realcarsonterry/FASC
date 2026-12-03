@@ -17,6 +17,7 @@ import {
   removeWorktreeWithRetry,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
+import { safeReleaseLock } from "./repoWriteLock.js";
 import type { RepoWriteLockHandle } from "./repoWriteLock.js";
 
 export interface CreateSandboxTransactionParams {
@@ -206,7 +207,7 @@ async function finalizeMergedTransaction(
     });
     return ok({ kind: "committed_with_cleanup_pending", state: pendingState });
   } finally {
-    params.lockHandle.release();
+    await safeReleaseLock(params.lockHandle);
   }
 }
 

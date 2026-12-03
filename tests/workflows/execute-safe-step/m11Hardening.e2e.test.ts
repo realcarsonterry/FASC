@@ -266,7 +266,7 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
       const serializedOutcome = JSON.stringify(committed);
       expect(serializedOutcome).not.toContain(repoDir);
       expect(serializedOutcome).not.toContain(managedTempRoot);
-      const evidence = app.getEvidence({ evidenceId: committed.evidenceId });
+      const evidence = await app.getEvidence({ evidenceId: committed.evidenceId });
       expect(evidence.ok).toBe(true);
       if (evidence.ok) {
         const serializedEvidence = JSON.stringify(evidence.value);

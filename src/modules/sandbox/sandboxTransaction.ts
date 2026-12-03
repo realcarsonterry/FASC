@@ -13,6 +13,7 @@ import {
   removeWorktreeWithRetry,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
+import { safeReleaseLock } from "./repoWriteLock.js";
 import { executeCommitWorkflow } from "./transactionCommit.js";
 import type { CreateSandboxTransactionParams } from "./transactionCommit.js";
 
@@ -72,7 +73,7 @@ async function executeRollbackWorkflow(
 ): Promise<Result<SandboxTransactionState, SandboxError>> {
   const current = params.stateMachine.getState();
   if (current.status === "rolled_back") {
-    params.lockHandle.release();
+    await safeReleaseLock(params.lockHandle);
     return ok(current);
   }
   if (current.status === "committed" || current.status === "committed_with_cleanup_pending") {
@@ -82,7 +83,7 @@ async function executeRollbackWorkflow(
     });
   }
   if (current.status === "failed") {
-    params.lockHandle.release();
+    await safeReleaseLock(params.lockHandle);
     return err({
       code: "INVALID_TRANSACTION_STATE",
       message: "Cannot roll back a transaction in terminal 'failed' state.",
@@ -120,7 +121,7 @@ async function executeRollbackWorkflow(
     });
     return ok(rolledBack);
   } finally {
-    params.lockHandle.release();
+    await safeReleaseLock(params.lockHandle);
   }
 }
 

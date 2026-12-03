@@ -521,10 +521,19 @@ describe("M11 workflow & runner unit tests", () => {
       executeSafeRefactorStep: async () => {
         throw new Error("should not reach executeSafeRefactorStep");
       },
-      getEvidence: () => {
+      getEvidence: async () => {
         throw new Error("unused");
       },
-      listEvidenceSummaries: () => {
+      listEvidenceSummaries: async () => {
+        throw new Error("unused");
+      },
+      sandboxStatus: async () => {
+        throw new Error("unused");
+      },
+      sandboxRecover: async () => {
+        throw new Error("unused");
+      },
+      safeRollback: async () => {
         throw new Error("unused");
       },
       setupClient: () => {

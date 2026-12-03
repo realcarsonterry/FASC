@@ -188,7 +188,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
     expect(testOutput).toContain("pass 5");
 
     // Verify Evidence is retrievable and leaks zero host absolute paths.
-    const evidenceResult = app.getEvidence({ evidenceId: outcome.evidenceId });
+    const evidenceResult = await app.getEvidence({ evidenceId: outcome.evidenceId });
     expect(evidenceResult.ok).toBe(true);
     if (evidenceResult.ok) {
       expect(evidenceResult.value.schemaVersion).toBe("1.0");
@@ -232,7 +232,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
     assertCleanGitAndNoLeakedSandboxResources(repoDir);
     assertSnapshotsByteIdentical(beforeSnapshot, snapshotRepoBytes(repoDir));
 
-    const evidenceResult = app.getEvidence({ evidenceId: outcome.evidenceId });
+    const evidenceResult = await app.getEvidence({ evidenceId: outcome.evidenceId });
     expect(evidenceResult.ok).toBe(true);
     if (evidenceResult.ok) {
       expect(evidenceResult.value.outcome).toBe("rolled_back");
@@ -296,7 +296,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
     assertCleanGitAndNoLeakedSandboxResources(repoDir);
     assertSnapshotsByteIdentical(beforeSnapshot, snapshotRepoBytes(repoDir));
 
-    const stored = evidenceStore.getById(outcome.evidenceId);
+    const stored = await evidenceStore.getById(outcome.evidenceId);
     expect(stored?.outcome).toBe("rolled_back");
     assertNoHostPathsLeaked(JSON.stringify(stored), repoDir, managedTempRoot);
   }, 45_000);

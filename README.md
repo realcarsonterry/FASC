@@ -5,8 +5,9 @@ Read-only TypeScript architecture analysis and conservative, rollback-safe micro
 ## Positioning & Explicit Non-Goals (v1)
 
 **What `refact-mcp` does:**
-- Analyzes TypeScript repositories without executing target code: dependency graph, Tarjan SCC cycles, hotspot metrics, line-independent `SymbolId` index, semantic references, Public API snapshots, static blind spots (`ResidualUnknown`), and bottom-up micro-refactor plans.
-- Applies conservative, fail-closed AST refactorings (`moveSymbol`, `renameSymbol`) inside an isolated temporary Git worktree, verified by multi-evidence gates (`TypeCheckGate`, `PublicApiGate`, and opt-in `ProjectTestGate`) before fast-forward merging back to the main branch—or rolling back cleanly on failure.
+- Analyzes TypeScript repositories without executing target code: dependency graph, Tarjan SCC cycles, hotspot metrics, surgical single-file refactor slices (`get_refactor_slice`), line-independent `SymbolId` index, semantic references, Public API snapshots, static blind spots (`ResidualUnknown`), and coverage-aware bottom-up refactor plans with executable `workOrders`.
+- Applies conservative, fail-closed AST refactorings (`moveSymbol`, `renameSymbol`) and bounded multi-file verified patches (`apply_verified_patch` with `refactor` and `lock_behavior` modes) inside an isolated temporary Git worktree protected by a cross-process file lock, verified by four hard gates (`TypeCheckGate`, `PublicApiGate`, anti-cheat `ArchitectureFitnessGate`, and opt-in `ProjectTestGate`) before fast-forward merging back to the main branch—or rolling back cleanly on failure.
+- Persists redacted audit evidence across restarts (per-record atomic files, zero shared `index.json`, zero writes inside target repos) and supports self-healing crash recovery (`sandbox status` / `sandbox recover`) plus cross-session non-destructive `git revert` rollback (`rollback` / `rollback_evidence`).
 
 **Explicit v1 non-goals:**
 - **TypeScript only**: No support for other languages; unsupported or ambiguous TypeScript syntax is rejected fail-closed rather than best-effort rewritten.
@@ -99,14 +100,19 @@ refact-mcp setup --client claude --config-path /path/to/claude_desktop_config.js
 |---|---|---|
 | `doctor <workspace> [--tsconfig <path>] [--json]` | Read-only | Inspect workspace boundary, tsconfig, Git cleanliness, and revision fingerprint |
 | `analyze <workspace> [--tsconfig <path>] [--json]` | Read-only | Compute dependency graph, Tarjan SCC cycles, hotspots, and static unknowns |
-| `plan <workspace> [--tsconfig <path>] [--json]` | Read-only | Generate conservative bottom-up refactor plan isolating cycles and blocking unknowns |
+| `plan <workspace> [--tsconfig <path>] [--json]` | Read-only | Generate coverage-aware bottom-up refactor plan with ordered `workOrders` |
+| `slice <workspace> --file <path> [--symbol <id>] [--max-consumers <n>] [--json]` | Read-only | Extract surgical single-file refactor slice (clusters, bottlenecks, cycle-break hints, consumers, related tests) |
 | `verify <workspace> [--tsconfig <path>] [--allow-exec] [--json]` | Read-only (opt-in test exec) | Run multi-evidence verification gates (`project_tests` requires `--allow-exec`) |
-| `refactor move <workspace> --symbol <id> --to <path> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `moveSymbol` (`--no-reexport`, `--allow-exec`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
-| `refactor rename <workspace> --symbol <id> --new-name <name> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `renameSymbol` (`--allow-exec`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
+| `refactor move <workspace> --symbol <id> --to <path> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `moveSymbol` (`--no-reexport`, `--allow-exec`, `--dependency-strategy`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
+| `refactor rename <workspace> --symbol <id> --new-name <name> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `renameSymbol` (`--allow-exec`, `--dependency-strategy`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
+| `refactor patch <workspace> --patch-file <json> [...]` | Write (supports `--dry-run`) | Controlled multi-file patch (`--mode refactor\|lock_behavior`, `--intent`, `--allow-exec`, `--dependency-strategy`, `--json`) |
+| `sandbox status <workspace> [--tsconfig <path>] [--json]` | Read-only | Inspect managed worktrees, orphan `refact-mcp/tx/*` branches, and cross-process write lock status |
+| `sandbox recover <workspace> [--apply] [--tsconfig <path>] [--json]` | Write (default dry-run) | Triple-verified recovery of crash-orphaned worktrees, `refact-mcp/tx/*` branches, and dead-PID locks |
+| `rollback <workspace> --evidence <id> [--apply] [--json]` | Write (default dry-run) | Non-destructive `git revert --no-edit` of a committed refactor by persisted `evidenceId` |
 | `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write (supports `--dry-run`) | Safely register `refact-mcp` in verified MCP client configs (`claude`, `cursor`) |
 | `serve` | MCP stdio | Start MCP stdio server |
 
-### MCP Tools
+### MCP Tools (12 Tools)
 
 | Tool | Mode | Key Parameters |
 |---|---|---|
@@ -116,8 +122,12 @@ refact-mcp setup --client claude --config-path /path/to/claude_desktop_config.js
 | `find_references` | Read-only | `workspacePath`, `symbolId`, `tsconfigPath?`, `includeDeclaration?` |
 | `list_unknowns` | Read-only | `workspacePath`, `tsconfigPath?`, `severity?`, `file?`, `offset?`, `limit?` |
 | `generate_refactor_plan` | Read-only | `workspacePath`, `tsconfigPath?` |
-| `apply_safe_refactor_step` | Write (`dryRun?`) | `workspacePath`, `operation` (`moveSymbol` \| `renameSymbol`), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `approvedUnknowns?` |
+| `get_refactor_slice` | Read-only | `workspacePath`, `file`, `symbolId?`, `maxConsumers?`, `tsconfigPath?` |
+| `apply_verified_patch` | Write (`dryRun?`) | `workspacePath`, `mode?`, `intent?`, `operations`, `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
+| `apply_safe_refactor_step` | Write (`dryRun?`) | `workspacePath`, `operation` (`moveSymbol` \| `renameSymbol`), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `get_evidence` | Read-only | `evidenceId?`, `offset?`, `limit?` |
+| `sandbox_maintenance` | Read / Write (`apply?`) | `workspacePath`, `action` (`status` \| `recover`), `apply?`, `tsconfigPath?` |
+| `rollback_evidence` | Write (`apply?`) | `workspacePath`, `evidenceId`, `apply?`, `tsconfigPath?`, `authorName?`, `authorEmail?` |
 
 An agent workflow skill matching these exact tools is shipped at [.agents/skills/monolith-refactor/SKILL.md](./.agents/skills/monolith-refactor/SKILL.md).
 

@@ -7,7 +7,11 @@ export {
   runListEvidenceSummaries,
 } from "./getEvidence.js";
 export type { GetEvidenceInput } from "./getEvidence.js";
-export { createInMemoryEvidenceStore } from "./inMemoryEvidenceStore.js";
+export {
+  createInMemoryEvidenceStore,
+  isValidEvidenceRecord,
+  toEvidenceSummaryItem,
+} from "./inMemoryEvidenceStore.js";
 export { sanitizeTextForEvidence } from "./pathRedactor.js";
 export type {
   EvidenceStorePort,

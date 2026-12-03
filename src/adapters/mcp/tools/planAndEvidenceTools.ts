@@ -77,7 +77,7 @@ async function handleGetEvidence(
 
   try {
     if (args.evidenceId !== undefined) {
-      const recordResult = ctx.app.getEvidence({ evidenceId: args.evidenceId });
+      const recordResult = await ctx.app.getEvidence({ evidenceId: args.evidenceId });
       if (!recordResult.ok) {
         return formatToolError(recordResult.error.code, recordResult.error.message);
       }
@@ -92,7 +92,7 @@ async function handleGetEvidence(
       ...(args.offset !== undefined ? { offset: args.offset } : {}),
       ...(args.limit !== undefined ? { limit: args.limit } : {}),
     };
-    const pageResult = ctx.app.listEvidenceSummaries(listInput);
+    const pageResult = await ctx.app.listEvidenceSummaries(listInput);
     if (!pageResult.ok) {
       return formatToolError(pageResult.error.code, pageResult.error.message);
     }

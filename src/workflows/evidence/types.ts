@@ -152,7 +152,8 @@ export interface EvidenceSummaryPage {
 export type EvidenceErrorCode =
   | "EVIDENCE_NOT_FOUND"
   | "INVALID_EVIDENCE_ID"
-  | "INVALID_PAGINATION";
+  | "INVALID_PAGINATION"
+  | "CORRUPT_EVIDENCE_FILE";
 
 export interface EvidenceError {
   readonly code: EvidenceErrorCode;

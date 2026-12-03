@@ -1,6 +1,7 @@
 import {
   getHeadStateImpl,
   getStatusImpl,
+  isAncestorImpl,
   listBranchesImpl,
   listSubmodulesImpl,
   listWorktreesImpl,
@@ -11,7 +12,9 @@ import {
   commitImpl,
   deleteBranchImpl,
   mergeFastForwardOnlyImpl,
+  pruneWorktreesImpl,
   removeWorktreeImpl,
+  revertCommitImpl,
   stagePathsImpl,
 } from "./gitWriteOps.js";
 import type { GitClient, GitClientOptions, ResolvedGitClientOptions } from "./types.js";
@@ -34,11 +37,14 @@ export function createGitClient(clientOptions?: GitClientOptions): GitClient {
     listWorktrees: (cwd, signal) => listWorktreesImpl(cwd, options, signal),
     listBranches: (cwd, pattern, signal) => listBranchesImpl(cwd, pattern, options, signal),
     listSubmodules: (cwd, signal) => listSubmodulesImpl(cwd, options, signal),
+    isAncestor: (cwd, commitSha, ref, signal) => isAncestorImpl(cwd, commitSha, ref, options, signal),
     addWorktree: (params) => addWorktreeImpl(params, options),
     removeWorktree: (params) => removeWorktreeImpl(params, options),
+    pruneWorktrees: (cwd, signal) => pruneWorktreesImpl(cwd, options, signal),
     stagePaths: (params) => stagePathsImpl(params, options),
     commit: (params) => commitImpl(params, options),
     mergeFastForwardOnly: (params) => mergeFastForwardOnlyImpl(params, options),
     deleteBranch: (params) => deleteBranchImpl(params, options),
+    revertCommit: (params) => revertCommitImpl(params, options),
   };
 }

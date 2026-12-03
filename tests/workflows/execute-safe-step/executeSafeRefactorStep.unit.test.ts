@@ -210,9 +210,9 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
   const innerStore = createInMemoryEvidenceStore({ maxEntries: 50 });
 
   const trackedEvidenceStore: EvidenceStorePort = {
-    save(record) {
+    async save(record) {
       events.push("evidenceStore.save");
-      innerStore.save(record);
+      await innerStore.save(record);
     },
     getById: (id) => innerStore.getById(id),
     listSummary: (input) => innerStore.listSummary(input),
@@ -518,7 +518,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       harness.events.indexOf("evidenceStore.save"),
     );
 
-    const stored = harness.evidenceStore.getById("evd_test_01");
+    const stored = await harness.evidenceStore.getById("evd_test_01");
     expect(stored).not.toBeNull();
     expect(stored?.schemaVersion).toBe("1.0");
     expect(stored?.outcome).toBe("committed");
@@ -537,7 +537,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     const stats = harness.getStats();
     expect(stats.sandboxBeginCalls).toBe(0);
     expect(stats.applyCalls).toBe(0);
-    expect(harness.evidenceStore.getById("evd_test_01")?.outcome).toBe("dry_run_ready");
+    expect((await harness.evidenceStore.getById("evd_test_01"))?.outcome).toBe("dry_run_ready");
   });
 
   it("blocks on associated blocking unknown, allows valid fingerprint+scope approval, and invalidates approval when source fingerprint or scope changes", async () => {
@@ -707,7 +707,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       harness.events.indexOf("evidenceStore.save"),
     );
 
-    const stored = harness.evidenceStore.getById("evd_test_01");
+    const stored = await harness.evidenceStore.getById("evd_test_01");
     expect(stored?.error?.message).toContain("Original verification crash");
     expect(JSON.stringify(stored)).not.toContain("AppData");
   });
@@ -734,7 +734,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     expect(formatted).toContain("Manual Recovery");
     expect(formatted).not.toContain("AppData");
 
-    const stored = harness.evidenceStore.getById("evd_test_01");
+    const stored = await harness.evidenceStore.getById("evd_test_01");
     expect(stored?.outcome).toBe("committed_with_cleanup_warning");
     expect(stored?.mergedCommitSha).toBe(MERGED_SHA);
     expect(stored?.manualRecovery).not.toBeNull();
@@ -749,7 +749,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       expect(outcome.reason.code).toBe("MERGE_CONFLICT");
     }
     expect(harness.getStats().rollbackCalls).toBe(1);
-    expect(harness.evidenceStore.getById("evd_test_01")?.outcome).toBe("rolled_back");
+    expect((await harness.evidenceStore.getById("evd_test_01"))?.outcome).toBe("rolled_back");
   });
 
   it("rejects dirty workspace in preflight before starting sandbox", async () => {
@@ -776,7 +776,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       expect(outcome.reason.code).toBe("DIRTY_WORKSPACE");
     }
     expect(harness.getStats().sandboxBeginCalls).toBe(0);
-    expect(harness.evidenceStore.getById("evd_test_01")?.outcome).toBe("blocked");
+    expect((await harness.evidenceStore.getById("evd_test_01"))?.outcome).toBe("blocked");
   });
 
   it("handles sandbox begin failure gracefully without throwing", async () => {
@@ -792,7 +792,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     if (outcome.status === "blocked") {
       expect(outcome.reason.code).toBe("REPO_WRITE_LOCKED");
     }
-    expect(harness.evidenceStore.getById("evd_test_01")?.error?.code).toBe("REPO_WRITE_LOCKED");
+    expect((await harness.evidenceStore.getById("evd_test_01"))?.error?.code).toBe("REPO_WRITE_LOCKED");
   });
 
   it("opens main workspace analysis session strictly once on non-dryRun commit and disposes it before sandbox.begin", async () => {

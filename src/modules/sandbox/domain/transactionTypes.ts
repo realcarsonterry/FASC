@@ -135,6 +135,8 @@ export type NonDirtySandboxErrorCode =
   | "NOTHING_TO_COMMIT"
   | "INVALID_TRANSACTION_STATE"
   | "MANAGED_TEMP_BOUNDARY_VIOLATION"
+  | "COMMIT_NOT_IN_HISTORY"
+  | "REVERT_CONFLICT"
   | "GIT_OPERATION_FAILED";
 
 export type SandboxErrorCode = "DIRTY_WORKSPACE" | "DIRTY_SUBMODULE" | NonDirtySandboxErrorCode;
@@ -179,6 +181,28 @@ export type CommitOutcome =
       readonly state: Extract<SandboxTransactionState, { readonly status: "merge_conflict" }>;
     };
 
+export type RepoWriteLockStatus = "unlocked" | "active" | "stale_dead_pid";
+
+export interface RepoWriteLockInspection {
+  readonly status: RepoWriteLockStatus;
+  readonly ownerId?: string;
+  readonly pid?: number;
+  readonly startedAt?: string;
+  readonly heartbeatAt?: string;
+}
+
+export interface RepoWriteLockHandle {
+  readonly lockKey: string;
+  readonly ownerId: string;
+  release(): Promise<void> | void;
+}
+
+export interface RepoWriteLockPort {
+  tryAcquire(canonicalRepoRoot: string, ownerId: string): RepoWriteLockHandle | null;
+  inspect(canonicalRepoRoot: string): RepoWriteLockInspection;
+  forceReleaseStale(canonicalRepoRoot: string): Promise<boolean>;
+}
+
 export interface StaleWorktreeEntry {
   readonly branch: string | null;
   readonly headSha: string | null;
@@ -191,10 +215,50 @@ export interface StaleWorktreeEntry {
 export interface StaleSandboxInventory {
   readonly managedWorktrees: readonly StaleWorktreeEntry[];
   readonly managedBranches: readonly string[];
+  readonly lockStatus: RepoWriteLockInspection;
+}
+
+export interface RecoverSandboxInput {
+  readonly workspacePath: string;
+  readonly dryRun?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+export interface SandboxRecoveryReport {
+  readonly dryRun: boolean;
+  readonly lockStatusBefore: RepoWriteLockInspection;
+  readonly plannedWorktrees: readonly string[];
+  readonly plannedBranches: readonly string[];
+  readonly plannedStaleLockRelease: boolean;
+  readonly removedWorktrees: readonly string[];
+  readonly deletedBranches: readonly string[];
+  readonly staleLockReleased: boolean;
+  readonly prunedWorktrees: boolean;
+  readonly skippedUnmanagedCount: number;
+  readonly warnings: readonly string[];
+  readonly suggestedManualCommands: readonly string[];
+}
+
+export interface RevertCommittedShaInput {
+  readonly workspacePath: string;
+  readonly commitSha: string;
+  readonly dryRun?: boolean;
+  readonly authorName?: string;
+  readonly authorEmail?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface RevertCommittedShaResult {
+  readonly dryRun: boolean;
+  readonly baseBranch: string;
+  readonly baseSha: string;
+  readonly targetCommitSha: string;
+  readonly revertCommitSha: string | null;
 }
 
 export interface SandboxManagerOptions {
   readonly managedTempRoot?: string;
   readonly gitTimeoutMs?: number;
   readonly gitCleanupTimeoutMs?: number;
+  readonly repoWriteLock?: RepoWriteLockPort;
 }

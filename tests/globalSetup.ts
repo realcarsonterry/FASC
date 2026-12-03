@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,11 +21,19 @@ function resolveTscBin(): string {
 
 /**
  * Build dist/ once before test workers start so compiled CLI/MCP E2E suites
- * never race on concurrent `tsc -p tsconfig.build.json` writes.
+ * never race on concurrent `tsc -p tsconfig.build.json` writes, and redirect
+ * REFACT_MCP_STATE_DIR to a temporary directory so tests never pollute host state.
  */
-export default function globalSetup(): void {
+export default function globalSetup(): () => void {
+  const tempStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-vitest-state-"));
+  process.env["REFACT_MCP_STATE_DIR"] = tempStateDir;
+
   execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
     cwd: REPO_ROOT,
     stdio: "pipe",
   });
+
+  return () => {
+    fs.rmSync(tempStateDir, { recursive: true, force: true });
+  };
 }
