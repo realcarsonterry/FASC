@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import {
   defaultWorkspaceFileWriter,
+  preserveLineEndings,
   readFileFingerprintInsideBoundary,
 } from "../../platform/fs/atomicWrite.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
@@ -101,6 +102,22 @@ export function verifyDiskFingerprintsMatchPlan(
   return null;
 }
 
+function resolveContentForWrite(
+  boundary: WorkspaceBoundary,
+  plan: TransformPlan,
+  file: RewrittenFileOutput,
+): string {
+  if (plan.operation !== "moveSymbol") {
+    return file.content;
+  }
+  const resolved = boundary.toAbsolutePath(file.workspacePath);
+  if (!resolved.ok || !fs.existsSync(resolved.value)) {
+    return file.content;
+  }
+  const originalContent = fs.readFileSync(resolved.value, "utf8");
+  return preserveLineEndings(file.content, originalContent);
+}
+
 export function writeAllFilesSafely(
   boundary: WorkspaceBoundary,
   plan: TransformPlan,
@@ -115,7 +132,8 @@ export function writeAllFilesSafely(
   const writtenFilesBeforeFailure: WorkspacePath[] = [];
   for (const file of rewrittenFiles) {
     try {
-      const writeResult = writer.writeFile(file.workspacePath, file.content);
+      const contentToWrite = resolveContentForWrite(boundary, plan, file);
+      const writeResult = writer.writeFile(file.workspacePath, contentToWrite);
       if (!writeResult.ok) {
         return err({
           code: "FS_WRITE_FAILED",

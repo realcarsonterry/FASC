@@ -231,6 +231,7 @@ export interface ApplyTransformPlanInput {
   readonly workspaceRoot: string;
   readonly plan: TransformPlan;
   readonly fileWriter?: RefactoringFileWriter;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
 }
 
 export interface AppliedFileSummary {

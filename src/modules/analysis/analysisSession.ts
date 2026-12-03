@@ -47,6 +47,7 @@ export interface AnalysisError {
 export interface OpenAnalysisSessionInput {
   readonly targetPath: string;
   readonly tsconfigPath?: WorkspacePath;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
 }
 
 export interface AnalysisSession {
@@ -128,10 +129,13 @@ export function openAnalysisSession(
     return err(mapBoundaryError(boundaryResult.error));
   }
 
-  const projectOptions: OpenManagedTsProjectOptions =
-    input.tsconfigPath !== undefined
-      ? { boundary: boundaryResult.value, tsconfigPath: input.tsconfigPath }
-      : { boundary: boundaryResult.value };
+  const projectOptions: OpenManagedTsProjectOptions = {
+    boundary: boundaryResult.value,
+    ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    ...(input.readonlyDependencyLookupRoots !== undefined
+      ? { readonlyDependencyLookupRoots: input.readonlyDependencyLookupRoots }
+      : {}),
+  };
 
   const projectResult = openManagedTsProject(projectOptions);
   if (!projectResult.ok) {

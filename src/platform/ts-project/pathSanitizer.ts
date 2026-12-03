@@ -104,17 +104,41 @@ function buildRootPathPattern(canonicalRoot: string): RegExp | null {
   return new RegExp(`${joined}([/\\\\]+([^"'\\s),;:\\]}]+))?`, flags);
 }
 
-export function sanitizeWorkspacePathsInText(text: string, canonicalRoot: string): string {
-  const normalizedLineEndings = text.replaceAll("\r\n", "\n");
-  const pattern = buildRootPathPattern(canonicalRoot);
-  if (pattern === null) {
-    return normalizedLineEndings;
+export function sanitizeWorkspacePathsInText(
+  text: string,
+  canonicalRoot: string,
+  additionalRedactedRoots: readonly string[] = [],
+): string {
+  let sanitized = text.replaceAll("\r\n", "\n");
+  const rootPattern = buildRootPathPattern(canonicalRoot);
+  if (rootPattern !== null) {
+    sanitized = sanitized.replace(
+      rootPattern,
+      (_match, _sepAndRest, relativePart: string | undefined) => {
+        if (relativePart === undefined || relativePart.length === 0) {
+          return "<workspace>";
+        }
+        return relativePart.replaceAll("\\", "/");
+      },
+    );
   }
 
-  return normalizedLineEndings.replace(pattern, (_match, _sepAndRest, relativePart: string | undefined) => {
-    if (relativePart === undefined || relativePart.length === 0) {
-      return "<workspace>";
+  const orderedExtraRoots = [...additionalRedactedRoots].sort((a, b) => b.length - a.length);
+  for (const extraRoot of orderedExtraRoots) {
+    const extraPattern = buildRootPathPattern(extraRoot);
+    if (extraPattern === null) {
+      continue;
     }
-    return relativePart.replaceAll("\\", "/");
-  });
+    sanitized = sanitized.replace(
+      extraPattern,
+      (_match, _sepAndRest, relativePart: string | undefined) => {
+        if (relativePart === undefined || relativePart.length === 0) {
+          return "<readonly-deps>/node_modules";
+        }
+        return `<readonly-deps>/node_modules/${relativePart.replaceAll("\\", "/")}`;
+      },
+    );
+  }
+
+  return sanitized;
 }

@@ -41,9 +41,16 @@ export interface AppliedChangeResult {
   readonly evidenceReceipt: EvidenceReceiptSummary;
 }
 
+export interface ApplyInWorktreeOptions {
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
+
 export interface PreparedChangeExecution {
   readonly step: PreparedChangeStep;
-  applyInWorktree(worktreeRoot: string): Result<AppliedChangeResult, SafeRefactorFailureDetail>;
+  applyInWorktree(
+    worktreeRoot: string,
+    options?: ApplyInWorktreeOptions,
+  ): Result<AppliedChangeResult, SafeRefactorFailureDetail>;
 }
 
 export interface RefactoringChangeAdapter {
@@ -205,8 +212,14 @@ export function createRefactoringChangeAdapter(
       const step = adaptTransformPlanToPreparedStep(plan);
       return ok({
         step,
-        applyInWorktree(worktreeRoot: string) {
-          const applied = ports.applyTransformPlan({ workspaceRoot: worktreeRoot, plan });
+        applyInWorktree(worktreeRoot: string, options?: ApplyInWorktreeOptions) {
+          const applied = ports.applyTransformPlan({
+            workspaceRoot: worktreeRoot,
+            plan,
+            ...(options?.readonlyDependencyLookupRoots !== undefined
+              ? { readonlyDependencyLookupRoots: options.readonlyDependencyLookupRoots }
+              : {}),
+          });
           if (!applied.ok) {
             return err({ code: applied.error.code, message: applied.error.message });
           }

@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { FsBoundaryError, WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
+import { createGitClient } from "../../platform/git-cli/gitClient.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import { compareWorkspacePaths } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { computeWorkspaceRevision } from "./revision.js";
 import type {
@@ -128,6 +131,29 @@ function deriveOverallStatus(checks: readonly WorkspaceHealthCheck[]): Workspace
   return "healthy";
 }
 
+async function discoverSubmodulePaths(
+  boundary: WorkspaceBoundary,
+  revision: WorkspaceRevision,
+): Promise<readonly WorkspacePath[]> {
+  if (revision.kind !== "git") {
+    return [];
+  }
+  const gitClient = createGitClient();
+  const listed = await gitClient.listSubmodules(boundary.canonicalRoot);
+  if (!listed.ok) {
+    return [];
+  }
+  const unique = new Set<WorkspacePath>();
+  for (const record of listed.value) {
+    const absPath = path.resolve(boundary.canonicalRoot, record.path);
+    const workspaceRel = boundary.toWorkspacePath(absPath);
+    if (workspaceRel.ok) {
+      unique.add(workspaceRel.value);
+    }
+  }
+  return [...unique].sort(compareWorkspacePaths);
+}
+
 export async function inspectWorkspace(
   input: InspectWorkspaceInput,
 ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>> {
@@ -152,6 +178,8 @@ export async function inspectWorkspace(
     });
   }
 
+  const submodulePaths = await discoverSubmodulePaths(boundary, revision);
+
   const checks: readonly WorkspaceHealthCheck[] = [
     {
       id: "workspace_root",
@@ -168,6 +196,7 @@ export async function inspectWorkspace(
       name: boundary.rootName,
       tsconfigPath: tsconfigProbe.value.tsconfigPath,
       revision,
+      submodulePaths,
     },
     status: deriveOverallStatus(checks),
     checks,

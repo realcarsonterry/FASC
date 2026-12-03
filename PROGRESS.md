@@ -19,6 +19,49 @@
 | M8 | 薄 MCP Server 适配器与协议 E2E 闭环 | 已完成 | 150 模块 0 架构违规、139 项测试（含 LRU 只读缓存/脏工作树绕过/写互斥单测，以及官方 MCP SDK `InMemoryTransport` + `StdioClientTransport` 8 工具协议全闭环、高噪 `console.log` 零污染、并发 `WORKSPACE_BUSY` 与 `npm run clean && npm run check`）全部通过 |
 | M9 | 客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口 | 已完成 | 160 模块 0 架构违规、151 项测试（含安全 `setup` 单测/FS/CLI E2E）、`npm pack --dry-run` 洁净校验、本仓库自分析（0 环 0 unknown）+ 临时副本正负向真实 Dogfooding、`src/modules/refactoring/` 人工架构审查与 `npm ci && npm run clean && npm run check` 全绿 |
 | M10 | 纯结构整备：事务/证据层解耦、主仓会话合并与高压入口预防性拆分 | 已完成 | 169 模块 0 架构违规、160 项测试（零削弱断言 + 4 项新增行为型/脱敏单测）、`workflows/evidence` 零依赖 `modules/refactoring`、所有新建/改造生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
+| M11 | 真实环境底座加固与 Worktree 依赖闭环 | 已完成 | 176 模块 0 架构违规、184 项测试（+24 项 M11 正负向单测/集成/E2E）、`modules/refactoring` 零依赖 `platform/git-cli`、所有新建/重构生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M11：真实环境底座加固与 Worktree 依赖闭环
+
+### 交付范围
+- **文件系统韧性与行尾保真（`src/platform/fs/` + `src/modules/refactoring/planExecutionHelpers.ts`）**：
+  - 新建 `retryFs.ts`（73 有效行）：仅对瞬态文件锁错误码（`EBUSY`、`EPERM`、`ENOTEMPTY`、`EMFILE`，支持自定义谓词）做 5 次指数退避重试（50/100/250/500/1000ms），非瞬态错误（如 `ENOENT`）立即抛出，支持注入 `sleep` 与 `AbortSignal`；
+  - 扩展 `atomicWrite.ts`（156 有效行）：新增 `detectLineEnding`、`preserveLineEndings` 与 `deleteFileInBoundary`（`resolveInside` 二次校验 + `retryFs`）；
+  - 最小修复 `planExecutionHelpers.ts`（185 有效行）：`moveSymbol` 写回已有文件前调用 `preserveLineEndings` 保留原 CRLF 行尾，不改动 `modules/refactoring/` 其余结构。
+- **Git 自动化加固与大 Worktree 清理超时（`src/platform/git-cli/`）**：
+  - 拆分原 262 行 `gitClient.ts` 为 `gitReadOps.ts`（161 有效行）、`gitWriteOps.ts`（144 有效行）与薄门面 `gitClient.ts`（41 有效行）；
+  - `gitCommandRunner.ts`（139 有效行）与 `readGitRevision.ts`（78 有效行）统一前置 `-c core.fsmonitor=false -c core.longpaths=true -c core.quotepath=false -c advice.detachedHead=false`，只读命令注入 `GIT_OPTIONAL_LOCKS=0`，支持单次 `timeoutMs` 覆写；
+  - `commit` 前置 `-c commit.gpgsign=false -c tag.gpgsign=false` 并显式返回 `signed: false`；`listWorktrees` 优先 `git worktree list --porcelain -z`（兼容空格/换行/中文路径）并安全回退 `--porcelain`；`addWorktree` 追加 `-c submodule.recurse=false`（兼容 Git 2.54.0）；`removeWorktree` 采用独立 60s 默认清理超时（`DEFAULT_GIT_CLEANUP_TIMEOUT_MS = 60_000`）；`stagePaths` 验证显式删除跟踪文件暂存；新增只读 `listSubmodules`（优先原生 C 内建 `submodule--helper status --recursive` 避免 Windows 下 MSYS2 `sh.exe` 依赖，并安全回退 `submodule status --recursive`）。
+- **Submodule 边界正确归位与受管临时目录加固（`src/modules/workspace/` + `src/modules/sandbox/` + `src/workflows/execute-safe-step/preflightCheck.ts`）**：
+  - `WorkspaceDescriptor` 暴露只读 `submodulePaths: readonly WorkspacePath[]`；
+  - 从 `sandboxManager.ts` 拆出 `repoPreflight.ts`（79 有效行），`verifyMainRepoReadyForBegin` 检出任何 `modified`/`uninitialized`/`conflict` submodule 立即 fail-closed 返回 `DIRTY_SUBMODULE`；
+  - `managedTempRoot.ts`（236 有效行）将受管临时路径缩短为 `rmcp/t_<shortId>` 并保持完整二次归属校验，清理路径（`safeRemoveManagedWorktreeDir` 与 `removeWorktreeWithRetry`）接入 `retryFs`；
+  - `preflightCheck.ts`（208 有效行）在通用 `PreparedChangeStep.affectedFiles` 上拦截落入 `submodulePaths` 的目标并返回 `SUBMODULE_BOUNDARY_UNSUPPORTED`（`modules/refactoring/` 零依赖 `platform/git-cli`）。
+- **Worktree 依赖闭环（静态只读回退 + `explicit-install` 受控执行）**：
+  - 新建 `src/platform/ts-project/readonlyDependencyFsHost.ts`（203 有效行）并更新 `managedTsProject.ts`、`pathSanitizer.ts`、`analysisSession.ts` 与 `planApplier.ts`（最小透传运行期字段 `readonlyDependencyLookupRoots`，绝不进入 Plan/Receipt/Evidence DTO）：严格守住 4 条隔离铁律（仅 `/node_modules` 回退、严禁源码/已删文件回退主仓、`realpathSync`/`readDirSync` 虚拟化与全写拒绝、`sanitizeText` 兼容 Windows 正反斜杠与盘符大小写全量脱敏依赖根）；
+  - `worktreeDependencyResolver.ts`（144 有效行）在 `node-path-readonly` 下收集主仓及 Monorepo 祖先可读 `node_modules`，并在 `limitations` 诚实声明静态只读回退不替代运行依赖原生 ESM 的真实项目测试；
+  - 新建 `src/platform/process/packageManagerRunner.ts`（94 有效行）并由 `composition/createApplication.ts` 注入受控 `processRunner`：Windows 下严禁 `shell: true`，`npm` 经 `process.execPath + npm-cli.js` 启动，`pnpm`/`yarn` 无原生安全 `.exe` 入口即 fail-closed；`candidateRunner.ts`（198 有效行）在 `applyInWorktree` 前执行 `explicit-install`（默认 120s 超时、失败/超时/取消返 `WORKTREE_DEPENDENCY_INSTALL_FAILED` 并完整回滚）；
+  - CLI（拆分 `refactorArgs.ts` 140 行 + `refactorCommand.ts` 177 行）与 MCP（`refactorSchemas.ts`、`refactorTool.ts`）显式暴露可选 `dependencyStrategy`（默认 `none`，`explicit-install` 缺授权 fail-closed 返 `EXECUTION_AUTHORIZATION_REQUIRED`）；同步更新 `docs/adr/ADR-0001-worktree-dependencies.md` 与 `ARCHITECTURE.md`。
+- **新增测试（+24 项，6 个新测试文件）**：
+  - `tests/platform/fs/retryFs.test.ts`（6 项）：3 次 `EBUSY` 重试成功、超限失败、`ENOENT` 零重试、`AbortSignal` 中断、行尾检测保真与 `deleteFileInBoundary`；
+  - `tests/platform/git-cli/gitClient.hardening.test.ts`（4 项）：`commit.gpgsign=true` + 无效 `gpg.program` 成功提交且 `signed: false`、`stagePaths` 显式暂存已删除跟踪文件、空格/中文路径 Worktree `-z` 列举、`-z` 与 `submodule status` 解析；
+  - `tests/platform/ts-project/readonlyDependencyFsHost.test.ts`（3 项）：`fake-pkg` + `tsconfig extends` 零 `TS2307` 与 `TS2345` 检出、Worktree 删除源码不回退主仓、全写拒绝与 `realpathSync` 保护、Windows 正反斜杠与盘符大小写多根脱敏；
+  - `tests/modules/sandbox/sandboxHardening.test.ts`（4 项）：`rmcp/t_` 归属边界校验、Mock 与真实 Git submodule 触发 `DIRTY_SUBMODULE`、主仓 + Monorepo 祖先 `node_modules` 收集；
+  - `tests/workflows/execute-safe-step/m11Hardening.unit.test.ts`（5 项）：`SUBMODULE_BOUNDARY_UNSUPPORTED`、`explicit-install` 离线无脚本命令顺序验证、安装失败/超时返 `WORKTREE_DEPENDENCY_INSTALL_FAILED` 并回滚、Windows 无原生 `pnpm`/`yarn` 入口零 `shell: true` 拒绝、CLI/MCP 参数校验；
+  - `tests/workflows/execute-safe-step/m11Hardening.e2e.test.ts`（2 项）：中文/空格路径 + GPG 开启 + CRLF `moveSymbol` 真实事务保真 CRLF；`node-path-readonly` + `fake-pkg` + `tsconfig extends` 正向提交（0 `TS2307`、主仓 `node_modules` 零写入、零路径泄漏）+ `TS2345` 拦截回滚 + 未授权 `explicit-install` 返 `EXECUTION_AUTHORIZATION_REQUIRED`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (176 modules, 885 dependencies)；`modules/refactoring` 零依赖 `platform/git-cli`；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（所有新建/重构生产文件 ≤ 240 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 40 files, 184 passed（+24 项新增 M11 测试，零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

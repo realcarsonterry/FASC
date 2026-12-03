@@ -49,11 +49,35 @@ function mapApprovals(
   }));
 }
 
+type DependencyStrategyInput = NonNullable<ExecuteSafeRefactorStepInput["dependencyStrategy"]>;
+
+function mapDependencyStrategy(
+  raw: ApplySafeRefactorArgs["dependencyStrategy"],
+): DependencyStrategyInput | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw.kind === "none") {
+    return { kind: "none" };
+  }
+  if (raw.kind === "node-path-readonly") {
+    return raw.includeTypeRoots !== undefined
+      ? { kind: "node-path-readonly", includeTypeRoots: raw.includeTypeRoots }
+      : { kind: "node-path-readonly" };
+  }
+  return {
+    kind: "explicit-install",
+    packageManager: raw.packageManager as "npm" | "pnpm" | "yarn",
+    ...(raw.authorization !== undefined ? { authorization: raw.authorization } : {}),
+  };
+}
+
 function buildStepInput(
   args: ApplySafeRefactorArgs,
   signal: AbortSignal,
 ): ExecuteSafeRefactorStepInput {
   const approvals = mapApprovals(args.approvedUnknowns);
+  const dependencyStrategy = mapDependencyStrategy(args.dependencyStrategy);
   return {
     targetPath: args.workspacePath,
     transform: buildTransformRequest(args),
@@ -63,6 +87,7 @@ function buildStepInput(
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
     ...(approvals !== undefined ? { approvals } : {}),
+    ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...(args.allowProjectTestExecution === true
       ? {
           executionAuthorization: {
@@ -149,7 +174,7 @@ export function registerRefactorTool(server: McpServer, ctx: McpToolContext): vo
     "apply_safe_refactor_step",
     {
       description:
-        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Executes conservative moveSymbol or renameSymbol in an isolated temporary Git worktree, verifies TypeScript diagnostics, Public API preservation, and ONLY executes the target project's package.json test script when allowProjectTestExecution is explicitly true. Fast-forward merges to the main workspace only if all required gates pass; otherwise rolls back cleanly. Never runs git push or npm install. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
+        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Executes conservative moveSymbol or renameSymbol in an isolated temporary Git worktree, verifies TypeScript diagnostics, Public API preservation, and ONLY executes the target project's package.json test script when allowProjectTestExecution is explicitly true. Defaults to dependencyStrategy.kind='none'; 'node-path-readonly' provides static-only TS fallback without symlinks, and 'explicit-install' requires explicit worktree_dependency_install authorization and runs with --ignore-scripts. Fast-forward merges to the main workspace only if all required gates pass; otherwise rolls back cleanly. Never runs git push. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
       inputSchema: applySafeRefactorWireSchema,
       annotations: {
         readOnlyHint: false,

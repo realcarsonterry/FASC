@@ -37,6 +37,7 @@ export interface WorkspaceDescriptor {
   readonly name: string;
   readonly tsconfigPath: WorkspacePath | null;
   readonly revision: WorkspaceRevision;
+  readonly submodulePaths: readonly WorkspacePath[];
 }
 
 export type WorkspaceHealthCheckId = "workspace_root" | "tsconfig" | "git_repository";

@@ -35,6 +35,7 @@ import { checkMoveSymbolSupport } from "./supportChecker.js";
 function computeAllRewritesInMemory(
   boundary: WorkspaceBoundary,
   plan: TransformPlan,
+  readonlyDependencyLookupRoots: readonly string[] | undefined,
 ): Result<
   {
     readonly rewrittenFiles: readonly RewrittenFileOutput[];
@@ -46,6 +47,7 @@ function computeAllRewritesInMemory(
   const projectResult = openManagedTsProject({
     boundary,
     tsconfigPath: plan.tsconfigPath,
+    ...(readonlyDependencyLookupRoots !== undefined ? { readonlyDependencyLookupRoots } : {}),
   });
   if (!projectResult.ok) {
     return err({
@@ -247,7 +249,11 @@ export function applyTransformPlan(
   }
 
   // Phase 1: compute ALL rewritten files strictly in memory before touching disk.
-  const rewriteResult = computeAllRewritesInMemory(boundary, plan);
+  const rewriteResult = computeAllRewritesInMemory(
+    boundary,
+    plan,
+    input.readonlyDependencyLookupRoots,
+  );
   if (!rewriteResult.ok) {
     return rewriteResult;
   }

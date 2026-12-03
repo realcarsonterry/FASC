@@ -1,8 +1,8 @@
 # ADR-0001: Git Worktree 事务沙箱的依赖解析策略与安全边界
 
-- **状态**：已采纳（M3）
-- **决策日期**：2026-12-02
-- **适用范围**：`src/modules/sandbox/`（`WorktreeDependencyStrategy`、`WorktreeDependencyContext`）及后续验证门禁（M4/M5）
+- **状态**：已采纳（M3；M11 扩展单内核只读静态依赖回退层与 `explicit-install` 受控执行闭环）
+- **决策日期**：2026-12-02（M11 更新：2026-12-03）
+- **适用范围**：`src/modules/sandbox/`、`src/platform/ts-project/readonlyDependencyFsHost.ts`、`src/workflows/execute-safe-step/candidateRunner.ts` 及 CLI/MCP 入口
 
 ---
 
@@ -29,22 +29,27 @@
 
 ### 2.2 `node-path-readonly`
 
-- **适用场景**：主仓库已存在可读 `node_modules/`，且只需为受控子进程（如 CommonJS 解析或 TypeScript `typeRoots` 类型检查）提供只读依赖查找。
+- **适用场景**：主仓库（或同 Monorepo 祖先目录）已存在可读 `node_modules/`，且需要在不拷贝依赖、不创建 symlink 的前提下，为隔离 Worktree 提供静态 TypeScript 解析（`tsconfig extends`、第三方 `.d.ts` 与 `@types`）。
 - **行为**：
-  1. 通过 `createWorkspaceBoundary(canonicalRepoRoot).resolveInside("node_modules")` 校验主仓库 `node_modules` 存在、可读且未发生符号链接逃逸；缺失时直接返回 `DEPENDENCY_RESOLUTION_UNAVAILABLE`（fail-closed）。
-  2. 仅在返回给受控子进程的 `WorktreeDependencyContext.envOverrides` 中注入 `NODE_PATH=<repoRoot>/node_modules`，并在 `includeTypeRoots !== false` 且 `<repoRoot>/node_modules/@types` 存在时提供 `tsTypeRoots`。
-  3. **绝不修改主仓库任何文件，绝不在 Worktree 内创建 symlink / junction**。
+  1. 通过 `createWorkspaceBoundary(canonicalRepoRoot).resolveInside("node_modules")` 校验主仓库 `node_modules` 边界安全（防止符号链接逃逸），并按序收集主仓及含 Monorepo 标记的祖先可读 `node_modules` 作为内部运行期字段 `readonlyDependencyLookupRoots`（**绝不经对外 DTO / Evidence 泄漏原始绝对路径**）；若无任何可读 `node_modules` 则返回 `DEPENDENCY_RESOLUTION_UNAVAILABLE`（fail-closed）。
+  2. 在 `src/platform/ts-project/readonlyDependencyFsHost.ts` 中包装 `ts-morph` 文件系统宿主，严格执行 4 条隔离铁律：
+     - **仅 `/node_modules` 回退**：仅对包含 `/node_modules/`（或末尾 `/node_modules`）且无 `..` 穿越的只读查询在 Worktree 不存在时按序回退；
+     - **严禁源码回退**：任何非 `node_modules` 路径（项目源码、`tsconfig.json`、根目录 `package.json`、Worktree 内已删除文件）绝不回退读主仓；
+     - **`realpathSync` / `readDirSync` 虚拟化与全写拒绝**：回退命中的条目返回虚拟 Worktree 路径，校验符号链接不得逃出 `lookupRoot`，且全部写方法直接抛出只读异常；
+     - **全量路径脱敏**：`ManagedTsProject.sanitizeText()` 同步按 Windows 正反斜杠与盘符大小写兼容规则脱敏全部 `readonlyDependencyLookupRoots`。
+  3. 仅向受控子进程 `envOverrides` 注入 `NODE_PATH`（不修改主仓库任何文件，绝不在 Worktree 内创建 symlink / junction）。
 - **已知限制（诚实声明）**：
-  - Node.js 原生 ESM `import` 解析规范**不读取 `NODE_PATH`**；仅 CommonJS `require()` 与部分工具链读取 `NODE_PATH`。
-  - pnpm 严格嵌套依赖树或 monorepo 跨级 hoisting 场景下，单层 `NODE_PATH` 可能无法解析深层依赖。
-  - 上述受限场景下必须按 fail-closed 报错或显式切换为 `explicit-install`，不得伪造验证通过。
+  - **只读回退仅用于静态类型检查（`tsconfig extends` 与 `.d.ts` 解析），不能替代运行依赖原生 ESM 的项目测试**；Node.js 原生 ESM `import` 不读取 `NODE_PATH`。
+  - 需要运行依赖外部 ESM 包或严格嵌套布局（如 pnpm）的真实项目测试时，必须显式授权切换为 `explicit-install`，不得伪造验证通过。
 
 ### 2.3 `explicit-install`（默认关闭）
 
 - **适用场景**：项目强依赖 ESM 外部包或 pnpm/monorepo 布局，且用户明确授权在 Worktree 内独立安装依赖。
 - **行为**：
-  1. 必须携带显式 `ExecutionAuthorization`（`scope: "worktree_dependency_install"` 且 `grantedBy` 非空）；缺失或无效时在 `validateDependencyStrategy()` 中直接返回 `EXECUTION_AUTHORIZATION_REQUIRED`。
-  2. 仅生成禁用生命周期脚本（`--ignore-scripts`）且默认离线（`--offline`，当 `allowOfflineInstallOnly: true`）的安全安装命令描述（`npm ci` / `pnpm install --frozen-lockfile` / `yarn install --immutable`），由上层经受控 `platform/process` 执行。
+  1. 必须携带显式 `ExecutionAuthorization`（`scope: "worktree_dependency_install"` 且 `grantedBy` 非空）；CLI（`--dependency-strategy explicit-install --package-manager <pm>` 缺 `--allow-install`）与 MCP（缺 `authorization`）均在 `validateDependencyStrategy()` 中直接 fail-closed 返回 `EXECUTION_AUTHORIZATION_REQUIRED`。
+  2. 生成禁用生命周期脚本（`--ignore-scripts`）且默认离线（`--offline`，当 `allowOfflineInstallOnly: true`）的安装命令描述（`npm ci` / `pnpm install --frozen-lockfile` / `yarn install --immutable`），由 `workflows/execute-safe-step/candidateRunner.ts` 在 `tx.markExecuting()` 之后、`applyInWorktree` 与验证之前经受控 `ProcessRunnerPort`（`platform/process`、`shell: false`、白名单 env、默认 120s 超时、进程树强杀、`AbortSignal`）在 `tx.worktreePath` 内执行。
+  3. **Windows 零 `shell: true` 约束**：`npm` 经 `process.execPath + npm-cli.js` 无 shell 启动；`pnpm`/`yarn` 若在 Windows PATH 中不存在原生 `.exe` 入口则直接 fail-closed 返回 `WORKTREE_DEPENDENCY_INSTALL_FAILED`（绝不退化为 `shell: true` 调用 `.cmd`）。
+  4. 失败、超时或被取消立即返回 `WORKTREE_DEPENDENCY_INSTALL_FAILED` 并触发完整事务回滚；清理含大量依赖文件的 Worktree 采用独立 60s 清理超时（`DEFAULT_GIT_CLEANUP_TIMEOUT_MS`）并接入 `retryFs` 瞬态锁重试。
 
 ---
 

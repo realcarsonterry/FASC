@@ -49,6 +49,13 @@ export interface GitWorktreeRecord {
   readonly prunable: boolean;
 }
 
+export type GitSubmoduleState = "clean" | "modified" | "uninitialized" | "conflict";
+
+export interface GitSubmoduleRecord {
+  readonly path: string;
+  readonly state: GitSubmoduleState;
+}
+
 export interface GitAddWorktreeParams {
   readonly cwd: string;
   readonly worktreePath: string;
@@ -61,6 +68,7 @@ export interface GitRemoveWorktreeParams {
   readonly cwd: string;
   readonly worktreePath: string;
   readonly force?: boolean;
+  readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -78,6 +86,11 @@ export interface GitCommitParams {
   readonly signal?: AbortSignal;
 }
 
+export interface GitCommitResult {
+  readonly sha: string;
+  readonly signed: false;
+}
+
 export interface GitMergeFastForwardParams {
   readonly cwd: string;
   readonly sourceBranch: string;
@@ -93,7 +106,14 @@ export interface GitDeleteBranchParams {
 
 export interface GitClientOptions {
   readonly timeoutMs?: number;
+  readonly cleanupTimeoutMs?: number;
   readonly maxOutputBytes?: number;
+}
+
+export interface ResolvedGitClientOptions {
+  readonly timeoutMs: number;
+  readonly cleanupTimeoutMs: number;
+  readonly maxOutputBytes: number;
 }
 
 export interface GitClient {
@@ -115,10 +135,14 @@ export interface GitClient {
     pattern: string,
     signal?: AbortSignal,
   ): Promise<Result<readonly string[], GitCliError>>;
+  listSubmodules(
+    cwd: string,
+    signal?: AbortSignal,
+  ): Promise<Result<readonly GitSubmoduleRecord[], GitCliError>>;
   addWorktree(params: GitAddWorktreeParams): Promise<Result<void, GitCliError>>;
   removeWorktree(params: GitRemoveWorktreeParams): Promise<Result<void, GitCliError>>;
   stagePaths(params: GitStagePathsParams): Promise<Result<void, GitCliError>>;
-  commit(params: GitCommitParams): Promise<Result<{ readonly sha: string }, GitCliError>>;
+  commit(params: GitCommitParams): Promise<Result<GitCommitResult, GitCliError>>;
   mergeFastForwardOnly(
     params: GitMergeFastForwardParams,
   ): Promise<Result<{ readonly headSha: string }, GitCliError>>;

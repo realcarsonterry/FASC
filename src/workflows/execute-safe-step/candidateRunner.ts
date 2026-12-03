@@ -6,7 +6,8 @@ import type {
   VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
-import { ok } from "../../shared/result.js";
+import { err, ok } from "../../shared/result.js";
+import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
@@ -18,6 +19,9 @@ import type {
 } from "./ports.js";
 import type { SafeRefactorFailureDetail } from "./types.js";
 
+export const DEFAULT_DEPENDENCY_INSTALL_TIMEOUT_MS = 120_000;
+const DEFAULT_INSTALL_MAX_OUTPUT_BYTES = 256 * 1024;
+
 export interface RunCandidateInput {
   readonly transaction: SafeRefactorTransactionPort;
   readonly tsconfigPath: WorkspacePath;
@@ -26,6 +30,7 @@ export interface RunCandidateInput {
   readonly policy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly executionAuthorization?: VerificationExecutionAuthorization;
+  readonly dependencyInstallTimeoutMs?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -42,6 +47,65 @@ export type CandidateExecutionResult =
       readonly evidenceReceipt: EvidenceReceiptSummary | null;
       readonly failure: SafeRefactorFailureDetail;
     };
+
+async function runWorktreeDependencyInstall(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+): Promise<Result<void, SafeRefactorFailureDetail>> {
+  const { installCommand, envOverrides } = input.transaction.dependencyContext;
+  if (installCommand === null) {
+    return ok(undefined);
+  }
+  if (ports.processRunner === undefined) {
+    return err({
+      code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
+      message:
+        "Cannot execute 'explicit-install': no controlled process runner is configured for this workflow.",
+    });
+  }
+
+  const runResult = await ports.processRunner.run({
+    command: installCommand.command,
+    args: installCommand.args,
+    cwd: input.transaction.worktreePath,
+    timeoutMs: input.dependencyInstallTimeoutMs ?? DEFAULT_DEPENDENCY_INSTALL_TIMEOUT_MS,
+    maxStdoutBytes: DEFAULT_INSTALL_MAX_OUTPUT_BYTES,
+    maxStderrBytes: DEFAULT_INSTALL_MAX_OUTPUT_BYTES,
+    envOverrides: { CI: "true", NO_COLOR: "1", ...envOverrides },
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+
+  if (!runResult.ok) {
+    return err({
+      code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
+      message: `Worktree dependency install failed [${runResult.error.code}]: ${runResult.error.message}`,
+    });
+  }
+
+  const output = runResult.value;
+  if (output.timedOut) {
+    return err({
+      code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
+      message: `Worktree dependency install timed out after ${String(output.durationMs)}ms.`,
+    });
+  }
+  if (output.aborted) {
+    return err({
+      code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
+      message: `Worktree dependency install was aborted after ${String(output.durationMs)}ms.`,
+    });
+  }
+  if (output.exitCode !== 0) {
+    const firstLine = (output.stderr.trim() || output.stdout.trim()).split(/\r?\n/)[0]?.slice(0, 200) ?? "";
+    const detail = firstLine.length > 0 ? `: ${firstLine}` : "";
+    return err({
+      code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
+      message: `Worktree dependency install exited with code ${String(output.exitCode ?? "null")}${detail}`,
+    });
+  }
+
+  return ok(undefined);
+}
 
 async function verifyWithCandidateSession(
   ports: ExecuteSafeRefactorPorts,
@@ -100,7 +164,21 @@ export async function runCandidateInWorktree(
   // Strictly advance M3 state machine (prepared -> executing) before mutating the worktree.
   input.transaction.markExecuting();
 
-  const applyResult = input.execution.applyInWorktree(input.transaction.worktreePath);
+  const installResult = await runWorktreeDependencyInstall(ports, input);
+  if (!installResult.ok) {
+    return {
+      ok: false,
+      rawReceipt: null,
+      evidenceReceipt: null,
+      failure: installResult.error,
+    };
+  }
+
+  const lookupRoots = input.transaction.dependencyContext.readonlyDependencyLookupRoots;
+  const applyResult = input.execution.applyInWorktree(
+    input.transaction.worktreePath,
+    lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : undefined,
+  );
   if (!applyResult.ok) {
     return {
       ok: false,
@@ -115,6 +193,7 @@ export async function runCandidateInWorktree(
   const openedCandidate = ports.openAnalysisSession({
     targetPath: input.transaction.worktreePath,
     tsconfigPath: input.tsconfigPath,
+    ...(lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : {}),
   });
   if (!openedCandidate.ok) {
     return {

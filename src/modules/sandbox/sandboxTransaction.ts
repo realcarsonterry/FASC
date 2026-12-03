@@ -10,6 +10,7 @@ import type {
 import {
   buildManualRecoveryInfo,
   isManagedSandboxBranch,
+  removeWorktreeWithRetry,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
 import { executeCommitWorkflow } from "./transactionCommit.js";
@@ -35,7 +36,7 @@ async function runRollbackCleanup(
   params: CreateSandboxTransactionParams,
 ): Promise<Result<readonly string[], SandboxError>> {
   const warnings: string[] = [];
-  const removeWt = await params.gitClient.removeWorktree({
+  const removeWt = await removeWorktreeWithRetry(params.gitClient, {
     cwd: params.canonicalRepoRoot,
     worktreePath: params.worktreePath,
     force: true,
@@ -44,7 +45,7 @@ async function runRollbackCleanup(
     warnings.push(removeWt.error.message);
   }
 
-  const dirRemoval = safeRemoveManagedWorktreeDir(
+  const dirRemoval = await safeRemoveManagedWorktreeDir(
     params.canonicalManagedRoot,
     params.worktreePath,
   );

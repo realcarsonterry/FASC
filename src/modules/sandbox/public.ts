@@ -22,6 +22,7 @@ export type {
   CommitOutcome,
   CommitTransactionInput,
   DependencyInstallCommand,
+  DirtySubmoduleError,
   DirtyWorkspaceError,
   ExecutionAuthorization,
   ManualRecoveryInfo,

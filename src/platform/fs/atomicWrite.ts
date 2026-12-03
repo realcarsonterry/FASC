@@ -4,6 +4,8 @@ import path from "node:path";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { retryFsAsync } from "./retryFs.js";
+import type { RetryFsOptions } from "./retryFs.js";
 import type { FsBoundaryError, WorkspaceBoundary } from "./workspaceBoundary.js";
 
 export type AtomicWriteErrorCode =
@@ -23,6 +25,17 @@ export interface WorkspaceFileWriter {
     workspacePath: WorkspacePath,
     content: string,
   ): Result<void, AtomicWriteError>;
+}
+
+export function detectLineEnding(content: string): "\r\n" | "\n" {
+  return content.includes("\r\n") ? "\r\n" : "\n";
+}
+
+export function preserveLineEndings(newContent: string, originalContent: string): string {
+  const normalized = newContent.replace(/\r\n/g, "\n");
+  return detectLineEnding(originalContent) === "\r\n"
+    ? normalized.replace(/\n/g, "\r\n")
+    : normalized;
 }
 
 export function computeContentFingerprint(content: string): string {
@@ -130,6 +143,31 @@ export function writeFileAtomicallyInsideBoundary(
     return err({
       code: "FS_WRITE_ERROR",
       message: `Failed to atomically write '${workspacePath}': ${detail}`,
+    });
+  }
+}
+
+export async function deleteFileInBoundary(
+  boundary: WorkspaceBoundary,
+  relativePath: WorkspacePath,
+  retryOptions?: RetryFsOptions,
+): Promise<Result<void, AtomicWriteError>> {
+  const resolved = boundary.resolveInside(relativePath);
+  if (!resolved.ok) {
+    return err(mapBoundaryError(resolved.error));
+  }
+  const verified = boundary.resolveInside(resolved.value.workspacePath);
+  if (!verified.ok) {
+    return err(mapBoundaryError(verified.error));
+  }
+  try {
+    await retryFsAsync(() => fs.promises.unlink(verified.value.absolutePath), retryOptions);
+    return ok(undefined);
+  } catch (error: unknown) {
+    const detail = error instanceof Error ? error.message : "Unknown delete failure.";
+    return err({
+      code: "FS_WRITE_ERROR",
+      message: `Failed to delete '${relativePath}': ${detail}`,
     });
   }
 }

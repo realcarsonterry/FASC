@@ -55,25 +55,59 @@ export const unknownApprovalRecordSchema = z.object({
   approvedAt: z.string().trim().min(1).optional(),
 });
 
+const DEPENDENCY_STRATEGY_KINDS = ["none", "node-path-readonly", "explicit-install"] as const;
+const SUPPORTED_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn"] as const;
+
 const sharedRefactorCommandArgsSchema = workspaceCommandArgsSchema.extend({
   symbol: z.string().trim().min(1, "SymbolId (--symbol) must be a non-empty string."),
   dryRun: z.boolean().default(false),
   allowExec: z.boolean().default(false),
+  dependencyStrategy: z.enum(DEPENDENCY_STRATEGY_KINDS).default("none"),
+  packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
+  allowInstall: z.boolean().default(false),
+  allowOnlineInstall: z.boolean().default(false),
   expectedRevision: z.string().trim().min(1, "Expected revision must be non-empty.").optional(),
   commitMessage: z.string().trim().min(1, "Commit message must be non-empty.").optional(),
   approveUnknown: z.array(z.string()).default([]),
 });
 
-export const refactorMoveCommandArgsSchema = sharedRefactorCommandArgsSchema.extend({
-  to: z.string().trim().min(1, "Target file (--to) must be a non-empty string."),
-  preserveReExport: z.boolean().default(true),
-});
+function validateRefactorDependencyOptions(
+  data: {
+    readonly dependencyStrategy: (typeof DEPENDENCY_STRATEGY_KINDS)[number];
+    readonly packageManager?: (typeof SUPPORTED_PACKAGE_MANAGERS)[number] | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.dependencyStrategy === "explicit-install" && data.packageManager === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["packageManager"],
+      message: "--package-manager <npm|pnpm|yarn> is required when --dependency-strategy is 'explicit-install'.",
+    });
+  }
+  if (data.dependencyStrategy !== "explicit-install" && data.packageManager !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["packageManager"],
+      message: "--package-manager is only allowed when --dependency-strategy is 'explicit-install'.",
+    });
+  }
+}
+
+export const refactorMoveCommandArgsSchema = sharedRefactorCommandArgsSchema
+  .extend({
+    to: z.string().trim().min(1, "Target file (--to) must be a non-empty string."),
+    preserveReExport: z.boolean().default(true),
+  })
+  .superRefine(validateRefactorDependencyOptions);
 
 export type RefactorMoveCommandArgs = z.infer<typeof refactorMoveCommandArgsSchema>;
 
-export const refactorRenameCommandArgsSchema = sharedRefactorCommandArgsSchema.extend({
-  newName: z.string().min(1, "New symbol name (--new-name) must be a non-empty string."),
-});
+export const refactorRenameCommandArgsSchema = sharedRefactorCommandArgsSchema
+  .extend({
+    newName: z.string().min(1, "New symbol name (--new-name) must be a non-empty string."),
+  })
+  .superRefine(validateRefactorDependencyOptions);
 
 export type RefactorRenameCommandArgs = z.infer<typeof refactorRenameCommandArgsSchema>;
 

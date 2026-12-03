@@ -201,6 +201,7 @@ describe("analyzeWorkspace integration", () => {
               value: "sha256:0000",
               degradedReason: "not_a_git_repository",
             },
+            submodulePaths: [],
           },
           status: "degraded",
           checks: [],

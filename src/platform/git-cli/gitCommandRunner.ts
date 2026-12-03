@@ -3,12 +3,34 @@ import type { Result } from "../../shared/result.js";
 import { createWorkspacePath } from "../../shared/workspacePath.js";
 import { runProcess } from "../process/runProcess.js";
 import type { ProcessExecutionError, ProcessExecutionOutput } from "../process/types.js";
-import type { GitCliError, GitClientOptions } from "./types.js";
+import type { GitCliError, ResolvedGitClientOptions } from "./types.js";
+
+export const GIT_HARDENING_CONFIG_ARGS: readonly string[] = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.longpaths=true",
+  "-c",
+  "core.quotepath=false",
+  "-c",
+  "advice.detachedHead=false",
+];
 
 const GIT_SAFE_ENV_OVERRIDES: Readonly<Record<string, string>> = {
   GIT_TERMINAL_PROMPT: "0",
   LC_ALL: "C",
 };
+
+const GIT_READONLY_ENV_OVERRIDES: Readonly<Record<string, string>> = {
+  ...GIT_SAFE_ENV_OVERRIDES,
+  GIT_OPTIONAL_LOCKS: "0",
+};
+
+export interface GitExecOptions {
+  readonly readOnly?: boolean;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
 
 function mapProcessError(error: ProcessExecutionError): GitCliError {
   if (error.code === "SPAWN_FAILED" && error.systemCode === "ENOENT") {
@@ -92,17 +114,20 @@ export function validateStagePaths(relativePaths: readonly string[]): GitCliErro
 export async function execGitRaw(
   cwd: string,
   args: readonly string[],
-  options: Required<GitClientOptions>,
-  signal?: AbortSignal,
+  options: ResolvedGitClientOptions,
+  execOptions?: GitExecOptions,
 ): Promise<Result<ProcessExecutionOutput, GitCliError>> {
+  const signal = execOptions?.signal;
+  const envOverrides =
+    execOptions?.readOnly === true ? GIT_READONLY_ENV_OVERRIDES : GIT_SAFE_ENV_OVERRIDES;
   const processResult = await runProcess({
     command: "git",
-    args,
+    args: [...GIT_HARDENING_CONFIG_ARGS, ...args],
     cwd,
-    timeoutMs: options.timeoutMs,
+    timeoutMs: execOptions?.timeoutMs ?? options.timeoutMs,
     maxStdoutBytes: options.maxOutputBytes,
     maxStderrBytes: options.maxOutputBytes,
-    envOverrides: GIT_SAFE_ENV_OVERRIDES,
+    envOverrides,
     ...(signal !== undefined ? { signal } : {}),
   });
   return processResult.ok ? ok(processResult.value) : err(mapProcessError(processResult.error));
@@ -111,10 +136,10 @@ export async function execGitRaw(
 export async function execGitChecked(
   cwd: string,
   args: readonly string[],
-  options: Required<GitClientOptions>,
-  signal?: AbortSignal,
+  options: ResolvedGitClientOptions,
+  execOptions?: GitExecOptions,
 ): Promise<Result<ProcessExecutionOutput, GitCliError>> {
-  const rawResult = await execGitRaw(cwd, args, options, signal);
+  const rawResult = await execGitRaw(cwd, args, options, execOptions);
   if (!rawResult.ok) {
     return rawResult;
   }

@@ -10,6 +10,7 @@ import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import { createFileClientConfigStore } from "../platform/config/index.js";
 import type { ClientPathEnvironment } from "../platform/config/index.js";
+import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
@@ -139,6 +140,9 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     sandboxManager,
     runVerificationPipeline,
     evidenceStore,
+    processRunner: {
+      run: (request) => runControlledPackageOrProcess(request),
+    },
   };
 
   return {

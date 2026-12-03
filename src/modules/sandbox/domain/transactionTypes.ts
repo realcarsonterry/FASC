@@ -107,6 +107,7 @@ export interface WorktreeDependencyContext {
   readonly strategyKind: WorktreeDependencyStrategy["kind"];
   readonly envOverrides: Readonly<Record<string, string>>;
   readonly tsTypeRoots: readonly string[];
+  readonly readonlyDependencyLookupRoots: readonly string[];
   readonly installCommand: DependencyInstallCommand | null;
   readonly limitations: readonly string[];
 }
@@ -115,6 +116,12 @@ export interface DirtyWorkspaceError {
   readonly code: "DIRTY_WORKSPACE";
   readonly message: string;
   readonly dirtyPaths: readonly string[];
+}
+
+export interface DirtySubmoduleError {
+  readonly code: "DIRTY_SUBMODULE";
+  readonly message: string;
+  readonly submodulePaths: readonly string[];
 }
 
 export type NonDirtySandboxErrorCode =
@@ -130,10 +137,11 @@ export type NonDirtySandboxErrorCode =
   | "MANAGED_TEMP_BOUNDARY_VIOLATION"
   | "GIT_OPERATION_FAILED";
 
-export type SandboxErrorCode = "DIRTY_WORKSPACE" | NonDirtySandboxErrorCode;
+export type SandboxErrorCode = "DIRTY_WORKSPACE" | "DIRTY_SUBMODULE" | NonDirtySandboxErrorCode;
 
 export type SandboxError =
   | DirtyWorkspaceError
+  | DirtySubmoduleError
   | {
       readonly code: NonDirtySandboxErrorCode;
       readonly message: string;
@@ -188,4 +196,5 @@ export interface StaleSandboxInventory {
 export interface SandboxManagerOptions {
   readonly managedTempRoot?: string;
   readonly gitTimeoutMs?: number;
+  readonly gitCleanupTimeoutMs?: number;
 }

@@ -1,4 +1,9 @@
-import type { GitStatusEntry, GitWorktreeRecord } from "./types.js";
+import type {
+  GitStatusEntry,
+  GitSubmoduleRecord,
+  GitSubmoduleState,
+  GitWorktreeRecord,
+} from "./types.js";
 
 function normalizePosixSeparators(rawPath: string): string {
   return rawPath.replaceAll("\\", "/");
@@ -68,7 +73,7 @@ function parseSingleWorktreeStanza(lines: readonly string[]): GitWorktreeRecord 
 
   for (const line of lines) {
     if (line.startsWith("worktree ")) {
-      worktreePath = line.slice("worktree ".length).trim();
+      worktreePath = line.slice("worktree ".length);
     } else if (line.startsWith("HEAD ")) {
       headSha = line.slice("HEAD ".length).trim();
     } else if (line.startsWith("branch ")) {
@@ -113,6 +118,80 @@ export function parseWorktreeListPorcelain(stdout: string): readonly GitWorktree
     const parsed = parseSingleWorktreeStanza(lines);
     if (parsed !== null) {
       records.push(parsed);
+    }
+  }
+
+  return records;
+}
+
+export function parseWorktreeListPorcelainZ(stdout: string): readonly GitWorktreeRecord[] {
+  if (stdout.length === 0) {
+    return [];
+  }
+  const tokens = stdout.split("\0");
+  const records: GitWorktreeRecord[] = [];
+  let stanza: string[] = [];
+
+  for (const token of tokens) {
+    if (token.length === 0) {
+      if (stanza.length > 0) {
+        const parsed = parseSingleWorktreeStanza(stanza);
+        if (parsed !== null) {
+          records.push(parsed);
+        }
+        stanza = [];
+      }
+      continue;
+    }
+    stanza.push(token);
+  }
+
+  if (stanza.length > 0) {
+    const parsed = parseSingleWorktreeStanza(stanza);
+    if (parsed !== null) {
+      records.push(parsed);
+    }
+  }
+  return records;
+}
+
+function mapSubmoduleStatusPrefix(prefix: string): GitSubmoduleState | null {
+  switch (prefix) {
+    case " ":
+      return "clean";
+    case "+":
+      return "modified";
+    case "-":
+      return "uninitialized";
+    case "U":
+      return "conflict";
+    default:
+      return null;
+  }
+}
+
+export function parseSubmoduleStatus(stdout: string): readonly GitSubmoduleRecord[] {
+  if (stdout.trim().length === 0) {
+    return [];
+  }
+  const lines = stdout.replaceAll("\r\n", "\n").split("\n");
+  const records: GitSubmoduleRecord[] = [];
+
+  for (const rawLine of lines) {
+    if (rawLine.length === 0) {
+      continue;
+    }
+    const state = mapSubmoduleStatusPrefix(rawLine[0] ?? "");
+    if (state === null) {
+      continue;
+    }
+    const match = /^[ +-U][0-9a-f]{7,}\s+(.+)$/i.exec(rawLine);
+    if (match === null || match[1] === undefined) {
+      continue;
+    }
+    const stripped = match[1].replace(/\s+\([^()]*\)$/, "").trimEnd();
+    if (stripped.length > 0) {
+      records.push({ path: normalizePosixSeparators(stripped), state });
     }
   }
 

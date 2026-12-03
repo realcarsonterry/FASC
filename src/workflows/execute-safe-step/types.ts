@@ -71,6 +71,7 @@ export interface ExecuteSafeRefactorStepInput {
   readonly expectedRevision?: string;
   readonly approvals?: readonly UnknownApprovalRecord[];
   readonly dependencyStrategy?: WorktreeDependencyStrategy;
+  readonly dependencyInstallTimeoutMs?: number;
   readonly verificationPolicy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly executionAuthorization?: VerificationExecutionAuthorization;
@@ -84,6 +85,8 @@ export type WorkflowSpecificRefactorErrorCode =
   | "TSCONFIG_NOT_FOUND"
   | "GIT_REQUIRED_FOR_TRANSACTION"
   | "SUBDIRECTORY_WORKSPACE_UNSUPPORTED"
+  | "SUBMODULE_BOUNDARY_UNSUPPORTED"
+  | "WORKTREE_DEPENDENCY_INSTALL_FAILED"
   | "REVISION_MISMATCH"
   | "BLOCKING_UNKNOWN_REQUIRES_APPROVAL"
   | "APPROVAL_FINGERPRINT_MISMATCH"

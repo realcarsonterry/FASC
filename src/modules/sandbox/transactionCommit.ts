@@ -14,6 +14,7 @@ import type {
 import {
   buildManualRecoveryInfo,
   isManagedSandboxBranch,
+  removeWorktreeWithRetry,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
 import type { RepoWriteLockHandle } from "./repoWriteLock.js";
@@ -142,7 +143,7 @@ async function runPostMergeCleanup(
 ): Promise<readonly string[]> {
   const cleanupErrors: string[] = [];
 
-  const removeWt = await params.gitClient.removeWorktree({
+  const removeWt = await removeWorktreeWithRetry(params.gitClient, {
     cwd: params.canonicalRepoRoot,
     worktreePath: params.worktreePath,
     force: true,
@@ -151,9 +152,10 @@ async function runPostMergeCleanup(
   if (!removeWt.ok) {
     cleanupErrors.push(`worktree remove failed: ${removeWt.error.message}`);
   } else {
-    const dirCleanup = safeRemoveManagedWorktreeDir(
+    const dirCleanup = await safeRemoveManagedWorktreeDir(
       params.canonicalManagedRoot,
       params.worktreePath,
+      signal,
     );
     if (!dirCleanup.ok) {
       cleanupErrors.push(dirCleanup.error.message);

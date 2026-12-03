@@ -5,6 +5,77 @@ import {
   workspacePathTransformSchema,
 } from "./common.js";
 
+const DEPENDENCY_STRATEGY_KINDS = ["none", "node-path-readonly", "explicit-install"] as const;
+const SUPPORTED_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn"] as const;
+
+const dependencyInstallAuthWireSchema = z.strictObject({
+  grantedBy: z.string(),
+  scope: z.literal("worktree_dependency_install"),
+  allowOfflineInstallOnly: z.boolean(),
+});
+
+const dependencyStrategyWireSchema = z.strictObject({
+  kind: z.enum(DEPENDENCY_STRATEGY_KINDS),
+  includeTypeRoots: z.boolean().optional(),
+  packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
+  authorization: dependencyInstallAuthWireSchema.optional(),
+});
+
+const dependencyInstallAuthStrictSchema = z.strictObject({
+  grantedBy: nonEmptyTrimmedString("dependencyStrategy.authorization.grantedBy"),
+  scope: z.literal("worktree_dependency_install"),
+  allowOfflineInstallOnly: z.boolean(),
+});
+
+const dependencyStrategyStrictSchema = z
+  .strictObject({
+    kind: z.enum(DEPENDENCY_STRATEGY_KINDS),
+    includeTypeRoots: z.boolean().optional(),
+    packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
+    authorization: dependencyInstallAuthStrictSchema.optional(),
+  })
+  .superRefine((strategy, ctx) => {
+    if (strategy.kind === "explicit-install") {
+      if (strategy.packageManager === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["packageManager"],
+          message: "packageManager is required when dependencyStrategy.kind is 'explicit-install'.",
+        });
+      }
+      if (strategy.includeTypeRoots !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["includeTypeRoots"],
+          message: "includeTypeRoots is only allowed when dependencyStrategy.kind is 'node-path-readonly'.",
+        });
+      }
+      return;
+    }
+
+    if (strategy.packageManager !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["packageManager"],
+        message: "packageManager is only allowed when dependencyStrategy.kind is 'explicit-install'.",
+      });
+    }
+    if (strategy.authorization !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["authorization"],
+        message: "authorization is only allowed when dependencyStrategy.kind is 'explicit-install'.",
+      });
+    }
+    if (strategy.kind === "none" && strategy.includeTypeRoots !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["includeTypeRoots"],
+        message: "includeTypeRoots is only allowed when dependencyStrategy.kind is 'node-path-readonly'.",
+      });
+    }
+  });
+
 const approvalScopeWireSchema = z.strictObject({
   operation: z.enum(REFACTOR_OPERATIONS),
   symbolId: z.string(),
@@ -61,8 +132,59 @@ export const applySafeRefactorWireSchema = z.strictObject({
   commitMessage: z.string().optional(),
   allowProjectTestExecution: z.boolean().optional(),
   testExecutionReason: z.string().optional(),
+  dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(approvalRecordWireSchema).optional(),
 });
+
+function validateOperationSpecificFields(
+  data: {
+    readonly operation: (typeof REFACTOR_OPERATIONS)[number];
+    readonly targetFile?: string | undefined;
+    readonly preserveReExport?: boolean | undefined;
+    readonly newName?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.operation === "moveSymbol") {
+    if (data.targetFile === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["targetFile"],
+        message: "targetFile is required when operation is 'moveSymbol'.",
+      });
+    }
+    if (data.newName !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["newName"],
+        message: "newName is only allowed when operation is 'renameSymbol'.",
+      });
+    }
+    return;
+  }
+
+  if (data.newName === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["newName"],
+      message: "newName is required when operation is 'renameSymbol'.",
+    });
+  }
+  if (data.targetFile !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["targetFile"],
+      message: "targetFile is only allowed when operation is 'moveSymbol'.",
+    });
+  }
+  if (data.preserveReExport !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["preserveReExport"],
+      message: "preserveReExport is only allowed when operation is 'moveSymbol'.",
+    });
+  }
+}
 
 export const applySafeRefactorArgsSchema = z
   .strictObject({
@@ -78,48 +200,9 @@ export const applySafeRefactorArgsSchema = z
     commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
     allowProjectTestExecution: z.boolean().optional(),
     testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
+    dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(approvedUnknownStrictSchema).optional(),
   })
-  .superRefine((data, ctx) => {
-    if (data.operation === "moveSymbol") {
-      if (data.targetFile === undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["targetFile"],
-          message: "targetFile is required when operation is 'moveSymbol'.",
-        });
-      }
-      if (data.newName !== undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["newName"],
-          message: "newName is only allowed when operation is 'renameSymbol'.",
-        });
-      }
-      return;
-    }
-
-    if (data.newName === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["newName"],
-        message: "newName is required when operation is 'renameSymbol'.",
-      });
-    }
-    if (data.targetFile !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["targetFile"],
-        message: "targetFile is only allowed when operation is 'moveSymbol'.",
-      });
-    }
-    if (data.preserveReExport !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["preserveReExport"],
-        message: "preserveReExport is only allowed when operation is 'moveSymbol'.",
-      });
-    }
-  });
+  .superRefine(validateOperationSpecificFields);
 
 export type ApplySafeRefactorArgs = z.infer<typeof applySafeRefactorArgsSchema>;

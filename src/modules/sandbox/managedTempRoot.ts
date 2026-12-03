@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { retryFsAsync } from "../../platform/fs/retryFs.js";
+import type { GitClient, GitCliError, GitRemoveWorktreeParams } from "../../platform/git-cli/types.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type {
@@ -11,8 +13,21 @@ import type {
 } from "./domain/transactionTypes.js";
 
 export const SANDBOX_BRANCH_PREFIX = "refact-mcp/tx/";
-export const MANAGED_WORKTREE_DIR_PREFIX = "tx_";
-const DEFAULT_MANAGED_TEMP_SUBDIR = "refact-mcp-worktrees";
+export const MANAGED_WORKTREE_DIR_PREFIX = "t_";
+const DEFAULT_MANAGED_TEMP_SUBDIR = "rmcp";
+
+const TRANSIENT_GIT_CLEANUP_PATTERNS: readonly RegExp[] = [
+  /\bEBUSY\b/i,
+  /\bEPERM\b/i,
+  /\bENOTEMPTY\b/i,
+  /\bEMFILE\b/i,
+  /permission denied/i,
+  /device or resource busy/i,
+  /directory not empty/i,
+  /unlink of file/i,
+  /cannot remove/i,
+  /failed to delete/i,
+];
 
 function realPathOrAncestor(targetPath: string): string {
   const missing: string[] = [];
@@ -85,7 +100,7 @@ export function resolveManagedTempRoot(customRoot?: string): Result<string, Sand
 
 export function generateTransactionId(): string {
   const timestampPart = Date.now().toString(36);
-  const randomPart = crypto.randomBytes(6).toString("hex");
+  const randomPart = crypto.randomBytes(4).toString("hex");
   return `${MANAGED_WORKTREE_DIR_PREFIX}${timestampPart}_${randomPart}`;
 }
 
@@ -103,7 +118,10 @@ export function createTransactionIdentity(
 }
 
 export function isManagedSandboxBranch(branchName: string): boolean {
-  return branchName.startsWith(SANDBOX_BRANCH_PREFIX) && branchName.length > SANDBOX_BRANCH_PREFIX.length;
+  return (
+    branchName.startsWith(SANDBOX_BRANCH_PREFIX) &&
+    branchName.length > SANDBOX_BRANCH_PREFIX.length
+  );
 }
 
 export function isPathInsideManagedTempRoot(
@@ -131,7 +149,11 @@ export function allocateManagedWorktreePath(
   canonicalManagedRoot: string,
   transactionId: string,
 ): Result<{ readonly worktreePath: string; readonly worktreeHint: string }, SandboxError> {
-  if (!transactionId.startsWith(MANAGED_WORKTREE_DIR_PREFIX) || transactionId.includes("/") || transactionId.includes("\\")) {
+  if (
+    !transactionId.startsWith(MANAGED_WORKTREE_DIR_PREFIX) ||
+    transactionId.includes("/") ||
+    transactionId.includes("\\")
+  ) {
     return err({
       code: "MANAGED_TEMP_BOUNDARY_VIOLATION",
       message: "Invalid transaction identifier for managed worktree directory.",
@@ -147,10 +169,11 @@ export function allocateManagedWorktreePath(
   return ok({ worktreePath, worktreeHint: transactionId });
 }
 
-export function safeRemoveManagedWorktreeDir(
+export async function safeRemoveManagedWorktreeDir(
   canonicalManagedRoot: string,
   candidatePath: string,
-): Result<void, SandboxError> {
+  signal?: AbortSignal,
+): Promise<Result<void, SandboxError>> {
   if (!isPathInsideManagedTempRoot(canonicalManagedRoot, candidatePath)) {
     return err({
       code: "MANAGED_TEMP_BOUNDARY_VIOLATION",
@@ -161,13 +184,58 @@ export function safeRemoveManagedWorktreeDir(
     return ok(undefined);
   }
   try {
-    fs.rmSync(candidatePath, { recursive: true, force: true });
+    await retryFsAsync(
+      () => fs.promises.rm(candidatePath, { recursive: true, force: true }),
+      signal !== undefined ? { signal } : undefined,
+    );
     return ok(undefined);
   } catch {
     return err({
       code: "GIT_OPERATION_FAILED",
       message: "Failed to remove residual sandbox worktree directory.",
     });
+  }
+}
+
+class TransientGitCleanupError extends Error {
+  readonly gitError: GitCliError;
+  constructor(gitError: GitCliError) {
+    super(gitError.message);
+    this.gitError = gitError;
+  }
+}
+
+function isTransientGitRemoveError(gitError: GitCliError): boolean {
+  if (gitError.code !== "GIT_COMMAND_FAILED") {
+    return false;
+  }
+  return TRANSIENT_GIT_CLEANUP_PATTERNS.some((pattern) => pattern.test(gitError.message));
+}
+
+export async function removeWorktreeWithRetry(
+  gitClient: GitClient,
+  params: GitRemoveWorktreeParams,
+): Promise<Result<void, GitCliError>> {
+  try {
+    return await retryFsAsync(
+      async () => {
+        const result = await gitClient.removeWorktree(params);
+        if (!result.ok && isTransientGitRemoveError(result.error)) {
+          throw new TransientGitCleanupError(result.error);
+        }
+        return result;
+      },
+      {
+        ...(params.signal !== undefined ? { signal: params.signal } : {}),
+        shouldRetry: (error) => error instanceof TransientGitCleanupError,
+      },
+    );
+  } catch (error: unknown) {
+    if (error instanceof TransientGitCleanupError) {
+      return err(error.gitError);
+    }
+    const detail = error instanceof Error ? error.message : "Worktree removal failed.";
+    return err({ code: "GIT_COMMAND_FAILED", message: detail });
   }
 }
 

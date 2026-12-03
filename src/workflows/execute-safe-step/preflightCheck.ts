@@ -124,6 +124,47 @@ async function inspectAndValidateWorkspace(
   return { ok: true, workspace, tsconfigPath: workspace.tsconfigPath };
 }
 
+function findSubmoduleBoundaryViolation(
+  affectedFiles: readonly WorkspacePath[],
+  submodulePaths: readonly WorkspacePath[],
+): SafeRefactorFailureDetail | null {
+  if (submodulePaths.length === 0) {
+    return null;
+  }
+  const normalize =
+    process.platform === "win32" ? (value: string) => value.toLowerCase() : (value: string) => value;
+
+  for (const file of affectedFiles) {
+    const normalizedFile = normalize(file);
+    for (const submodulePath of submodulePaths) {
+      const normalizedSub = normalize(submodulePath);
+      if (normalizedFile === normalizedSub || normalizedFile.startsWith(`${normalizedSub}/`)) {
+        return {
+          code: "SUBMODULE_BOUNDARY_UNSUPPORTED",
+          message: `Affected file '${file}' falls inside Git submodule '${submodulePath}'; cross-submodule refactoring is unsupported.`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function buildBlockedPreflight(
+  workspace: WorkspaceDescriptor | null,
+  step: PreparedChangeStep | null,
+  failure: SafeRefactorFailureDetail,
+): PreflightResult {
+  return {
+    ok: false,
+    failureKind: "blocked",
+    workspace,
+    step,
+    approvals: [],
+    limitations: [],
+    failure,
+  };
+}
+
 export async function runPreflightCheck(
   ports: ExecuteSafeRefactorPorts,
   changeAdapter: RefactoringChangeAdapter,
@@ -132,28 +173,20 @@ export async function runPreflightCheck(
 ): Promise<PreflightResult> {
   const validated = await inspectAndValidateWorkspace(ports, input);
   if (!validated.ok) {
-    return {
-      ok: false,
-      failureKind: "blocked",
-      workspace: validated.workspace,
-      step: null,
-      approvals: [],
-      limitations: [],
-      failure: validated.failure,
-    };
+    return buildBlockedPreflight(validated.workspace, null, validated.failure);
   }
 
   const prepared = changeAdapter.prepare(input, validated.tsconfigPath);
   if (!prepared.ok) {
-    return {
-      ok: false,
-      failureKind: "blocked",
-      workspace: validated.workspace,
-      step: null,
-      approvals: [],
-      limitations: [],
-      failure: prepared.error,
-    };
+    return buildBlockedPreflight(validated.workspace, null, prepared.error);
+  }
+
+  const submoduleViolation = findSubmoduleBoundaryViolation(
+    prepared.value.step.affectedFiles,
+    validated.workspace.submodulePaths,
+  );
+  if (submoduleViolation !== null) {
+    return buildBlockedPreflight(validated.workspace, prepared.value.step, submoduleViolation);
   }
 
   const inspection = inspectMainWorkspaceInSingleSession(

@@ -1,9 +1,11 @@
 import { runProcess } from "../process/runProcess.js";
+import { GIT_HARDENING_CONFIG_ARGS } from "./gitCommandRunner.js";
 
 const GIT_TIMEOUT_MS = 5_000;
 const GIT_MAX_BUFFER_BYTES = 1024 * 1024;
 const GIT_SAFE_ENV_OVERRIDES: Readonly<Record<string, string>> = {
   GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
   LC_ALL: "C",
 };
 
@@ -31,7 +33,7 @@ type GitRunResult =
 async function runGitProbeCommand(cwd: string, args: readonly string[]): Promise<GitRunResult> {
   const result = await runProcess({
     command: "git",
-    args,
+    args: [...GIT_HARDENING_CONFIG_ARGS, ...args],
     cwd,
     timeoutMs: GIT_TIMEOUT_MS,
     maxStdoutBytes: GIT_MAX_BUFFER_BYTES,

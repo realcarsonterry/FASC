@@ -11,6 +11,10 @@ import {
   sanitizeWorkspacePathsInText,
 } from "./pathSanitizer.js";
 import type { CompilerOptionsFingerprint } from "./pathSanitizer.js";
+import {
+  createReadonlyDependencyFsHost,
+  normalizeReadonlyDependencyLookupRoots,
+} from "./readonlyDependencyFsHost.js";
 
 const DEFAULT_TSCONFIG_FILENAME = "tsconfig.json";
 
@@ -58,6 +62,7 @@ export interface ManagedTsProject {
 export interface OpenManagedTsProjectOptions {
   readonly boundary: WorkspaceBoundary;
   readonly tsconfigPath?: WorkspacePath;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
 }
 
 function hasExcludedSegment(workspacePath: WorkspacePath): boolean {
@@ -135,6 +140,7 @@ class ControlledTsProject implements ManagedTsProject {
   private cachedFiles: readonly ManagedWorkspaceSourceFile[];
   private fileByWorkspacePath: ReadonlyMap<WorkspacePath, SourceFile>;
   private readonly compilerOptionsFingerprint: CompilerOptionsFingerprint;
+  private readonly redactedDependencyRoots: readonly string[];
   private disposed = false;
 
   constructor(
@@ -142,6 +148,7 @@ class ControlledTsProject implements ManagedTsProject {
     tsconfigPath: WorkspacePath,
     project: Project,
     workspaceFiles: readonly ManagedWorkspaceSourceFile[],
+    redactedDependencyRoots: readonly string[],
   ) {
     this.boundary = boundary;
     this.tsconfigPath = tsconfigPath;
@@ -153,6 +160,7 @@ class ControlledTsProject implements ManagedTsProject {
     this.compilerOptionsFingerprint = computeCompilerOptionsFingerprint(
       project.getCompilerOptions(),
     );
+    this.redactedDependencyRoots = redactedDependencyRoots;
   }
 
   private assertActiveProject(): Project {
@@ -207,7 +215,11 @@ class ControlledTsProject implements ManagedTsProject {
   }
 
   sanitizeText(text: string): string {
-    return sanitizeWorkspacePathsInText(text, this.boundary.canonicalRoot);
+    return sanitizeWorkspacePathsInText(
+      text,
+      this.boundary.canonicalRoot,
+      this.redactedDependencyRoots,
+    );
   }
 
   isDisposed(): boolean {
@@ -235,12 +247,21 @@ export function openManagedTsProject(
     return tsconfigLocation;
   }
 
+  const canonicalLookupRoots = normalizeReadonlyDependencyLookupRoots(
+    options.readonlyDependencyLookupRoots,
+  );
+  const fileSystem =
+    canonicalLookupRoots.length > 0
+      ? createReadonlyDependencyFsHost(canonicalLookupRoots)
+      : undefined;
+
   let project: Project | null = null;
   try {
     project = new Project({
       tsConfigFilePath: tsconfigLocation.value.absolutePath,
       skipAddingFilesFromTsConfig: false,
       skipFileDependencyResolution: false,
+      ...(fileSystem !== undefined ? { fileSystem } : {}),
     });
     const workspaceFiles = collectWorkspaceFiles(project, options.boundary);
     return ok(
@@ -249,6 +270,7 @@ export function openManagedTsProject(
         tsconfigLocation.value.workspacePath,
         project,
         workspaceFiles,
+        canonicalLookupRoots,
       ),
     );
   } catch (error: unknown) {

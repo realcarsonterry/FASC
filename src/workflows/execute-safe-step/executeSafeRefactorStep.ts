@@ -46,6 +46,9 @@ function buildCandidateInput(
     ...(input.executionAuthorization !== undefined
       ? { executionAuthorization: input.executionAuthorization }
       : {}),
+    ...(input.dependencyInstallTimeoutMs !== undefined
+      ? { dependencyInstallTimeoutMs: input.dependencyInstallTimeoutMs }
+      : {}),
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
   };
 }

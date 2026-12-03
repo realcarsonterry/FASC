@@ -12,8 +12,8 @@ export const SANDBOX_SECURITY_BOUNDARY_NOTE =
 
 export const NODE_PATH_READONLY_LIMITATIONS: readonly string[] = [
   SANDBOX_SECURITY_BOUNDARY_NOTE,
-  "NODE_PATH applies to CommonJS resolution and TypeScript typeRoots hints; native Node.js ESM imports do not consult NODE_PATH.",
-  "Strict nested layouts (such as pnpm or hoisted monorepos) may still require explicit-install with user authorization.",
+  "Readonly dependency fallback covers static TypeScript analysis (tsconfig extends and .d.ts resolution) only; it cannot replace running project tests that rely on native Node.js ESM imports.",
+  "To execute real project tests with external ESM dependencies or nested pnpm/monorepo layouts, explicitly authorize the 'explicit-install' strategy.",
 ];
 
 export const NONE_STRATEGY_LIMITATIONS: readonly string[] = [
