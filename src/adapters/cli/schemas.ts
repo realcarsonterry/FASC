@@ -29,6 +29,14 @@ export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
 
 export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;
 
+export const sliceCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  file: workspacePathSchema,
+  symbol: z.string().trim().min(1, "SymbolId (--symbol) must be non-empty when provided.").optional(),
+  maxConsumers: z.number().int().min(1).max(200).optional(),
+});
+
+export type SliceCommandArgs = z.infer<typeof sliceCommandArgsSchema>;
+
 const moveApprovalScopeSchema = z.object({
   operation: z.literal("moveSymbol"),
   symbolId: z.string().trim().min(1, "Approval scope.symbolId must be non-empty."),

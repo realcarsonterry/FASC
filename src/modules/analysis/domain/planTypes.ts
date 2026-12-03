@@ -1,4 +1,5 @@
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type { ArchitectureFitnessSnapshot } from "./fitnessTypes.js";
 import type { TypeDiagnosticsReport } from "./inspectionTypes.js";
 import type { DependencyGraphReport, UnknownScanReport } from "./types.js";
 
@@ -8,6 +9,37 @@ export type SafeRefactorAction =
   | "tidy_module";
 
 export type RefactorRiskLevel = "low" | "medium";
+export type WorkOrderRiskLevel = "low" | "medium" | "high";
+export type WorkOrderMode = "lock_behavior" | "refactor";
+export type WorkOrderIntent =
+  | "add_characterization_tests"
+  | "break_cycle"
+  | "extract_function"
+  | "split_module"
+  | "decouple_class"
+  | "decouple_state"
+  | "general_refactor";
+
+export interface WorkOrderBlastRadius {
+  readonly fileCount: number;
+  readonly estimatedLines: number;
+  readonly riskLevel: WorkOrderRiskLevel;
+}
+
+export interface RefactorWorkOrder {
+  readonly orderId: string;
+  readonly priority: number;
+  readonly recommendedMode: WorkOrderMode;
+  readonly recommendedIntent: WorkOrderIntent;
+  readonly targetFiles: readonly WorkspacePath[];
+  readonly relatedTestFiles: readonly WorkspacePath[];
+  readonly estimatedBlastRadius: WorkOrderBlastRadius;
+  readonly prerequisites: readonly string[];
+  readonly requiresHumanApproval: boolean;
+  readonly blockingUnknownIds: readonly string[];
+  readonly acceptanceCriteria: readonly string[];
+  readonly rationale: string;
+}
 
 export interface SafeRefactorStepMetrics {
   readonly effectiveLines: number;
@@ -66,6 +98,8 @@ export interface BuildRefactorPlanInput {
   readonly dependencyGraph: DependencyGraphReport;
   readonly unknowns: UnknownScanReport;
   readonly diagnostics?: TypeDiagnosticsReport;
+  readonly architectureFitness?: ArchitectureFitnessSnapshot;
+  readonly relatedTestFilesByFile?: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
 }
 
 export interface RefactorPlanReport {
@@ -74,5 +108,6 @@ export interface RefactorPlanReport {
   readonly safeSteps: readonly SafeRefactorStep[];
   readonly cycleBreakSteps: readonly CycleBreakStep[];
   readonly blockedFiles: readonly BlockedRefactorFile[];
+  readonly workOrders: readonly RefactorWorkOrder[];
   readonly limitations: readonly string[];
 }

@@ -18,6 +18,11 @@ import type {
   SafeRefactorOutcome,
 } from "../../workflows/execute-safe-step/index.js";
 import type {
+  GetRefactorSliceWorkflowInput,
+  GetRefactorSliceWorkflowReport,
+  InspectSymbolsError,
+} from "../../workflows/inspect-symbols/index.js";
+import type {
   PlanRefactorInput,
   PlanRefactorReport,
   PlanWorkflowError,
@@ -43,6 +48,9 @@ export interface CliApplication {
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
+  getRefactorSlice(
+    input: GetRefactorSliceWorkflowInput,
+  ): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>>;
   verifyWorkspace(
     input: VerifyWorkspaceInput,
   ): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;

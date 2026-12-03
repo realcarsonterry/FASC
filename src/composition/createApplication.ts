@@ -46,11 +46,14 @@ import type {
 } from "../workflows/execute-safe-step/index.js";
 import {
   runFindReferences,
+  runGetRefactorSlice,
   runListSymbols,
 } from "../workflows/inspect-symbols/index.js";
 import type {
   FindReferencesWorkflowInput,
   FindReferencesWorkflowReport,
+  GetRefactorSliceWorkflowInput,
+  GetRefactorSliceWorkflowReport,
   InspectSymbolsError,
   InspectSymbolsPorts,
   ListSymbolsWorkflowInput,
@@ -92,6 +95,9 @@ export interface Application {
   findReferences(
     input: FindReferencesWorkflowInput,
   ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
+  getRefactorSlice(
+    input: GetRefactorSliceWorkflowInput,
+  ): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>>;
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
@@ -153,6 +159,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
     listSymbols: (input) => runListSymbols(inspectSymbolsPorts, input),
     findReferences: (input) => runFindReferences(inspectSymbolsPorts, input),
+    getRefactorSlice: (input) => runGetRefactorSlice(inspectSymbolsPorts, input),
     planRefactor: (input) => runPlanRefactor(planPorts, input),
     verifyWorkspace: (input) => runVerifyWorkspace(verifyPorts, input),
     executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),

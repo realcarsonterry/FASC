@@ -1,7 +1,9 @@
 import type {
   AnalysisErrorCode,
+  ExtractRefactorSliceInput,
   FindReferencesInput,
   ListSymbolsInput,
+  RefactorSliceReport,
   SymbolListReport,
   SymbolReferencesReport,
 } from "../../modules/analysis/public.js";
@@ -47,4 +49,19 @@ export interface FindReferencesWorkflowReport {
     readonly checks: readonly WorkspaceHealthCheck[];
   };
   readonly references: SymbolReferencesReport;
+}
+
+export interface GetRefactorSliceWorkflowInput extends ExtractRefactorSliceInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+}
+
+export interface GetRefactorSliceWorkflowReport {
+  readonly schemaVersion: "1.0";
+  readonly workspace: WorkspaceDescriptor;
+  readonly health: {
+    readonly status: WorkspaceHealthStatus;
+    readonly checks: readonly WorkspaceHealthCheck[];
+  };
+  readonly slice: RefactorSliceReport;
 }

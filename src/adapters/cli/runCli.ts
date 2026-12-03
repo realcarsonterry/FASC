@@ -2,6 +2,7 @@ import { Command, CommanderError } from "commander";
 import { registerAnalysisCommands } from "./analysisCommands.js";
 import { registerRefactorCommand } from "./refactorCommand.js";
 import { registerSetupCommand } from "./setupCommand.js";
+import { registerSliceCommand } from "./sliceCommand.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliCommandHooks, CliIo } from "./types.js";
 
@@ -54,6 +55,7 @@ function createProgram(
     });
 
   registerAnalysisCommands(program, app, io, setExitCode);
+  registerSliceCommand(program, app, io, setExitCode);
   registerRefactorCommand(program, app, io, setExitCode);
   registerSetupCommand(program, app, io, setExitCode);
   registerServeCommand(program, io, hooks, setExitCode);

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { buildCanonicalCacheScope } from "../readCache.js";
 import {
   formatToolError,
   formatToolSuccess,
@@ -11,9 +12,13 @@ import {
   generateRefactorPlanWireSchema,
   getEvidenceArgsSchema,
   getEvidenceWireSchema,
+  getRefactorSliceArgsSchema,
+  getRefactorSliceWireSchema,
 } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
 import { executeCachedRead } from "./readCacheHelper.js";
+
+const DEFAULT_SLICE_MAX_CONSUMERS = 50;
 
 async function handleGenerateRefactorPlan(
   ctx: McpToolContext,
@@ -103,12 +108,61 @@ async function handleGetEvidence(
   }
 }
 
+async function handleGetRefactorSlice(
+  ctx: McpToolContext,
+  rawArgs: unknown,
+  signal: AbortSignal | undefined,
+): Promise<CallToolResult> {
+  const parsed = getRefactorSliceArgsSchema.safeParse(rawArgs);
+  if (!parsed.success) {
+    return formatValidationError(parsed.error);
+  }
+  const args = parsed.data;
+
+  try {
+    const effectiveMaxConsumers = args.maxConsumers ?? DEFAULT_SLICE_MAX_CONSUMERS;
+    const scope = buildCanonicalCacheScope("getRefactorSlice", {
+      file: args.file,
+      symbolId: args.symbolId,
+      maxConsumers: effectiveMaxConsumers,
+    });
+    const sliceInput = {
+      targetPath: args.workspacePath,
+      file: args.file,
+      maxConsumers: effectiveMaxConsumers,
+      ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+      ...(args.symbolId !== undefined ? { symbolId: args.symbolId } : {}),
+    };
+
+    const cachedResult = await executeCachedRead(ctx, {
+      workspacePath: args.workspacePath,
+      tsconfigPath: args.tsconfigPath,
+      scope,
+      signal,
+      compute: () => ctx.app.getRefactorSlice(sliceInput),
+    });
+
+    if (!cachedResult.ok) {
+      return formatToolError(cachedResult.error.code, cachedResult.error.message);
+    }
+
+    return formatToolSuccess({
+      schemaVersion: "1.0",
+      cached: cachedResult.value.cached,
+      workspace: cachedResult.value.value.workspace,
+      slice: cachedResult.value.value.slice,
+    });
+  } catch (error: unknown) {
+    return formatUnexpectedToolError(error, ctx.logger, "get_refactor_slice");
+  }
+}
+
 export function registerPlanAndEvidenceTools(server: McpServer, ctx: McpToolContext): void {
   server.registerTool(
     "generate_refactor_plan",
     {
       description:
-        "Read-only. Builds a conservative bottom-up TypeScript micro-refactoring plan that isolates static dependency cycles and blocking unknowns, including current type diagnostics. Never modifies files or executes target project scripts.",
+        "Read-only. Builds a conservative bottom-up TypeScript micro-refactoring plan with ordered executable workOrders (auto-prepending lock_behavior characterization test orders for untested hotspots/cycles), isolating static dependency cycles and blocking unknowns. Never modifies files or executes target project scripts.",
       inputSchema: generateRefactorPlanWireSchema,
       annotations: {
         readOnlyHint: true,
@@ -118,6 +172,22 @@ export function registerPlanAndEvidenceTools(server: McpServer, ctx: McpToolCont
       },
     },
     (args, extra) => handleGenerateRefactorPlan(ctx, args, extra.signal),
+  );
+
+  server.registerTool(
+    "get_refactor_slice",
+    {
+      description:
+        "Read-only. Extracts a high-signal surgical refactor slice for one TypeScript file: complexity & escape hatch summary, top-level symbols, cohesive split clusters, shared mutable state / helper bottlenecks, minimal cycle-break hints, bounded external consumers (including export *), tsconfig paths/baseUrl summary, discovered related test files, and file unknowns. Never returns raw source code blocks or modifies files.",
+      inputSchema: getRefactorSliceWireSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args, extra) => handleGetRefactorSlice(ctx, args, extra.signal),
   );
 
   server.registerTool(

@@ -1,4 +1,8 @@
-export { runFindReferences, runListSymbols } from "./inspectSymbolsWorkflow.js";
+export {
+  runFindReferences,
+  runGetRefactorSlice,
+  runListSymbols,
+} from "./inspectSymbolsWorkflow.js";
 export type {
   InspectSymbolsPorts,
   SymbolInspectionSessionFactoryPort,
@@ -8,6 +12,8 @@ export type {
 export type {
   FindReferencesWorkflowInput,
   FindReferencesWorkflowReport,
+  GetRefactorSliceWorkflowInput,
+  GetRefactorSliceWorkflowReport,
   InspectSymbolsError,
   InspectSymbolsErrorCode,
   ListSymbolsWorkflowInput,

@@ -65,16 +65,23 @@ export async function runPlanRefactor(
     });
   }
 
-  const snapshot = executeWithManagedSession(opened.value, (session) => ({
-    dependencyGraph: session.analyzeDependencyGraph(),
-    unknowns: session.scanUnknowns(),
-    diagnostics: session.collectTypeDiagnostics(),
-  }));
+  const snapshot = executeWithManagedSession(opened.value, (session) => {
+    const dependencyGraph = session.analyzeDependencyGraph();
+    return {
+      dependencyGraph,
+      unknowns: session.scanUnknowns(),
+      diagnostics: session.collectTypeDiagnostics(),
+      architectureFitness: session.captureArchitectureFitness(dependencyGraph),
+      relatedTestFilesByFile: session.discoverRelatedTests(dependencyGraph),
+    };
+  });
 
   const plan = buildRefactorPlan({
     dependencyGraph: snapshot.dependencyGraph,
     unknowns: snapshot.unknowns,
     diagnostics: snapshot.diagnostics,
+    architectureFitness: snapshot.architectureFitness,
+    relatedTestFilesByFile: snapshot.relatedTestFilesByFile,
   });
 
   const limitations = [...new Set([...snapshot.unknowns.limitations, ...plan.limitations])];

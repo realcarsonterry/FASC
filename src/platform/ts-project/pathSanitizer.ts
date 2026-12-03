@@ -1,6 +1,18 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import { ts } from "ts-morph";
 import type { CompilerOptions } from "ts-morph";
+import { isSameCanonicalPath } from "../fs/workspaceBoundary.js";
+import type { WorkspaceBoundary } from "../fs/workspaceBoundary.js";
+
+export interface TsModuleResolutionConfig {
+  readonly baseUrl: string | null;
+  readonly paths: Readonly<Record<string, readonly string[]>>;
+  readonly module: string | null;
+  readonly moduleResolution: string | null;
+  readonly verbatimModuleSyntax: boolean | null;
+  readonly allowImportingTsExtensions: boolean | null;
+}
 
 export interface SemanticCompilerOptionsSnapshot {
   readonly target: string | null;
@@ -141,4 +153,66 @@ export function sanitizeWorkspacePathsInText(
   }
 
   return sanitized;
+}
+
+function normalizeBaseUrlForWorkspace(
+  rawBaseUrl: string | undefined,
+  tsconfigDir: string,
+  boundary: WorkspaceBoundary,
+): string | null {
+  if (rawBaseUrl === undefined || rawBaseUrl.trim().length === 0) {
+    return null;
+  }
+  const resolved = path.resolve(tsconfigDir, rawBaseUrl);
+  const resolvedRoot = path.resolve(boundary.canonicalRoot);
+  if (
+    resolved === resolvedRoot ||
+    (process.platform === "win32" && resolved.toLowerCase() === resolvedRoot.toLowerCase()) ||
+    isSameCanonicalPath(resolved, boundary.canonicalRoot)
+  ) {
+    return ".";
+  }
+  const inside = boundary.toWorkspacePath(resolved);
+  return inside.ok ? inside.value : "<outside-workspace>";
+}
+
+function sanitizePathMappingTarget(
+  target: string,
+  boundary: WorkspaceBoundary,
+): string {
+  const normalized = target.replaceAll("\\", "/");
+  if (!path.isAbsolute(target) && !/^[a-zA-Z]:/.test(normalized)) {
+    return sanitizeWorkspacePathsInText(normalized, boundary.canonicalRoot);
+  }
+  if (isSameCanonicalPath(target, boundary.canonicalRoot)) {
+    return ".";
+  }
+  const inside = boundary.toWorkspacePath(target);
+  return inside.ok ? inside.value : "<outside-workspace>";
+}
+
+export function extractModuleResolutionConfig(
+  compilerOptions: CompilerOptions,
+  tsconfigDir: string,
+  boundary: WorkspaceBoundary,
+): TsModuleResolutionConfig {
+  const rawPaths = compilerOptions.paths;
+  const normalizedPaths: Record<string, readonly string[]> = {};
+  if (rawPaths !== undefined) {
+    for (const key of Object.keys(rawPaths).sort()) {
+      const targets = rawPaths[key];
+      if (Array.isArray(targets)) {
+        normalizedPaths[key] = targets.map((target) => sanitizePathMappingTarget(target, boundary));
+      }
+    }
+  }
+
+  return {
+    baseUrl: normalizeBaseUrlForWorkspace(compilerOptions.baseUrl, tsconfigDir, boundary),
+    paths: normalizedPaths,
+    module: toEnumName(ts.ModuleKind, compilerOptions.module),
+    moduleResolution: toEnumName(ts.ModuleResolutionKind, compilerOptions.moduleResolution),
+    verbatimModuleSyntax: toBooleanOrNull(compilerOptions.verbatimModuleSyntax),
+    allowImportingTsExtensions: toBooleanOrNull(compilerOptions.allowImportingTsExtensions),
+  };
 }

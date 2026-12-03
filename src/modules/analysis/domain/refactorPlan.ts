@@ -15,6 +15,7 @@ import type {
   FileMetrics,
   ResidualUnknown,
 } from "./types.js";
+import { buildRefactorWorkOrders } from "./workOrderEnricher.js";
 
 export const REFACTOR_PLAN_ORDERING_STRATEGY =
   "Bottom-up dependency layers (leaf layer 0 first, descending hotspotScore within each layer). Files with blocking unknowns are strictly blocked; cyclic files require cycle-breaking prior to automated micro-refactors.";
@@ -292,6 +293,19 @@ export function buildRefactorPlan(input: BuildRefactorPlanInput): RefactorPlanRe
     diagnosticErrorsByFile,
   );
 
+  const workOrders = buildRefactorWorkOrders({
+    dependencyGraph: input.dependencyGraph,
+    safeSteps,
+    cycleBreakSteps,
+    blockedFiles,
+    ...(input.architectureFitness !== undefined
+      ? { architectureFitness: input.architectureFitness }
+      : {}),
+    ...(input.relatedTestFilesByFile !== undefined
+      ? { relatedTestFilesByFile: input.relatedTestFilesByFile }
+      : {}),
+  });
+
   return {
     orderingStrategy: REFACTOR_PLAN_ORDERING_STRATEGY,
     summary: {
@@ -306,6 +320,7 @@ export function buildRefactorPlan(input: BuildRefactorPlanInput): RefactorPlanRe
     safeSteps,
     cycleBreakSteps,
     blockedFiles,
+    workOrders,
     limitations: PLAN_LIMITATIONS,
   };
 }

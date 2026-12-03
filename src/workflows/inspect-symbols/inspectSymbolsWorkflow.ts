@@ -1,4 +1,8 @@
-import type { AnalysisError, ListSymbolsInput } from "../../modules/analysis/public.js";
+import type {
+  AnalysisError,
+  ExtractRefactorSliceInput,
+  ListSymbolsInput,
+} from "../../modules/analysis/public.js";
 import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
@@ -6,6 +10,8 @@ import type { InspectSymbolsPorts, SymbolInspectionSessionPort } from "./ports.j
 import type {
   FindReferencesWorkflowInput,
   FindReferencesWorkflowReport,
+  GetRefactorSliceWorkflowInput,
+  GetRefactorSliceWorkflowReport,
   InspectSymbolsError,
   ListSymbolsWorkflowInput,
   ListSymbolsWorkflowReport,
@@ -150,5 +156,41 @@ export async function runFindReferences(
       checks: opened.value.doctor.checks,
     },
     references: found.value,
+  });
+}
+
+export async function runGetRefactorSlice(
+  ports: InspectSymbolsPorts,
+  input: GetRefactorSliceWorkflowInput,
+): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>> {
+  const opened = await openWorkspaceAndSession(ports, input.targetPath, input.tsconfigPath);
+  if (!opened.ok) {
+    return opened;
+  }
+
+  const sliceInput: ExtractRefactorSliceInput = {
+    file: input.file,
+    ...(input.symbolId !== undefined ? { symbolId: input.symbolId } : {}),
+    ...(input.maxConsumers !== undefined ? { maxConsumers: input.maxConsumers } : {}),
+  };
+
+  const sliced = executeWithManagedSession(opened.value.session, (session) =>
+    session.extractRefactorSlice(sliceInput),
+  );
+  if (!sliced.ok) {
+    return err({
+      code: sliced.error.code,
+      message: sliced.error.message,
+    });
+  }
+
+  return ok({
+    schemaVersion: "1.0",
+    workspace: opened.value.doctor.descriptor,
+    health: {
+      status: opened.value.doctor.status,
+      checks: opened.value.doctor.checks,
+    },
+    slice: sliced.value,
   });
 }

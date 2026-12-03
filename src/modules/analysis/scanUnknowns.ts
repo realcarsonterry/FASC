@@ -167,6 +167,15 @@ function inspectSourceFile(
   });
 }
 
+export function scanFileUnknowns(
+  file: WorkspacePath,
+  sourceFile: SourceFile,
+): UnknownScanReport {
+  const findings: RawUnknownFinding[] = [];
+  inspectSourceFile(file, sourceFile, findings);
+  return buildUnknownScanReport(findings);
+}
+
 export function scanProjectUnknowns(managedProject: ManagedTsProject): UnknownScanReport {
   const findings: RawUnknownFinding[] = [];
   for (const { workspacePath, sourceFile } of managedProject.getWorkspaceSourceFiles()) {

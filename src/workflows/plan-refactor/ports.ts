@@ -1,5 +1,6 @@
 import type {
   AnalysisError,
+  ArchitectureFitnessSnapshot,
   DependencyGraphReport,
   OpenAnalysisSessionInput,
   TypeDiagnosticsReport,
@@ -11,6 +12,7 @@ import type {
   WorkspaceError,
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 
 export interface PlanWorkspaceDoctorPort {
   inspectWorkspace(
@@ -22,6 +24,10 @@ export interface PlanAnalysisSessionPort {
   analyzeDependencyGraph(): DependencyGraphReport;
   scanUnknowns(): UnknownScanReport;
   collectTypeDiagnostics(): TypeDiagnosticsReport;
+  captureArchitectureFitness(precomputedGraph?: DependencyGraphReport): ArchitectureFitnessSnapshot;
+  discoverRelatedTests(
+    precomputedGraph?: DependencyGraphReport,
+  ): Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
   dispose(): void;
 }
 

@@ -6,6 +6,7 @@ import type {
   EscapeHatchFinding,
   FileComplexityMetrics,
 } from "./domain/fitnessTypes.js";
+import type { DependencyGraphReport } from "./domain/types.js";
 import { extractDependencyGraph } from "./extractDependencyGraph.js";
 import { measureFileComplexity } from "./measureFileComplexity.js";
 
@@ -25,8 +26,9 @@ function compareEscapeHatches(left: EscapeHatchFinding, right: EscapeHatchFindin
 
 export function captureProjectArchitectureFitness(
   managedProject: ManagedTsProject,
+  precomputedGraph?: DependencyGraphReport,
 ): ArchitectureFitnessSnapshot {
-  const graph = extractDependencyGraph(managedProject);
+  const graph = precomputedGraph ?? extractDependencyGraph(managedProject);
   const workspaceFiles = managedProject.getWorkspaceSourceFiles();
 
   const escapeHatches: EscapeHatchFinding[] = [];

@@ -20,6 +20,8 @@ import type {
 import type {
   FindReferencesWorkflowInput,
   FindReferencesWorkflowReport,
+  GetRefactorSliceWorkflowInput,
+  GetRefactorSliceWorkflowReport,
   InspectSymbolsError,
   ListSymbolsWorkflowInput,
   ListSymbolsWorkflowReport,
@@ -53,6 +55,9 @@ export interface McpApplication {
   findReferences(
     input: FindReferencesWorkflowInput,
   ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
+  getRefactorSlice(
+    input: GetRefactorSliceWorkflowInput,
+  ): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>>;
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;

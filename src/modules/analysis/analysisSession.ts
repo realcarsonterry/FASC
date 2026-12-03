@@ -12,6 +12,7 @@ import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { captureProjectArchitectureFitness } from "./captureArchitectureFitness.js";
 import { captureProjectPublicApi } from "./capturePublicApi.js";
 import { collectProjectTypeDiagnostics } from "./collectTypeDiagnostics.js";
+import { discoverRelatedTestsByFile } from "./discoverRelatedTests.js";
 import type { ArchitectureFitnessSnapshot } from "./domain/fitnessTypes.js";
 import type {
   CapturePublicApiInput,
@@ -22,8 +23,13 @@ import type {
   SymbolReferencesReport,
   TypeDiagnosticsReport,
 } from "./domain/inspectionTypes.js";
+import type {
+  ExtractRefactorSliceInput,
+  RefactorSliceReport,
+} from "./domain/refactorSliceTypes.js";
 import type { DependencyGraphReport, UnknownScanReport } from "./domain/types.js";
 import { extractDependencyGraph } from "./extractDependencyGraph.js";
+import { extractProjectRefactorSlice } from "./extractRefactorSlice.js";
 import { findSymbolReferences } from "./findReferences.js";
 import { listProjectSymbols } from "./inspectSymbols.js";
 import { scanProjectUnknowns } from "./scanUnknowns.js";
@@ -39,7 +45,9 @@ export type AnalysisErrorCode =
   | "INVALID_SYMBOL_ID"
   | "SYMBOL_NOT_FOUND"
   | "INVALID_PAGINATION"
-  | "PUBLIC_API_ENTRY_NOT_FOUND";
+  | "PUBLIC_API_ENTRY_NOT_FOUND"
+  | "FILE_NOT_IN_PROJECT"
+  | "INVALID_SLICE_LIMIT";
 
 export interface AnalysisError {
   readonly code: AnalysisErrorCode;
@@ -59,7 +67,13 @@ export interface AnalysisSession {
   findReferences(input: FindReferencesInput): Result<SymbolReferencesReport, AnalysisError>;
   capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
   collectTypeDiagnostics(): TypeDiagnosticsReport;
-  captureArchitectureFitness(): ArchitectureFitnessSnapshot;
+  captureArchitectureFitness(precomputedGraph?: DependencyGraphReport): ArchitectureFitnessSnapshot;
+  discoverRelatedTests(
+    precomputedGraph?: DependencyGraphReport,
+  ): Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
+  extractRefactorSlice(
+    input: ExtractRefactorSliceInput,
+  ): Result<RefactorSliceReport, AnalysisError>;
   dispose(): void;
 }
 
@@ -91,7 +105,11 @@ function createSessionFromProject(managedProject: ManagedTsProject): AnalysisSes
     findReferences: (input) => findSymbolReferences(managedProject, input),
     capturePublicApi: (input) => captureProjectPublicApi(managedProject, input),
     collectTypeDiagnostics: () => collectProjectTypeDiagnostics(managedProject),
-    captureArchitectureFitness: () => captureProjectArchitectureFitness(managedProject),
+    captureArchitectureFitness: (graph) =>
+      captureProjectArchitectureFitness(managedProject, graph),
+    discoverRelatedTests: (graph) =>
+      discoverRelatedTestsByFile(managedProject, graph ?? extractDependencyGraph(managedProject)),
+    extractRefactorSlice: (input) => extractProjectRefactorSlice(managedProject, input),
     dispose: () => {
       managedProject.dispose();
     },
@@ -192,4 +210,11 @@ export function captureArchitectureFitness(
   sessionInput: OpenAnalysisSessionInput,
 ): Result<ArchitectureFitnessSnapshot, AnalysisError> {
   return runWithSessionResult(sessionInput, (session) => ok(session.captureArchitectureFitness()));
+}
+
+export function extractRefactorSlice(
+  sessionInput: OpenAnalysisSessionInput,
+  sliceInput: ExtractRefactorSliceInput,
+): Result<RefactorSliceReport, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => session.extractRefactorSlice(sliceInput));
 }

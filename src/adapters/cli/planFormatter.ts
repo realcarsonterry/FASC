@@ -41,15 +41,31 @@ function appendBlockedFilesSection(lines: string[], report: PlanRefactorReport):
   }
 }
 
+function appendWorkOrdersSection(lines: string[], report: PlanRefactorReport): void {
+  if (report.plan.workOrders.length === 0) {
+    lines.push("Work Orders: none");
+    return;
+  }
+  lines.push("Executable Work Orders (ordered):");
+  for (const wo of report.plan.workOrders) {
+    const prereq = wo.prerequisites.length > 0 ? ` | prereq=[${wo.prerequisites.join("; ")}]` : "";
+    const approval = wo.requiresHumanApproval ? " [HUMAN_APPROVAL_REQUIRED]" : "";
+    lines.push(
+      `  ${wo.priority}. [${wo.recommendedMode}/${wo.recommendedIntent}] ${wo.orderId} -> ${wo.targetFiles.join(", ")} (tests=${wo.relatedTestFiles.length}, risk=${wo.estimatedBlastRadius.riskLevel})${prereq}${approval}`,
+    );
+  }
+}
+
 export function formatPlanReportText(report: PlanRefactorReport): string {
   const { summary } = report.plan;
   const lines: string[] = [
     `Workspace: ${report.workspace.name} (${report.workspace.workspaceId})`,
     `Health: ${report.health.status} | Type Diagnostics: ${report.diagnostics.summary.errorCount} error(s)`,
-    `Plan Summary: ${summary.totalFiles} files | safe=${summary.safeStepCount} | cycleBreak=${summary.cycleBreakStepCount} | blocked=${summary.blockedFileCount}`,
+    `Plan Summary: ${summary.totalFiles} files | safe=${summary.safeStepCount} | cycleBreak=${summary.cycleBreakStepCount} | blocked=${summary.blockedFileCount} | workOrders=${report.plan.workOrders.length}`,
     `Ordering: ${report.plan.orderingStrategy}`,
   ];
 
+  appendWorkOrdersSection(lines, report);
   appendBlockedFilesSection(lines, report);
   appendCycleStepsSection(lines, report);
   appendSafeStepsSection(lines, report);

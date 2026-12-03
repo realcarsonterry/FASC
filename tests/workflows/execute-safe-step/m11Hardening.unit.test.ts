@@ -512,6 +512,9 @@ describe("M11 workflow & runner unit tests", () => {
       planRefactor: async () => {
         throw new Error("unused");
       },
+      getRefactorSlice: async () => {
+        throw new Error("unused");
+      },
       verifyWorkspace: async () => {
         throw new Error("unused");
       },

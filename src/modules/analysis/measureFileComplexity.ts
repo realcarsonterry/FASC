@@ -67,7 +67,7 @@ function resolveFunctionName(node: ts.Node, compilerSf: ts.SourceFile): string {
   return "<anonymous>";
 }
 
-function collectEffectiveCodeLines(compilerSf: ts.SourceFile): ReadonlySet<number> {
+export function collectEffectiveCodeLines(compilerSf: ts.SourceFile): ReadonlySet<number> {
   const codeLines = new Set<number>();
 
   const visitLeafTokens = (node: ts.Node): void => {
@@ -96,7 +96,7 @@ function collectEffectiveCodeLines(compilerSf: ts.SourceFile): ReadonlySet<numbe
   return codeLines;
 }
 
-function countLinesInRange(
+export function countLinesInRange(
   effectiveLines: ReadonlySet<number>,
   startLine: number,
   endLine: number,
@@ -108,6 +108,18 @@ function countLinesInRange(
     }
   }
   return count;
+}
+
+export function measureNodeMaxComplexity(rootNode: ts.Node): number {
+  let maxComplexity = isFunctionLikeNode(rootNode) ? computeFunctionCyclomaticComplexity(rootNode) : 1;
+  const walk = (node: ts.Node): void => {
+    if (isFunctionLikeNode(node)) {
+      maxComplexity = Math.max(maxComplexity, computeFunctionCyclomaticComplexity(node));
+    }
+    ts.forEachChild(node, walk);
+  };
+  ts.forEachChild(rootNode, walk);
+  return maxComplexity;
 }
 
 function computeFunctionCyclomaticComplexity(fnNode: ts.Node): number {

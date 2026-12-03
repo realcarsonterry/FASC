@@ -38,6 +38,8 @@ describe("workflows/plan-refactor integration", () => {
           },
           scanUnknowns: () => opened.value.scanUnknowns(),
           collectTypeDiagnostics: () => opened.value.collectTypeDiagnostics(),
+          captureArchitectureFitness: (graph) => opened.value.captureArchitectureFitness(graph),
+          discoverRelatedTests: (graph) => opened.value.discoverRelatedTests(graph),
           dispose: () => {
             disposedCount += 1;
             opened.value.dispose();

@@ -206,7 +206,7 @@ describe("MCP Server protocol E2E", () => {
     await Promise.all([serverHandle.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 0) Verify all 9 tools are registered with flat object schemas & honest descriptions
+      // 0) Verify all 10 tools are registered with flat object schemas & honest descriptions
       const toolsList = await client.listTools();
       const toolNames = toolsList.tools.map((tool) => tool.name).sort();
       expect(toolNames).toEqual([
@@ -216,6 +216,7 @@ describe("MCP Server protocol E2E", () => {
         "generate_refactor_plan",
         "get_dependency_summary",
         "get_evidence",
+        "get_refactor_slice",
         "list_symbols",
         "list_unknowns",
         "open_workspace",
@@ -319,10 +320,47 @@ describe("MCP Server protocol E2E", () => {
       assertNoHostPathOrSourceLeak(extractTextContent(planRaw), repoDir);
       const plan = parseJsonToolResult<{
         readonly cached: boolean;
-        readonly plan: { readonly blockedFiles: readonly { readonly file: string }[] };
+        readonly plan: {
+          readonly blockedFiles: readonly { readonly file: string }[];
+          readonly workOrders: readonly { readonly orderId: string; readonly priority: number }[];
+        };
       }>(planRaw);
       expect(plan.cached).toBe(false);
       expect(plan.plan.blockedFiles.some((item) => item.file === "src/dynamicPlugin.ts")).toBe(true);
+      expect(plan.plan.workOrders.length).toBeGreaterThan(0);
+
+      // 1b) get_refactor_slice: cache miss -> cache hit -> scope isolation -> zero leaks
+      const slice1Raw = await client.callTool({
+        name: "get_refactor_slice",
+        arguments: { workspacePath: repoDir, file: "src/service.ts" },
+      });
+      expect(slice1Raw.isError).not.toBe(true);
+      assertNoHostPathOrSourceLeak(extractTextContent(slice1Raw), repoDir);
+      const slice1 = parseJsonToolResult<{
+        readonly cached: boolean;
+        readonly slice: {
+          readonly file: string;
+          readonly symbols: readonly { readonly name: string }[];
+          readonly externalConsumers: { readonly totalConsumers: number };
+        };
+      }>(slice1Raw);
+      expect(slice1.cached).toBe(false);
+      expect(slice1.slice.file).toBe("src/service.ts");
+      expect(slice1.slice.symbols.map((s) => s.name)).toContain("computeTax");
+
+      const slice2Raw = await client.callTool({
+        name: "get_refactor_slice",
+        arguments: { workspacePath: repoDir, file: "src/service.ts", maxConsumers: 50 },
+      });
+      expect(slice2Raw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(slice2Raw).cached).toBe(true);
+
+      const sliceIsolatedRaw = await client.callTool({
+        name: "get_refactor_slice",
+        arguments: { workspacePath: repoDir, file: "src/service.ts", maxConsumers: 1 },
+      });
+      expect(sliceIsolatedRaw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(sliceIsolatedRaw).cached).toBe(false);
 
       // 2) Safe refactor step (moveSymbol computeTax -> src/tax.ts) with explicit project test authorization
       const moveRaw = await client.callTool({
@@ -361,6 +399,13 @@ describe("MCP Server protocol E2E", () => {
       expect(summaryAfter.cached).toBe(false);
       expect(summaryAfter.workspace.revision.value).toBe(moveOutcome.mergedCommitSha);
       expect(summaryAfter.summary.fileCount).toBe(4);
+
+      const sliceAfterCommitRaw = await client.callTool({
+        name: "get_refactor_slice",
+        arguments: { workspacePath: repoDir, file: "src/service.ts" },
+      });
+      expect(sliceAfterCommitRaw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(sliceAfterCommitRaw).cached).toBe(false);
 
       // 4) Public-API-breaking refactor (rename exported publicContractEntry) is blocked & rolled back
       const headBeforeRollback = runGit(repoDir, ["rev-parse", "HEAD"]);
@@ -590,7 +635,7 @@ describe("MCP Server protocol E2E", () => {
     await cliServeClient.connect(cliServeTransport);
     try {
       const tools = await cliServeClient.listTools();
-      expect(tools.tools).toHaveLength(9);
+      expect(tools.tools).toHaveLength(10);
     } finally {
       await cliServeClient.close();
     }

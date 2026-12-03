@@ -1,8 +1,10 @@
 import type {
   AnalysisError,
+  ExtractRefactorSliceInput,
   FindReferencesInput,
   ListSymbolsInput,
   OpenAnalysisSessionInput,
+  RefactorSliceReport,
   SymbolListReport,
   SymbolReferencesReport,
 } from "../../modules/analysis/public.js";
@@ -22,6 +24,9 @@ export interface SymbolInspectionWorkspacePort {
 export interface SymbolInspectionSessionPort {
   listSymbols(input?: ListSymbolsInput): Result<SymbolListReport, AnalysisError>;
   findReferences(input: FindReferencesInput): Result<SymbolReferencesReport, AnalysisError>;
+  extractRefactorSlice(
+    input: ExtractRefactorSliceInput,
+  ): Result<RefactorSliceReport, AnalysisError>;
   dispose(): void;
 }
 

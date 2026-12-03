@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { Project, ts } from "ts-morph";
 import type { Diagnostic, LanguageService, SourceFile, TypeChecker } from "ts-morph";
 import type { FsBoundaryError, WorkspaceBoundary } from "../fs/workspaceBoundary.js";
@@ -8,9 +9,13 @@ import { compareWorkspacePaths } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import {
   computeCompilerOptionsFingerprint,
+  extractModuleResolutionConfig,
   sanitizeWorkspacePathsInText,
 } from "./pathSanitizer.js";
-import type { CompilerOptionsFingerprint } from "./pathSanitizer.js";
+import type {
+  CompilerOptionsFingerprint,
+  TsModuleResolutionConfig,
+} from "./pathSanitizer.js";
 import {
   createReadonlyDependencyFsHost,
   normalizeReadonlyDependencyLookupRoots,
@@ -54,6 +59,7 @@ export interface ManagedTsProject {
   getPreEmitDiagnostics(): readonly Diagnostic[];
   getTypeScriptVersion(): string;
   getCompilerOptionsFingerprint(): CompilerOptionsFingerprint;
+  getModuleResolutionConfig(): TsModuleResolutionConfig;
   sanitizeText(text: string): string;
   isDisposed(): boolean;
   dispose(): void;
@@ -140,12 +146,14 @@ class ControlledTsProject implements ManagedTsProject {
   private cachedFiles: readonly ManagedWorkspaceSourceFile[];
   private fileByWorkspacePath: ReadonlyMap<WorkspacePath, SourceFile>;
   private readonly compilerOptionsFingerprint: CompilerOptionsFingerprint;
+  private readonly moduleResolutionConfig: TsModuleResolutionConfig;
   private readonly redactedDependencyRoots: readonly string[];
   private disposed = false;
 
   constructor(
     boundary: WorkspaceBoundary,
     tsconfigPath: WorkspacePath,
+    tsconfigAbsolutePath: string,
     project: Project,
     workspaceFiles: readonly ManagedWorkspaceSourceFile[],
     redactedDependencyRoots: readonly string[],
@@ -157,8 +165,12 @@ class ControlledTsProject implements ManagedTsProject {
     this.fileByWorkspacePath = new Map(
       workspaceFiles.map((entry) => [entry.workspacePath, entry.sourceFile]),
     );
-    this.compilerOptionsFingerprint = computeCompilerOptionsFingerprint(
-      project.getCompilerOptions(),
+    const compilerOptions = project.getCompilerOptions();
+    this.compilerOptionsFingerprint = computeCompilerOptionsFingerprint(compilerOptions);
+    this.moduleResolutionConfig = extractModuleResolutionConfig(
+      compilerOptions,
+      path.dirname(tsconfigAbsolutePath),
+      boundary,
     );
     this.redactedDependencyRoots = redactedDependencyRoots;
   }
@@ -212,6 +224,11 @@ class ControlledTsProject implements ManagedTsProject {
   getCompilerOptionsFingerprint(): CompilerOptionsFingerprint {
     this.assertActiveProject();
     return this.compilerOptionsFingerprint;
+  }
+
+  getModuleResolutionConfig(): TsModuleResolutionConfig {
+    this.assertActiveProject();
+    return this.moduleResolutionConfig;
   }
 
   sanitizeText(text: string): string {
@@ -268,6 +285,7 @@ export function openManagedTsProject(
       new ControlledTsProject(
         options.boundary,
         tsconfigLocation.value.workspacePath,
+        tsconfigLocation.value.absolutePath,
         project,
         workspaceFiles,
         canonicalLookupRoots,

@@ -8,10 +8,13 @@ export {
   generateRefactorPlanWireSchema,
   getEvidenceArgsSchema,
   getEvidenceWireSchema,
+  getRefactorSliceArgsSchema,
+  getRefactorSliceWireSchema,
 } from "./planAndEvidenceSchemas.js";
 export type {
   GenerateRefactorPlanArgs,
   GetEvidenceArgs,
+  GetRefactorSliceArgs,
 } from "./planAndEvidenceSchemas.js";
 export {
   applySafeRefactorArgsSchema,

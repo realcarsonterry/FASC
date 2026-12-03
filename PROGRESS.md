@@ -22,6 +22,47 @@
 | M11 | 真实环境底座加固与 Worktree 依赖闭环 | 已完成 | 176 模块 0 架构违规、184 项测试（+24 项 M11 正负向单测/集成/E2E）、`modules/refactoring` 零依赖 `platform/git-cli`、所有新建/重构生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
 | M12 | 控制平面核心 #1：通用受控补丁模块 `src/modules/patching/` 与「先锁后改」模式 | 已完成 | 189 模块 0 架构违规、205 项测试（+21 项 M12 纯领域/模块集成/真实 Git+CLI+MCP E2E）、零修改 `modules/refactoring/`、所有新增/重构生产文件 ≤ 235 有效行与 `npm run clean && npm run check` 全绿 |
 | M13 | 控制平面核心 #2：防作弊架构适应度门禁 `ArchitectureFitnessGate` 与结构化修复反馈 | 已完成 | 199 模块 0 架构违规、218 项测试（+13 项 M13 AST/领域/真实 Git+MCP E2E，4 门禁 625 态聚合矩阵）、零修改 `modules/refactoring/` 与 `modules/patching/`、全部新增/改造生产文件 ≤ 230 有效行与 `npm run clean && npm run check` 全绿 |
+| M14 | 控制平面核心 #3：外科手术只读切片、工单升级、SOP 闭环与 5 类真实复杂 TS 屎山 E2E 验收 | 已完成 | 207 模块 0 架构违规、224 项测试（+6 项新增单测/集成/5 类复杂 TS 屎山 E2E + 扩展 MCP 10 工具缓存闭环）、零修改 `modules/{refactoring,patching,sandbox,verification}/`、全部新增生产文件 ≤ 228 有效行与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M14：控制平面核心 #3——外科手术只读切片、工单升级、SOP 闭环与 5 类真实复杂 TS 屎山 E2E 验收
+
+### 交付范围
+- **Platform `tsconfig` 路径配置脱敏暴露（`src/platform/ts-project/`）**：
+  - `pathSanitizer.ts`（200 有效行）+ `managedTsProject.ts`：新增 `getModuleResolutionConfig()`，将 `compilerOptions.baseUrl`（根目录显式映射 `"."`、子目录映射相对 POSIX 路径、越界脱敏为 `"<outside-workspace>"`）与 `paths`/`module`/`moduleResolution`/`verbatimModuleSyntax`/`allowImportingTsExtensions` 零绝对路径泄漏暴露给分析模块。
+- **外科手术只读切片引擎与覆盖感知工单升级（`src/modules/analysis/`，零新增跨模块依赖）**：
+  - 纯领域层（零 I/O、零 `ts-morph`）：
+    - `domain/refactorSliceTypes.ts`（129 有效行）：定义 `RefactorSliceReport`、`CohesiveCluster`、`SharedStateBottleneck`、`CycleBreakHint`、`ExternalConsumersSlice`、`TsconfigSliceSummary`、`DEFAULT_SLICE_MAX_CONSUMERS = 50`、`MAX_SLICE_MAX_CONSUMERS = 200`；
+    - `domain/refactorSliceAdvisor.ts`（211 有效行）：确定性计算高内聚拆解簇（含独享私有 helper 归属）、模块级可变状态与多簇共享私有 helper 瓶颈，以及循环依赖最小破环切入点（优先 `type-only` 契约抽离）；
+    - `domain/planTypes.ts`（102 有效行）+ `domain/workOrderEnricher.ts`（176 有效行）+ `domain/refactorPlan.ts`（299 有效行，极小委托）：100% 向后兼容保留 `RefactorPlanReport` 既有字段，新增有序 `workOrders: readonly RefactorWorkOrder[]`；对 0 关联测试的热点文件与循环自动前置 `lock_behavior` 特征测试工单并写入 `prerequisites`，对含 `blocking` unknown 标注 `requiresHumanApproval: true` 与量化验收标准。
+  - AST 采集与单会话组装：
+    - `discoverRelatedTests.ts`（228 有效行）：结合依赖图 2 跳反向边与符号链接安全、跳过 `node_modules/.git/dist/build/coverage` 且有界（5000 项 / 300 文件）的工作区测试扫描（支持相对路径、`tsconfig paths` 与同域 stem 启发式）；
+    - `sliceAstCollector.ts`（209 有效行）：复用 M13 复杂度与行数测量原语，提取顶层符号行数/复杂度、可变模块状态与顶层副作用标记、文件内语义引用边及环内符号级依赖边；
+    - `extractRefactorSlice.ts`（225 有效行）+ `analysisSession.ts` / `public.ts`：单次只读 `AnalysisSession` 聚合文件复杂度、逃生舱概要、内部符号与切片建议、带 `export_star` 与 `maxConsumers` 截断的外部消费方、`tsconfigSummary`、关联测试与单文件 `unknowns`，严禁附带大段源码与本机绝对路径；`AnalysisErrorCode` 新增 `FILE_NOT_IN_PROJECT`、`INVALID_SLICE_LIMIT`。
+- **薄工作流、薄入口与 Agent Skill 控制平面 SOP 固化**：
+  - `src/workflows/plan-refactor/`：在同一次只读 `AnalysisSession` 内顺采 `architectureFitness` 与 `discoverRelatedTests`（零额外 TS Project 冷启动）；
+  - `src/workflows/inspect-symbols/`（`inspectSymbolsWorkflow.ts` 179 有效行）+ `src/composition/createApplication.ts`：新增 `runGetRefactorSlice` 并统一装配 `app.getRefactorSlice`；
+  - CLI：新建 `sliceCommand.ts`（104 有效行）+ `sliceFormatter.ts`（66 有效行），注册 `refact-mcp slice <workspace> --file <path> [--symbol <id>] [--max-consumers <n>] [--json]`；升级 `planFormatter.ts`（67 有效行）展示工单摘要；
+  - MCP：仅新增 1 个只读工具 `get_refactor_slice`（总计 10 工具，`planAndEvidenceTools.ts` 190 有效行），接入 `readCache` 并将 `(file, symbolId, maxConsumers)` 规范化纳入 `scope` 防串键、提交后自动失效；`generate_refactor_plan` 自然返回升级后的 `workOrders`；
+  - `.agents/skills/monolith-refactor/SKILL.md`：更新 10 工具精确契约，固化 6 步控制平面 SOP（含 3 轮修复上限与特征测试覆盖局限诚实声明）。
+- **新增测试与 5 类真实复杂 TS 屎山全链路 E2E 验收（+6 项，4 个新测试文件 + 同步扩展 `mcp.e2e.test.ts`）**：
+  - `tests/modules/analysis/refactorSliceAdvisor.test.ts`（2 项）：多簇聚类、独享私有 helper、可变状态/共享 helper 瓶颈与 `type-only` 优先破环提示；
+  - `tests/modules/analysis/workOrderEnricher.test.ts`（1 项）：无测试热点与循环自动前置 `lock_behavior` 工单、已有测试热点直排 `refactor` 与 `blocking` unknown 标注人工审批；
+  - `tests/modules/analysis/extractRefactorSlice.test.ts`（2 项）：单文件切片完整采集、`export_star` 与 `maxConsumers` 截断、仓外测试 2 跳发现、零绝对路径/源码泄漏与 3 类 fail-closed 负向错误码；
+  - `tests/e2e/mcp.e2e.test.ts`：更新 10 工具注册校验，补 `get_refactor_slice` 缓存命中、参数 `scope` 隔离、提交后自动失效与零泄漏断言；
+  - `tests/e2e/controlPlaneMonolith.e2e.test.ts`（1 项全链路端到端验收）：在 `os.tmpdir()` 动态构建含空格+中文目录、本地 `commit.gpgsign=true`、CRLF 行尾、初始 0 测试、200+ 行上帝函数、共享 `this` 上帝类、模块级全局可变状态、`tsconfig paths` `@/*` + `export *` 桶 + 跨文件循环依赖的真实 TS Git 仓库，全绿跑通：`generate_refactor_plan` 前置 `lock_behavior` → `get_refactor_slice` 零源码/零路径泄漏诊断 → `lock_behavior` 负向阻断源码改动 + 正向提交 `tests/characterization.test.ts`（commit #1）→ 三连安全网负向拦截回滚（`ArchitectureFitnessGate` 逃生舱反作弊 + `actionableFeedback`、`PublicApiGate`、`ProjectTestGate`，主干字节零变化、0 残留 Worktree）→ Step A 拆解上帝函数与类协作者（commit #2）→ Step B `intent="break_cycle"` 抽离共享契约破环（commit #3），复检 `cycles === 0`、复杂度与行数单调下降、CRLF 逐字节保留及 CLI `slice`/`plan` 输出验证。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (207 modules, 1114 dependencies)；业务模块间继续 0 直接耦合；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全部新增生产文件 ≤ 228 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 51 files, 224 passed（+6 项新增 M14 测试 + 扩展 MCP 10 工具缓存闭环，零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 
