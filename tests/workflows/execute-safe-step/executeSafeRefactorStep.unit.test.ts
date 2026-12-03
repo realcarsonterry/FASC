@@ -36,6 +36,7 @@ import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
 import { createInMemoryEvidenceStore } from "../../../src/workflows/evidence/index.js";
 import type { EvidenceStorePort } from "../../../src/workflows/evidence/index.js";
 import {
+  adaptTransformPlanToPreparedStep,
   executeSafeRefactorStep,
   verifyBlockingUnknownApprovals,
 } from "../../../src/workflows/execute-safe-step/index.js";
@@ -197,6 +198,7 @@ interface FakeHarnessOptions {
   readonly unknowns?: readonly ResidualUnknown[];
   readonly gateReport?: VerificationReport;
   readonly onVerifyThrow?: Error;
+  readonly onBaselineDiagnosticsThrow?: Error;
   readonly commitMode?: "committed" | "cleanup_warning" | "merge_conflict";
   readonly rollbackThrows?: Error;
 }
@@ -219,6 +221,9 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
   let rollbackCalls = 0;
   let sandboxBeginCalls = 0;
   let applyCalls = 0;
+  let mainScanUnknownsCalls = 0;
+  let mainCollectDiagnosticsCalls = 0;
+  let mainCapturePublicApiCalls = 0;
   const sessionTargets: string[] = [];
 
   const identity = {
@@ -369,27 +374,45 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
       const label = isCandidate ? "candidateProject" : "mainProject";
       events.push(`${label}.open`);
       const session: SafeRefactorAnalysisSessionPort = {
-        scanUnknowns: (): UnknownScanReport => ({
-          summary: {
-            total: options.unknowns?.length ?? 0,
-            bySeverity: {
-              blocking: (options.unknowns ?? []).filter((u) => u.severity === "blocking").length,
-              warning: 0,
-              info: 0,
+        scanUnknowns: (): UnknownScanReport => {
+          if (!isCandidate) {
+            mainScanUnknownsCalls += 1;
+          }
+          return {
+            summary: {
+              total: options.unknowns?.length ?? 0,
+              bySeverity: {
+                blocking: (options.unknowns ?? []).filter((u) => u.severity === "blocking").length,
+                warning: 0,
+                info: 0,
+              },
+              byCategory: {
+                dynamic_import: (options.unknowns ?? []).length,
+                eval_call: 0,
+                new_function: 0,
+                unresolved_import: 0,
+                explicit_any: 0,
+              },
             },
-            byCategory: {
-              dynamic_import: (options.unknowns ?? []).length,
-              eval_call: 0,
-              new_function: 0,
-              unresolved_import: 0,
-              explicit_any: 0,
-            },
-          },
-          items: options.unknowns ?? [],
-          limitations: ["Static analysis limitation."],
-        }),
-        collectTypeDiagnostics: () => emptyDiagnostics,
-        capturePublicApi: () => ok(emptyApi),
+            items: options.unknowns ?? [],
+            limitations: ["Static analysis limitation."],
+          };
+        },
+        collectTypeDiagnostics: () => {
+          if (!isCandidate) {
+            mainCollectDiagnosticsCalls += 1;
+            if (options.onBaselineDiagnosticsThrow !== undefined) {
+              throw options.onBaselineDiagnosticsThrow;
+            }
+          }
+          return emptyDiagnostics;
+        },
+        capturePublicApi: () => {
+          if (!isCandidate) {
+            mainCapturePublicApiCalls += 1;
+          }
+          return ok(emptyApi);
+        },
         dispose: () => {
           events.push(`${label}.dispose`);
         },
@@ -439,7 +462,18 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     plan,
     events,
     evidenceStore: trackedEvidenceStore,
-    getStats: () => ({ commitCalls, rollbackCalls, sandboxBeginCalls, applyCalls, sessionTargets }),
+    getStats: () => ({
+      commitCalls,
+      rollbackCalls,
+      sandboxBeginCalls,
+      applyCalls,
+      sessionTargets,
+      mainSessionOpenCalls: sessionTargets.filter((target) => target === WORKSPACE_ROOT).length,
+      candidateSessionOpenCalls: sessionTargets.filter((target) => target === WORKTREE_PATH).length,
+      mainScanUnknownsCalls,
+      mainCollectDiagnosticsCalls,
+      mainCapturePublicApiCalls,
+    }),
   };
 }
 
@@ -573,7 +607,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       },
     };
     const scopeCheck = verifyBlockingUnknownApprovals({
-      plan: makePlan(SOURCE_FP_V1),
+      step: adaptTransformPlanToPreparedStep(makePlan(SOURCE_FP_V1)),
       unknowns: [blockingUnknown],
       approvals: [wrongScopeApproval],
     });
@@ -587,7 +621,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       file: TARGET_FILE,
     };
     const nullFpCheck = verifyBlockingUnknownApprovals({
-      plan: makePlan(SOURCE_FP_V1),
+      step: adaptTransformPlanToPreparedStep(makePlan(SOURCE_FP_V1)),
       unknowns: [targetFileUnknown],
       approvals: [{ ...validApproval, unknownId: targetFileUnknown.id }],
     });
@@ -749,5 +783,84 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       expect(outcome.reason.code).toBe("REPO_WRITE_LOCKED");
     }
     expect(harness.evidenceStore.getById("evd_test_01")?.error?.code).toBe("REPO_WRITE_LOCKED");
+  });
+
+  it("opens main workspace analysis session strictly once on non-dryRun commit and disposes it before sandbox.begin", async () => {
+    const harness = createFakeHarness();
+    const outcome = await executeSafeRefactorStep(harness.ports, harness.baseInput);
+
+    expect(outcome.status).toBe("committed");
+    const stats = harness.getStats();
+    expect(stats.mainSessionOpenCalls).toBe(1);
+    expect(stats.candidateSessionOpenCalls).toBe(1);
+    expect(stats.sessionTargets).toHaveLength(2);
+    expect(stats.mainScanUnknownsCalls).toBe(1);
+    expect(stats.mainCollectDiagnosticsCalls).toBe(1);
+    expect(stats.mainCapturePublicApiCalls).toBe(1);
+    expect(harness.events.indexOf("mainProject.dispose")).toBeGreaterThan(-1);
+    expect(harness.events.indexOf("mainProject.dispose")).toBeLessThan(
+      harness.events.indexOf("sandbox.begin"),
+    );
+  });
+
+  it("short-circuits baseline diagnostics and public API capture on dryRun and blocking-unknown paths", async () => {
+    const dryRunHarness = createFakeHarness();
+    const dryRunOutcome = await executeSafeRefactorStep(dryRunHarness.ports, {
+      ...dryRunHarness.baseInput,
+      dryRun: true,
+    });
+    expect(dryRunOutcome.status).toBe("dry_run_ready");
+    const dryStats = dryRunHarness.getStats();
+    expect(dryStats.mainSessionOpenCalls).toBe(1);
+    expect(dryStats.candidateSessionOpenCalls).toBe(0);
+    expect(dryStats.mainScanUnknownsCalls).toBe(1);
+    expect(dryStats.mainCollectDiagnosticsCalls).toBe(0);
+    expect(dryStats.mainCapturePublicApiCalls).toBe(0);
+
+    const blockingUnknown: ResidualUnknown = {
+      id: "dynamic_import:src/godService.ts:12:3",
+      category: "dynamic_import",
+      severity: "blocking",
+      file: SOURCE_FILE,
+      position: { line: 12, column: 3 },
+      reason: "Dynamic import expression cannot be statically resolved.",
+      impact: "Hidden references may exist.",
+      suggestedAction: "Review manually.",
+    };
+    const blockedHarness = createFakeHarness({ unknowns: [blockingUnknown] });
+    const blockedOutcome = await executeSafeRefactorStep(
+      blockedHarness.ports,
+      blockedHarness.baseInput,
+    );
+    expect(blockedOutcome.status).toBe("blocked");
+    if (blockedOutcome.status === "blocked") {
+      expect(blockedOutcome.reason.code).toBe("BLOCKING_UNKNOWN_REQUIRES_APPROVAL");
+    }
+    const blockedStats = blockedHarness.getStats();
+    expect(blockedStats.mainSessionOpenCalls).toBe(1);
+    expect(blockedStats.candidateSessionOpenCalls).toBe(0);
+    expect(blockedStats.mainScanUnknownsCalls).toBe(1);
+    expect(blockedStats.mainCollectDiagnosticsCalls).toBe(0);
+    expect(blockedStats.mainCapturePublicApiCalls).toBe(0);
+  });
+
+  it("preserves failed outcome semantics when baseline capture fails inside the merged main session", async () => {
+    const harness = createFakeHarness({
+      onBaselineDiagnosticsThrow: new Error(
+        `Baseline diagnostics crashed in ${WORKSPACE_ROOT}\\src\\godService.ts`,
+      ),
+    });
+    const outcome = await executeSafeRefactorStep(harness.ports, harness.baseInput);
+
+    expect(outcome.status).toBe("failed");
+    if (outcome.status === "failed") {
+      expect(outcome.reason.code).toBe("UNEXPECTED_EXECUTION_ERROR");
+      expect(outcome.reason.message).toContain("<workspace>");
+      expect(outcome.reason.message).not.toContain("Users");
+    }
+    const stats = harness.getStats();
+    expect(stats.mainSessionOpenCalls).toBe(1);
+    expect(stats.sandboxBeginCalls).toBe(0);
+    expect(harness.events).toContain("mainProject.dispose");
   });
 });

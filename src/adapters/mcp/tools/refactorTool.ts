@@ -13,8 +13,8 @@ import {
   formatUnexpectedToolError,
   formatValidationError,
 } from "../responseFormatter.js";
-import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas.js";
-import type { ApplySafeRefactorArgs } from "../schemas.js";
+import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas/index.js";
+import type { ApplySafeRefactorArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
 
 function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransformRequest {

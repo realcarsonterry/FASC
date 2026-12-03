@@ -1,11 +1,12 @@
-import type { TransformPlan, TransformReceipt } from "../../modules/refactoring/public.js";
 import type { ManualRecoveryInfo } from "../../modules/sandbox/public.js";
 import type { VerificationReport } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type {
   ApprovalVerificationSummary,
+  EvidenceReceiptSummary,
   RefactorEvidenceRecord,
 } from "../evidence/index.js";
+import type { PreparedChangeStep, SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import { saveEvidenceSafely } from "./evidenceRecorder.js";
 import type { ExecutionContextMeta } from "./evidenceRecorder.js";
 import type { ExecuteSafeRefactorPorts } from "./ports.js";
@@ -24,18 +25,27 @@ export interface TransactionOutcomeParams {
   readonly workspace: WorkspaceDescriptor;
   readonly baseSha: string;
   readonly worktreePath: string;
-  readonly plan: TransformPlan;
+  readonly step: PreparedChangeStep;
   readonly approvals: readonly ApprovalVerificationSummary[];
-  readonly receipt: TransformReceipt | null;
+  readonly rawReceipt: SafeRefactorReceiptPayload | null;
+  readonly evidenceReceipt: EvidenceReceiptSummary | null;
   readonly gateReport: VerificationReport | null;
   readonly finalization: TransactionFinalizationResult;
+  readonly limitations: readonly string[];
+}
+
+interface PreflightFailureOutcomeParams {
+  readonly workspace: WorkspaceDescriptor | null;
+  readonly step: PreparedChangeStep | null;
+  readonly approvals: readonly ApprovalVerificationSummary[];
+  readonly failure: SafeRefactorFailureDetail;
   readonly limitations: readonly string[];
 }
 
 const EMPTY_TX_EVIDENCE_FIELDS = {
   baseSha: null,
   mergedCommitSha: null,
-  receipt: null,
+  evidenceReceipt: null,
   gateReport: null,
   transactionState: null,
   manualRecovery: null,
@@ -50,19 +60,11 @@ function extractFinalizationFields(finalization: TransactionFinalizationResult):
     case "committed":
       return { mergedCommitSha: finalization.mergedCommitSha, manualRecovery: null, failure: null };
     case "committed_with_cleanup_warning":
-      return {
-        mergedCommitSha: finalization.mergedCommitSha,
-        manualRecovery: finalization.manualRecovery,
-        failure: null,
-      };
+      return { mergedCommitSha: finalization.mergedCommitSha, manualRecovery: finalization.manualRecovery, failure: null };
     case "rolled_back":
       return { mergedCommitSha: null, manualRecovery: null, failure: finalization.failure };
     case "failed":
-      return {
-        mergedCommitSha: null,
-        manualRecovery: finalization.manualRecovery,
-        failure: finalization.failure,
-      };
+      return { mergedCommitSha: null, manualRecovery: finalization.manualRecovery, failure: finalization.failure };
   }
 }
 
@@ -86,28 +88,9 @@ function buildSanitizedFailure(
 ): SafeRefactorFailureDetail {
   return {
     code: failure !== null ? failure.code : "UNEXPECTED_EXECUTION_ERROR",
-    message: saved.error !== null ? saved.error.message : (failure?.message ?? "Safe refactor step failed."),
+    message:
+      saved.error !== null ? saved.error.message : (failure?.message ?? "Safe refactor step failed."),
   };
-}
-
-function mapFailureOutcome(
-  saved: RefactorEvidenceRecord,
-  params: TransactionOutcomeParams,
-  failure: SafeRefactorFailureDetail | null,
-): SafeRefactorOutcome {
-  const shared = {
-    ...buildSharedOutcomeFields(saved, params.workspace),
-    workspace: params.workspace,
-    baseSha: params.baseSha,
-    plan: params.plan,
-    receipt: params.receipt,
-    gateReport: saved.gateReport,
-    transactionState: params.finalization.transactionState,
-    reason: buildSanitizedFailure(saved, failure),
-  };
-  return params.finalization.kind === "rolled_back"
-    ? { ...shared, status: "rolled_back" }
-    : { ...shared, status: "failed", manualRecovery: saved.manualRecovery };
 }
 
 function mapFinalizationToOutcome(
@@ -120,22 +103,22 @@ function mapFinalizationToOutcome(
     ...buildSharedOutcomeFields(saved, params.workspace),
     workspace: params.workspace,
     baseSha: params.baseSha,
-    plan: params.plan,
+    plan: params.step.rawPlan,
   };
 
-  if (finalization.kind === "committed" && params.receipt !== null && saved.gateReport !== null) {
+  if (finalization.kind === "committed" && params.rawReceipt !== null && saved.gateReport !== null) {
     return {
       ...committedBase,
       status: "committed",
       mergedCommitSha: finalization.mergedCommitSha,
-      receipt: params.receipt,
+      receipt: params.rawReceipt,
       gateReport: saved.gateReport,
       transactionState: "committed",
     };
   }
   if (
     finalization.kind === "committed_with_cleanup_warning" &&
-    params.receipt !== null &&
+    params.rawReceipt !== null &&
     saved.gateReport !== null &&
     saved.manualRecovery !== null
   ) {
@@ -143,25 +126,29 @@ function mapFinalizationToOutcome(
       ...committedBase,
       status: "committed_with_cleanup_warning",
       mergedCommitSha: finalization.mergedCommitSha,
-      receipt: params.receipt,
+      receipt: params.rawReceipt,
       gateReport: saved.gateReport,
       transactionState: "committed_with_cleanup_pending",
       manualRecovery: saved.manualRecovery,
     };
   }
-  return mapFailureOutcome(saved, params, failure);
+
+  const failureBase = {
+    ...committedBase,
+    receipt: params.rawReceipt,
+    gateReport: saved.gateReport,
+    transactionState: finalization.transactionState,
+    reason: buildSanitizedFailure(saved, failure),
+  };
+  return finalization.kind === "rolled_back"
+    ? { ...failureBase, status: "rolled_back" }
+    : { ...failureBase, status: "failed", manualRecovery: saved.manualRecovery };
 }
 
 export function assembleBlockedOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
-  params: {
-    readonly workspace: WorkspaceDescriptor | null;
-    readonly plan: TransformPlan | null;
-    readonly approvals: readonly ApprovalVerificationSummary[];
-    readonly failure: SafeRefactorFailureDetail;
-    readonly limitations: readonly string[];
-  },
+  params: PreflightFailureOutcomeParams,
 ): SafeRefactorBlockedOutcome {
   const saved = saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
@@ -174,7 +161,7 @@ export function assembleBlockedOutcome(
   return {
     ...buildSharedOutcomeFields(saved, params.workspace),
     status: "blocked",
-    plan: params.plan,
+    plan: params.step !== null ? params.step.rawPlan : null,
     reason: buildSanitizedFailure(saved, params.failure),
   };
 }
@@ -184,13 +171,12 @@ export function assembleDryRunOutcome(
   meta: ExecutionContextMeta,
   params: {
     readonly workspace: WorkspaceDescriptor;
-    readonly plan: TransformPlan;
+    readonly step: PreparedChangeStep;
     readonly approvals: readonly ApprovalVerificationSummary[];
     readonly limitations: readonly string[];
   },
 ): SafeRefactorDryRunOutcome {
-  const baseSha =
-    params.workspace.revision.kind === "git" ? params.workspace.revision.value : null;
+  const baseSha = params.workspace.revision.kind === "git" ? params.workspace.revision.value : null;
   const saved = saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
     meta,
@@ -204,20 +190,14 @@ export function assembleDryRunOutcome(
     ...buildSharedOutcomeFields(saved, params.workspace),
     workspace: params.workspace,
     status: "dry_run_ready",
-    plan: params.plan,
+    plan: params.step.rawPlan,
   };
 }
 
 export function assembleBaselineFailedOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
-  params: {
-    readonly workspace: WorkspaceDescriptor;
-    readonly plan: TransformPlan;
-    readonly approvals: readonly ApprovalVerificationSummary[];
-    readonly failure: SafeRefactorFailureDetail;
-    readonly limitations: readonly string[];
-  },
+  params: PreflightFailureOutcomeParams,
 ): SafeRefactorFailedOutcome {
   const saved = saveEvidenceSafely(ports, {
     ...EMPTY_TX_EVIDENCE_FIELDS,
@@ -229,9 +209,13 @@ export function assembleBaselineFailedOutcome(
   });
   return {
     ...buildSharedOutcomeFields(saved, params.workspace),
-    ...EMPTY_TX_EVIDENCE_FIELDS,
+    baseSha: null,
+    receipt: null,
+    gateReport: null,
+    transactionState: null,
+    manualRecovery: null,
     status: "failed",
-    plan: params.plan,
+    plan: params.step !== null ? params.step.rawPlan : null,
     reason: buildSanitizedFailure(saved, params.failure),
   };
 }
@@ -247,9 +231,9 @@ export function assembleTransactionOutcome(
     workspace: params.workspace,
     baseSha: params.baseSha,
     mergedCommitSha: extracted.mergedCommitSha,
-    plan: params.plan,
+    step: params.step,
     approvals: params.approvals,
-    receipt: params.receipt,
+    evidenceReceipt: params.evidenceReceipt,
     gateReport: params.gateReport,
     transactionState: params.finalization.transactionState,
     manualRecovery: extracted.manualRecovery,

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { TransformPlan } from "../../modules/refactoring/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary } from "../evidence/index.js";
-import { captureBaselineEvidence } from "./baselineCapture.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import { runCandidateInWorktree } from "./candidateRunner.js";
 import type { CandidateExecutionResult, RunCandidateInput } from "./candidateRunner.js";
+import { createRefactoringChangeAdapter } from "./changeAdapter.js";
+import type { PreparedChangeExecution, PreparedChangeStep } from "./changeAdapter.js";
 import {
   assembleBaselineFailedOutcome,
   assembleBlockedOutcome,
@@ -29,14 +30,14 @@ function defaultEvidenceId(): string {
 function buildCandidateInput(
   input: ExecuteSafeRefactorStepInput,
   tx: SafeRefactorTransactionPort,
-  tsconfigPath: TransformPlan["tsconfigPath"],
-  plan: TransformPlan,
+  tsconfigPath: WorkspacePath,
+  execution: PreparedChangeExecution,
   baseline: BaselineEvidence,
 ): RunCandidateInput {
   return {
     transaction: tx,
     tsconfigPath,
-    plan,
+    execution,
     baseline,
     ...(input.verificationPolicy !== undefined ? { policy: input.verificationPolicy } : {}),
     ...(input.publicApiEntryFiles !== undefined
@@ -51,10 +52,11 @@ function buildCandidateInput(
 
 function buildCommitMeta(
   input: ExecuteSafeRefactorStepInput,
-  plan: TransformPlan,
+  step: PreparedChangeStep,
 ): CommitMetadataInput {
   return {
-    plan,
+    stagedPaths: step.affectedFiles,
+    defaultCommitMessage: step.defaultCommitMessage,
     ...(input.commitMessage !== undefined ? { commitMessage: input.commitMessage } : {}),
     ...(input.authorName !== undefined ? { authorName: input.authorName } : {}),
     ...(input.authorEmail !== undefined ? { authorEmail: input.authorEmail } : {}),
@@ -62,36 +64,47 @@ function buildCommitMeta(
   };
 }
 
+async function runCandidateSafely(
+  ports: ExecuteSafeRefactorPorts,
+  candidateInput: RunCandidateInput,
+  cleanupDiagnostics: ExecutionContextMeta["cleanupDiagnostics"],
+): Promise<CandidateExecutionResult> {
+  try {
+    return await runCandidateInWorktree(ports, candidateInput, cleanupDiagnostics);
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Unexpected candidate execution failure.";
+    return {
+      ok: false,
+      rawReceipt: null,
+      evidenceReceipt: null,
+      failure: { code: "UNEXPECTED_EXECUTION_ERROR", message },
+    };
+  }
+}
+
 async function executeCandidateAndFinalize(params: {
   readonly ports: ExecuteSafeRefactorPorts;
   readonly meta: ExecutionContextMeta;
   readonly tx: SafeRefactorTransactionPort;
   readonly workspace: WorkspaceDescriptor;
-  readonly tsconfigPath: TransformPlan["tsconfigPath"];
-  readonly plan: TransformPlan;
+  readonly tsconfigPath: WorkspacePath;
+  readonly execution: PreparedChangeExecution;
   readonly approvals: readonly ApprovalVerificationSummary[];
   readonly baseline: BaselineEvidence;
   readonly baseLimitations: readonly string[];
 }): Promise<SafeRefactorOutcome> {
-  const { ports, meta, tx } = params;
+  const { ports, meta, tx, execution } = params;
   const baseLimits = [...params.baseLimitations, ...tx.dependencyContext.limitations];
   const candidateInput = buildCandidateInput(
     meta.input,
     tx,
     params.tsconfigPath,
-    params.plan,
+    execution,
     params.baseline,
   );
 
-  let candidate: CandidateExecutionResult;
-  try {
-    candidate = await runCandidateInWorktree(ports, candidateInput, meta.cleanupDiagnostics);
-  } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Unexpected candidate execution failure.";
-    candidate = { ok: false, receipt: null, failure: { code: "UNEXPECTED_EXECUTION_ERROR", message } };
-  }
-
+  const candidate = await runCandidateSafely(ports, candidateInput, meta.cleanupDiagnostics);
   if (!candidate.ok) {
     const finalization = await finalizeAfterExecutionFailure(
       tx,
@@ -99,10 +112,13 @@ async function executeCandidateAndFinalize(params: {
       meta.cleanupDiagnostics,
     );
     return assembleTransactionOutcome(ports, meta, {
-      ...params,
+      workspace: params.workspace,
       baseSha: tx.baseSha,
       worktreePath: tx.worktreePath,
-      receipt: candidate.receipt,
+      step: execution.step,
+      approvals: params.approvals,
+      rawReceipt: candidate.rawReceipt,
+      evidenceReceipt: candidate.evidenceReceipt,
       gateReport: null,
       finalization,
       limitations: baseLimits,
@@ -112,14 +128,17 @@ async function executeCandidateAndFinalize(params: {
   const finalization = await finalizeAfterVerification(
     tx,
     candidate.gateReport,
-    buildCommitMeta(meta.input, params.plan),
+    buildCommitMeta(meta.input, execution.step),
     meta.cleanupDiagnostics,
   );
   return assembleTransactionOutcome(ports, meta, {
-    ...params,
+    workspace: params.workspace,
     baseSha: tx.baseSha,
     worktreePath: tx.worktreePath,
-    receipt: candidate.receipt,
+    step: execution.step,
+    approvals: params.approvals,
+    rawReceipt: candidate.rawReceipt,
+    evidenceReceipt: candidate.evidenceReceipt,
     gateReport: candidate.gateReport,
     finalization,
     limitations: [...baseLimits, ...candidate.gateReport.limitations],
@@ -142,7 +161,7 @@ async function beginAndRunTransaction(
   if (!txResult.ok) {
     return assembleBlockedOutcome(ports, meta, {
       workspace: preflight.workspace,
-      plan: preflight.plan,
+      step: preflight.execution.step,
       approvals: preflight.approvals,
       failure: { code: txResult.error.code, message: txResult.error.message },
       limitations: preflight.limitations,
@@ -155,7 +174,7 @@ async function beginAndRunTransaction(
     tx: txResult.value,
     workspace: preflight.workspace,
     tsconfigPath: preflight.tsconfigPath,
-    plan: preflight.plan,
+    execution: preflight.execution,
     approvals: preflight.approvals,
     baseline,
     baseLimitations: preflight.limitations,
@@ -166,53 +185,44 @@ export async function executeSafeRefactorStep(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
 ): Promise<SafeRefactorOutcome> {
+  const changeAdapter = createRefactoringChangeAdapter(ports);
   const meta: ExecutionContextMeta = {
     evidenceId: (ports.generateEvidenceId ?? defaultEvidenceId)(),
     createdAt: (ports.now ?? (() => new Date()))().toISOString(),
     input,
+    fallbackOperation: input.transform.kind,
+    fallbackTarget: changeAdapter.buildFallbackTarget(input),
     cleanupDiagnostics: [],
   };
 
-  const preflight = await runPreflightCheck(ports, input, meta.cleanupDiagnostics);
+  const preflight = await runPreflightCheck(ports, changeAdapter, input, meta.cleanupDiagnostics);
   if (!preflight.ok) {
+    if (preflight.failureKind === "failed") {
+      return assembleBaselineFailedOutcome(ports, meta, {
+        workspace: preflight.workspace,
+        step: preflight.step,
+        approvals: preflight.approvals,
+        failure: preflight.failure,
+        limitations: preflight.limitations,
+      });
+    }
     return assembleBlockedOutcome(ports, meta, {
       workspace: preflight.workspace,
-      plan: preflight.plan,
+      step: preflight.step,
       approvals: preflight.approvals,
       failure: preflight.failure,
-      limitations: [],
+      limitations: preflight.limitations,
     });
   }
 
-  if (input.dryRun === true) {
+  if (input.dryRun === true || preflight.baseline === null) {
     return assembleDryRunOutcome(ports, meta, {
       workspace: preflight.workspace,
-      plan: preflight.plan,
+      step: preflight.execution.step,
       approvals: preflight.approvals,
       limitations: preflight.limitations,
     });
   }
 
-  const baselineResult = captureBaselineEvidence(
-    ports,
-    {
-      targetPath: input.targetPath,
-      tsconfigPath: preflight.tsconfigPath,
-      ...(input.publicApiEntryFiles !== undefined
-        ? { publicApiEntryFiles: input.publicApiEntryFiles }
-        : {}),
-    },
-    meta.cleanupDiagnostics,
-  );
-  if (!baselineResult.ok) {
-    return assembleBaselineFailedOutcome(ports, meta, {
-      workspace: preflight.workspace,
-      plan: preflight.plan,
-      approvals: preflight.approvals,
-      failure: baselineResult.failure,
-      limitations: preflight.limitations,
-    });
-  }
-
-  return beginAndRunTransaction(ports, meta, preflight, baselineResult.baseline);
+  return beginAndRunTransaction(ports, meta, preflight, preflight.baseline);
 }

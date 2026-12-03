@@ -11,7 +11,7 @@ import {
   generateRefactorPlanWireSchema,
   getEvidenceArgsSchema,
   getEvidenceWireSchema,
-} from "../schemas.js";
+} from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
 import { executeCachedRead } from "./readCacheHelper.js";
 

@@ -18,6 +18,39 @@
 | M7 | 语义重命名（`renameSymbol`）与重构闭环补全 | 已完成 | 129 模块 0 架构违规、131 项测试（含跨文件语义重命名、别名/属性简写/防误改、作用域冲突/动态反射/PublicApiGate 拦截回滚与 CLI `refactor rename` 真实临时 Git 仓库 E2E）及完整 `npm run check` 全部通过 |
 | M8 | 薄 MCP Server 适配器与协议 E2E 闭环 | 已完成 | 150 模块 0 架构违规、139 项测试（含 LRU 只读缓存/脏工作树绕过/写互斥单测，以及官方 MCP SDK `InMemoryTransport` + `StdioClientTransport` 8 工具协议全闭环、高噪 `console.log` 零污染、并发 `WORKSPACE_BUSY` 与 `npm run clean && npm run check`）全部通过 |
 | M9 | 客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口 | 已完成 | 160 模块 0 架构违规、151 项测试（含安全 `setup` 单测/FS/CLI E2E）、`npm pack --dry-run` 洁净校验、本仓库自分析（0 环 0 unknown）+ 临时副本正负向真实 Dogfooding、`src/modules/refactoring/` 人工架构审查与 `npm ci && npm run clean && npm run check` 全绿 |
+| M10 | 纯结构整备：事务/证据层解耦、主仓会话合并与高压入口预防性拆分 | 已完成 | 169 模块 0 架构违规、160 项测试（零削弱断言 + 4 项新增行为型/脱敏单测）、`workflows/evidence` 零依赖 `modules/refactoring`、所有新建/改造生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M10：纯结构整备——事务/证据层解耦、主仓会话合并与高压入口预防性拆分
+
+### 交付范围
+- **零新增业务功能 / CLI 子命令 / MCP 工具**，零修改 `src/modules/refactoring/`、`.dependency-cruiser.cjs`、`eslint.config.js`、`tsconfig.json`。
+- **`src/workflows/evidence/` 彻底解耦 `modules/refactoring` 与脱敏器拆分**：
+  - `types.ts` 移除 `TransformReceipt` 导入，定义自包含 `EvidenceOperationKind`（`"moveSymbol" | "renameSymbol" | "verifiedPatch" | "rollback"`）、`EvidenceAppliedFileSummary`、`EvidenceReceiptSummary` 与多文件兼容 `EvidenceTargetSummary`（`symbolId: string | null`、`touchedFiles`、`summaryLabel`），`EvidenceSummaryItem.symbolId` 放宽为 `string | null`；
+  - 将原 305 行 `evidenceSanitizer.ts` 拆分为 `pathRedactor.ts`（42 有效行，专注 `worktreePath`/`workspaceRoot` 与 Windows/UNC/POSIX 绝对路径脱敏）、`verificationSanitizer.ts`（114 有效行，专注 `VerificationReport` 白名单投影与脱敏）与 `evidenceSanitizer.ts`（145 有效行，覆盖 `EvidenceReceiptSummary.details` 与 `EvidenceTargetSummary.summaryLabel` 字符串脱敏及非法字段剥离）。
+- **`src/workflows/execute-safe-step/` OCP 变换抽象与单会话合并**：
+  - 新建 `changeAdapter.ts`（204 有效行）：定义 `PreparedChangeStep` / `PreparedChangeExecution` 与 `createRefactoringChangeAdapter(ports)`，将 `moveSymbol`/`renameSymbol` 规划、审批匹配、默认提交信息、回执投影与 Worktree 应用收口隔离；
+  - `approvalVerifier.ts`、`baselineCapture.ts`、`preflightCheck.ts`、`candidateRunner.ts`、`transactionFinalizer.ts`、`evidenceRecorder.ts`、`outcomeAssembler.ts` 与 `executeSafeRefactorStep.ts` 均零直接导入 `modules/refactoring/public.ts` 且移除全部变换类型分支；
+  - `baselineCapture.ts` 合并主工作区 `scanUnknowns` + `verifyBlockingUnknownApprovals` + 基线采集为单次只读 `AnalysisSession`：审批阻断与 `dryRun: true` 严格短路（0 次调用 `collectTypeDiagnostics`/`capturePublicApi`），保持预检失败 `blocked` 与基线采集失败 `failed` 原语义，且在 `finally` 释放后再进入 `sandboxManager.begin()`。
+- **TS 内存卫生与高压入口预防性拆分**：
+  - `src/platform/ts-project/managedTsProject.ts`：`releaseProjectResources` 对每个 `sourceFile` 先 `forget()` 再 `removeSourceFile()`；
+  - `src/adapters/mcp/schemas.ts`（原 247 行）删除并拆分为 `src/adapters/mcp/schemas/{common,workspaceSchemas,symbolSchemas,planAndEvidenceSchemas,refactorSchemas,index}.ts`（显式具名重导出，更新全部 MCP tools 为 NodeNext 合法路径 `../schemas/index.js`）；
+  - `src/adapters/cli/runCli.ts`（原 309 行）抽离 `src/adapters/cli/analysisCommands.ts`（210 有效行），`runCli.ts` 回归 81 有效行纯命令装配器。
+- **新增测试**：
+  - `tests/workflows/execute-safe-step/executeSafeRefactorStep.unit.test.ts` 新增 3 项行为型 Fake 测试（非 `dryRun` 主仓会话严格 1 次且先于 `sandbox.begin` 释放；`dryRun` 与 `BLOCKING_UNKNOWN_REQUIRES_APPROVAL` 严格 0 次调用诊断与 Public API 采集；基线采集异常保持 `failed` 语义并释放会话）；
+  - `tests/workflows/evidence/inMemoryEvidenceStore.test.ts` 新增 1 项自包含 `EvidenceReceiptSummary`（含 `details` 字符串脱敏与非法字段剔除）及多文件 `symbolId: null` 目标摘要测试。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (169 modules, 847 dependencies)；`workflows/evidence` 零依赖 `modules/refactoring`；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（所有新建/改造生产文件均 ≤ 240 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 34 files, 160 passed（零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

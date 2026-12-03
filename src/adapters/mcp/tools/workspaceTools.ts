@@ -12,8 +12,8 @@ import {
   dependencySummaryWireSchema,
   openWorkspaceArgsSchema,
   openWorkspaceWireSchema,
-} from "../schemas.js";
-import type { DependencySummaryArgs } from "../schemas.js";
+} from "../schemas/index.js";
+import type { DependencySummaryArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
 import { executeCachedRead } from "./readCacheHelper.js";
 

@@ -1,33 +1,33 @@
-import type { UnknownScanReport } from "../../modules/analysis/public.js";
-import type { PublicExportRenamePolicy, TransformPlan } from "../../modules/refactoring/public.js";
-import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
+import { inspectMainWorkspaceInSingleSession } from "./baselineCapture.js";
+import type { BaselineEvidence } from "./baselineCapture.js";
 import type {
-  ApprovalVerificationSummary,
-  CleanupDiagnostic,
-} from "../evidence/index.js";
-import { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
+  PreparedChangeExecution,
+  PreparedChangeStep,
+  RefactoringChangeAdapter,
+} from "./changeAdapter.js";
 import type { ExecuteSafeRefactorPorts } from "./ports.js";
-import type {
-  ExecuteSafeRefactorStepInput,
-  SafeRefactorFailureDetail,
-} from "./types.js";
+import type { ExecuteSafeRefactorStepInput, SafeRefactorFailureDetail } from "./types.js";
 
 export type PreflightResult =
   | {
       readonly ok: true;
       readonly workspace: WorkspaceDescriptor;
       readonly tsconfigPath: WorkspacePath;
-      readonly plan: TransformPlan;
+      readonly execution: PreparedChangeExecution;
       readonly approvals: readonly ApprovalVerificationSummary[];
       readonly limitations: readonly string[];
+      readonly baseline: BaselineEvidence | null;
     }
   | {
       readonly ok: false;
+      readonly failureKind: "blocked" | "failed";
       readonly workspace: WorkspaceDescriptor | null;
-      readonly plan: TransformPlan | null;
+      readonly step: PreparedChangeStep | null;
       readonly approvals: readonly ApprovalVerificationSummary[];
+      readonly limitations: readonly string[];
       readonly failure: SafeRefactorFailureDetail;
     };
 
@@ -124,84 +124,9 @@ async function inspectAndValidateWorkspace(
   return { ok: true, workspace, tsconfigPath: workspace.tsconfigPath };
 }
 
-function scanUnknownsInFreshSession(
-  ports: ExecuteSafeRefactorPorts,
-  targetPath: string,
-  tsconfigPath: WorkspacePath,
-  cleanupDiagnostics: CleanupDiagnostic[],
-):
-  | { readonly ok: true; readonly report: UnknownScanReport }
-  | { readonly ok: false; readonly failure: SafeRefactorFailureDetail } {
-  const opened = ports.openAnalysisSession({ targetPath, tsconfigPath });
-  if (!opened.ok) {
-    return {
-      ok: false,
-      failure: { code: opened.error.code, message: opened.error.message },
-    };
-  }
-
-  const session = opened.value;
-  try {
-    return { ok: true, report: session.scanUnknowns() };
-  } finally {
-    try {
-      session.dispose();
-    } catch (disposeError: unknown) {
-      const detail =
-        disposeError instanceof Error ? disposeError.message : "Unknown session dispose failure.";
-      cleanupDiagnostics.push({
-        stage: "baseline_session_dispose",
-        severity: "warning",
-        message: `Preflight analysis session dispose failed: ${detail}`,
-      });
-    }
-  }
-}
-
-function resolveRenamePublicExportPolicy(
-  input: ExecuteSafeRefactorStepInput,
-  requestedPolicy: PublicExportRenamePolicy | undefined,
-): PublicExportRenamePolicy {
-  const verificationPolicy = input.verificationPolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
-  const publicApiGateActive =
-    verificationPolicy.gates.public_api.enabled && verificationPolicy.gates.public_api.required;
-  if (!publicApiGateActive) {
-    return "block";
-  }
-  return requestedPolicy ?? "defer_to_gate";
-}
-
-function planTransformForPreflight(
-  ports: ExecuteSafeRefactorPorts,
-  input: ExecuteSafeRefactorStepInput,
-  tsconfigPath: WorkspacePath,
-) {
-  if (input.transform.kind === "moveSymbol") {
-    return ports.planMoveSymbol({
-      workspaceRoot: input.targetPath,
-      tsconfigPath,
-      symbolId: input.transform.symbolId,
-      targetPath: input.transform.targetFile,
-      ...(input.transform.preserveReExport !== undefined
-        ? { preserveReExport: input.transform.preserveReExport }
-        : {}),
-    });
-  }
-
-  return ports.planRenameSymbol({
-    workspaceRoot: input.targetPath,
-    tsconfigPath,
-    symbolId: input.transform.symbolId,
-    newName: input.transform.newName,
-    publicExportPolicy: resolveRenamePublicExportPolicy(input, input.transform.publicExportPolicy),
-    ...(input.publicApiEntryFiles !== undefined
-      ? { publicApiEntryFiles: input.publicApiEntryFiles }
-      : {}),
-  });
-}
-
 export async function runPreflightCheck(
   ports: ExecuteSafeRefactorPorts,
+  changeAdapter: RefactoringChangeAdapter,
   input: ExecuteSafeRefactorStepInput,
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<PreflightResult> {
@@ -209,52 +134,51 @@ export async function runPreflightCheck(
   if (!validated.ok) {
     return {
       ok: false,
+      failureKind: "blocked",
       workspace: validated.workspace,
-      plan: null,
+      step: null,
       approvals: [],
+      limitations: [],
       failure: validated.failure,
     };
   }
 
-  const planResult = planTransformForPreflight(ports, input, validated.tsconfigPath);
-  if (!planResult.ok) {
+  const prepared = changeAdapter.prepare(input, validated.tsconfigPath);
+  if (!prepared.ok) {
     return {
       ok: false,
+      failureKind: "blocked",
       workspace: validated.workspace,
-      plan: null,
+      step: null,
       approvals: [],
-      failure: { code: planResult.error.code, message: planResult.error.message },
+      limitations: [],
+      failure: prepared.error,
     };
   }
 
-  const unknownScan = scanUnknownsInFreshSession(
+  const inspection = inspectMainWorkspaceInSingleSession(
     ports,
-    input.targetPath,
-    validated.tsconfigPath,
+    {
+      targetPath: input.targetPath,
+      tsconfigPath: validated.tsconfigPath,
+      step: prepared.value.step,
+      approvals: input.approvals ?? [],
+      dryRun: input.dryRun === true,
+      ...(input.publicApiEntryFiles !== undefined
+        ? { publicApiEntryFiles: input.publicApiEntryFiles }
+        : {}),
+    },
     cleanupDiagnostics,
   );
-  if (!unknownScan.ok) {
+  if (!inspection.ok) {
     return {
       ok: false,
+      failureKind: inspection.failureKind,
       workspace: validated.workspace,
-      plan: planResult.value,
-      approvals: [],
-      failure: unknownScan.failure,
-    };
-  }
-
-  const approvalCheck = verifyBlockingUnknownApprovals({
-    plan: planResult.value,
-    unknowns: unknownScan.report.items,
-    approvals: input.approvals ?? [],
-  });
-  if (!approvalCheck.approved && approvalCheck.failure !== null) {
-    return {
-      ok: false,
-      workspace: validated.workspace,
-      plan: planResult.value,
-      approvals: approvalCheck.evaluations,
-      failure: approvalCheck.failure,
+      step: prepared.value.step,
+      approvals: inspection.approvals,
+      limitations: inspection.limitations,
+      failure: inspection.failure,
     };
   }
 
@@ -262,8 +186,9 @@ export async function runPreflightCheck(
     ok: true,
     workspace: validated.workspace,
     tsconfigPath: validated.tsconfigPath,
-    plan: planResult.value,
-    approvals: approvalCheck.evaluations,
-    limitations: unknownScan.report.limitations,
+    execution: prepared.value,
+    approvals: inspection.approvals,
+    limitations: inspection.limitations,
+    baseline: inspection.baseline,
   };
 }

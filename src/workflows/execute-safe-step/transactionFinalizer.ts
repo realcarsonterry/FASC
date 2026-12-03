@@ -1,4 +1,3 @@
-import type { TransformPlan } from "../../modules/refactoring/public.js";
 import type {
   CommitOutcome,
   ManualRecoveryInfo,
@@ -9,12 +8,14 @@ import type {
   VerificationDecision,
   VerificationReport,
 } from "../../modules/verification/public.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { CleanupDiagnostic } from "../evidence/index.js";
 import type { SafeRefactorTransactionPort } from "./ports.js";
 import type { SafeRefactorErrorCode, SafeRefactorFailureDetail } from "./types.js";
 
 export interface CommitMetadataInput {
-  readonly plan: TransformPlan;
+  readonly stagedPaths: readonly WorkspacePath[];
+  readonly defaultCommitMessage: string;
   readonly commitMessage?: string;
   readonly authorName?: string;
   readonly authorEmail?: string;
@@ -22,11 +23,7 @@ export interface CommitMetadataInput {
 }
 
 export type TransactionFinalizationResult =
-  | {
-      readonly kind: "committed";
-      readonly mergedCommitSha: string;
-      readonly transactionState: "committed";
-    }
+  | { readonly kind: "committed"; readonly mergedCommitSha: string; readonly transactionState: "committed" }
   | {
       readonly kind: "committed_with_cleanup_warning";
       readonly mergedCommitSha: string;
@@ -58,32 +55,18 @@ function mapDecisionToErrorCode(decision: VerificationDecision): SafeRefactorErr
   }
 }
 
-function buildDefaultCommitMessage(plan: TransformPlan): string {
-  if (plan.operation === "moveSymbol") {
-    return `refactor: move ${plan.symbolName} from ${plan.sourceFile} to ${plan.targetFile}`;
-  }
-  return `refactor: rename ${plan.symbolName} to ${plan.newName} in ${plan.sourceFile}`;
-}
-
 function extractManualRecovery(state: SandboxTransactionState): ManualRecoveryInfo | null {
   if (state.status === "committed_with_cleanup_pending") {
     return state.manualRecovery;
   }
-  if (state.status === "failed") {
-    return state.manualRecovery ?? null;
-  }
-  return null;
+  return state.status === "failed" ? (state.manualRecovery ?? null) : null;
 }
 
 function checkAlreadyCommitted(
   state: SandboxTransactionState,
 ): TransactionFinalizationResult | null {
   if (state.status === "committed") {
-    return {
-      kind: "committed",
-      mergedCommitSha: state.mergedCommitSha,
-      transactionState: "committed",
-    };
+    return { kind: "committed", mergedCommitSha: state.mergedCommitSha, transactionState: "committed" };
   }
   if (state.status === "committed_with_cleanup_pending") {
     return {
@@ -128,19 +111,10 @@ async function rollbackPreservingPrimaryError(
     const rolledBackState = rollbackResult.value;
     if (rolledBackState.status === "rolled_back") {
       for (const warning of rolledBackState.cleanupWarnings) {
-        cleanupDiagnostics.push({
-          stage: "sandbox_rollback",
-          severity: "warning",
-          message: warning,
-        });
+        cleanupDiagnostics.push({ stage: "sandbox_rollback", severity: "warning", message: warning });
       }
     }
-
-    return {
-      kind: "rolled_back",
-      transactionState: rolledBackState.status,
-      failure: primaryFailure,
-    };
+    return { kind: "rolled_back", transactionState: rolledBackState.status, failure: primaryFailure };
   } catch (rollbackError: unknown) {
     const detail =
       rollbackError instanceof Error ? rollbackError.message : "Unknown rollback exception.";
@@ -190,10 +164,7 @@ async function handleCommitOutcome(
 
   return rollbackPreservingPrimaryError(
     tx,
-    {
-      code: "MERGE_CONFLICT",
-      message: outcome.state.reason,
-    },
+    { code: "MERGE_CONFLICT", message: outcome.state.reason },
     cleanupDiagnostics,
   );
 }
@@ -207,24 +178,20 @@ export async function finalizeAfterVerification(
   if (gateReport.decision !== "safe_to_commit") {
     return rollbackPreservingPrimaryError(
       tx,
-      {
-        code: mapDecisionToErrorCode(gateReport.decision),
-        message: gateReport.decisionReason,
-      },
+      { code: mapDecisionToErrorCode(gateReport.decision), message: gateReport.decisionReason },
       cleanupDiagnostics,
     );
   }
 
   tx.markVerified();
-  const stagedPaths = commitMeta.plan.fileChanges.map((change) => change.file);
   const commitMessage =
     commitMeta.commitMessage !== undefined && commitMeta.commitMessage.trim().length > 0
       ? commitMeta.commitMessage.trim()
-      : buildDefaultCommitMessage(commitMeta.plan);
+      : commitMeta.defaultCommitMessage;
 
   try {
     const commitResult = await tx.commit({
-      stagedPaths,
+      stagedPaths: commitMeta.stagedPaths,
       commitMessage,
       ...(commitMeta.authorName !== undefined ? { authorName: commitMeta.authorName } : {}),
       ...(commitMeta.authorEmail !== undefined ? { authorEmail: commitMeta.authorEmail } : {}),
@@ -234,10 +201,7 @@ export async function finalizeAfterVerification(
     if (!commitResult.ok) {
       return rollbackPreservingPrimaryError(
         tx,
-        {
-          code: commitResult.error.code,
-          message: commitResult.error.message,
-        },
+        { code: commitResult.error.code, message: commitResult.error.message },
         cleanupDiagnostics,
       );
     }
@@ -248,10 +212,7 @@ export async function finalizeAfterVerification(
       commitError instanceof Error ? commitError.message : "Unexpected commit exception.";
     return rollbackPreservingPrimaryError(
       tx,
-      {
-        code: "UNEXPECTED_EXECUTION_ERROR",
-        message: detail,
-      },
+      { code: "UNEXPECTED_EXECUTION_ERROR", message: detail },
       cleanupDiagnostics,
     );
   }

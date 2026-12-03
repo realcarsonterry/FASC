@@ -48,9 +48,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M9）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；跨模块业务编排统一经由 `workflows/` 与窄端口协调；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M10）：**无**（`modules/workspace`、`modules/analysis`、`modules/refactoring`、`modules/sandbox` 与 `modules/verification` 彼此零直接耦合；`workflows/evidence` 已完全断开对 `modules/refactoring` 的依赖；跨模块业务编排统一经由 `workflows/` 与窄端口协调；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M9）
+### 当前真实模块依赖图（M10）
 
 ```mermaid
 flowchart LR
@@ -94,7 +94,6 @@ flowchart LR
   wfVerify -. "type-only" .-> anPub
   wfVerify --> vfPub
   wfEvidence -. "type-only" .-> wsPub
-  wfEvidence -. "type-only" .-> rfPub
   wfEvidence -. "type-only" .-> sbPub
   wfEvidence -. "type-only" .-> vfPub
   wfSafeStep --> wfEvidence
@@ -145,7 +144,7 @@ flowchart LR
     - `fs/workspaceBoundary.ts` + `fs/atomicWrite.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验、边界内安全建目录、临时文件原子写入与 UTF-8 SHA-256 内容指纹）；
     - `process/`（`runProcess.ts` + `envSanitizer.ts` + `killProcessTree.ts`：`spawn(..., { shell: false })`、超时/AbortSignal 强杀整棵进程树、stdout/stderr 独立字节上限截断、最小环境变量白名单隔离）；
     - `git-cli/`（`gitClient.ts` + `gitCommandRunner.ts` + `gitParsers.ts` + 已收口至 `platform/process` 的 `readGitRevision.ts`：纯参数数组 Git 封装，含 `--untracked-files=all -z` 解析、detached HEAD 检测、显式路径暂存、`--no-verify` 提交、ff-only 合并与安全删分支）；
-    - `ts-project/`（单次隔离 `ts-morph` Project、白名单语义 `compilerOptions` 指纹、路径脱敏、顶层声明 `SymbolId` 注册与反查、写后内存 AST 语法诊断 `syntaxVerifier.ts`）；
+    - `ts-project/`（单次隔离 `ts-morph` Project、释放时 `sourceFile.forget()` + `removeSourceFile()` 内存卫生、白名单语义 `compilerOptions` 指纹、路径脱敏、顶层声明 `SymbolId` 注册与反查、写后内存 AST 语法诊断 `syntaxVerifier.ts`）；
     - `config/`（`clientPaths.ts`、`fileClientConfigStore.ts`：已核实客户端 `claude`/`cursor` 跨平台默认路径解析、备份复制与临时文件原子替换）。
   - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）。
   - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、`ResidualUnknown`、自底向上微重构规划算法 `buildRefactorPlan`）+ 适配器层（依赖图、盲区扫描、顶层符号列表、TS Language Service 语义 `findReferences`、跨目录逐字节一致 Public API 快照、TS Compiler API 结构化诊断）+ `AnalysisSession`。
@@ -162,12 +161,12 @@ flowchart LR
     - 三道独立门禁与流水线（`ports.ts` 结构化窄端口、`gates/typeCheckGate.ts`、`gates/publicApiGate.ts`、`gates/projectTestScriptInspector.ts` + `gates/projectTestGate.ts` 跨平台无 shell `npm-cli.js` 定位与 `platform/process` 受控执行、`verificationPipeline.ts` 顺序调度/fail-fast 短路/异常隔离，唯一公开出口 `public.ts`）。
   - `src/workflows/`：
     - `analyze-workspace/`、`inspect-symbols/`、`plan-refactor/` 与 `verify-workspace/` 窄端口编排，单会话独占 + `finally` 幂等释放且不覆盖业务主异常；
-    - `evidence/`：轻量有界内存 Evidence 子域（`EvidenceStorePort`、`InMemoryEvidenceStore` 支持可配置 `maxEntries` 与 `fifo`/`lru` 淘汰、`schemaVersion: "1.0"`、双路径 `workspaceRoot`/`worktreePath` 脱敏且严禁存源码与环境变量值）；
-    - `execute-safe-step/`：安全重构事务闭环（极薄协调器 `executeSafeRefactorStep` + `preflightCheck` / `approvalVerifier` / `baselineCapture` / `candidateRunner` / `transactionFinalizer` / `evidenceRecorder` / `outcomeAssembler`，通过判别联合 `transform` (`moveSymbol` | `renameSymbol`) 统一复用 Preflight / Sandbox / Verification / Evidence 管线，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）；
+    - `evidence/`：轻量有界内存 Evidence 子域（零依赖 `modules/refactoring`，自包含 `EvidenceReceiptSummary` 与多文件兼容 `EvidenceTargetSummary`、`EvidenceStorePort`、`InMemoryEvidenceStore` 支持可配置 `maxEntries` 与 `fifo`/`lru` 淘汰、`schemaVersion: "1.0"`，`pathRedactor.ts` + `verificationSanitizer.ts` + `evidenceSanitizer.ts` 实现双路径 `workspaceRoot`/`worktreePath` 脱敏与白名单结构投影，严禁存源码与环境变量值）；
+    - `execute-safe-step/`：安全重构事务闭环（薄协调器 `executeSafeRefactorStep` + OCP 通用变换适配 `changeAdapter.ts` (`PreparedChangeStep` / `PreparedChangeExecution`) + `preflightCheck` / `approvalVerifier` / `baselineCapture`（单次主工作区只读会话，`dryRun` 与未通过审批严格短路不跑基线诊断/Public API，并在 `sandbox.begin()` 前幂等释放） / `candidateRunner` / `transactionFinalizer` / `evidenceRecorder` / `outcomeAssembler`，事务协作者零直接导入 `modules/refactoring`，严格保证 `prepared -> executing -> verified -> committing` 状态转移与 `dispose(candidateProject) -> commit/rollback(sandbox) -> saveEvidence` 顺序，`committed_with_cleanup_warning` 永不误报回滚）；
     - `setup/`：通过窄端口 `ClientConfigStorePort`（零 `node:fs` 依赖）实现字符串感知 JSONC 检测、无损保留其他 `mcpServers`/顶层字段、已有冲突项 `EXISTING_ENTRY_CONFLICT` 防覆写、严格零写 `--dry-run` 与多目标逐项 `planned/written/skipped/failed` 报告。
   - `src/adapters/cli/`、`src/adapters/mcp/` + `src/composition/`：
-    - 薄 `commander` + `zod` CLI（`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move ...` / `refactor rename ...` / `setup --client ...` / `serve`），`serve` 通过组合根注入回调启动 MCP stdio server，保持 `adapters/cli` 与 `adapters/mcp` 零相互导入；
-    - 薄 `@modelcontextprotocol/sdk` + `zod` MCP 适配器（`server.ts`、`readCache.ts`、`concurrencyGuard.ts`、`responseFormatter.ts`、`schemas.ts`、`tools/readCacheHelper.ts`、`tools/workspaceTools.ts`、`tools/symbolTools.ts`、`tools/planAndEvidenceTools.ts`、`tools/refactorTool.ts` 与显式出口 `index.ts`），提供 8 个只读/写工具、显式实例化有界 LRU 只读分析缓存（绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树绕过缓存，写提交后立即失效，shutdown 清空）、同工作区写互斥（`WORKSPACE_BUSY`）+ 跨工作区并发上限与 `AbortSignal` 取消传播、`stdout` 100% 协议纯净与 `stderr` 脱敏日志；
+    - 薄 `commander` + `zod` CLI（`runCli.ts` 极薄装配 + `analysisCommands.ts`、`refactorCommand.ts`、`setupCommand.ts`：`doctor` / `analyze [--json]` / `plan [--json]` / `verify [--allow-exec] [--json]` / `refactor move ...` / `refactor rename ...` / `setup --client ...` / `serve`），`serve` 通过组合根注入回调启动 MCP stdio server，保持 `adapters/cli` 与 `adapters/mcp` 零相互导入；
+    - 薄 `@modelcontextprotocol/sdk` + `zod` MCP 适配器（`server.ts`、`readCache.ts`、`concurrencyGuard.ts`、`responseFormatter.ts`、`schemas/{common,workspaceSchemas,symbolSchemas,planAndEvidenceSchemas,refactorSchemas,index}.ts`、`tools/readCacheHelper.ts`、`tools/workspaceTools.ts`、`tools/symbolTools.ts`、`tools/planAndEvidenceTools.ts`、`tools/refactorTool.ts` 与显式出口 `index.ts`），提供 8 个只读/写工具、显式实例化有界 LRU 只读分析缓存（绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树绕过缓存，写提交后立即失效，shutdown 清空）、同工作区写互斥（`WORKSPACE_BUSY`）+ 跨工作区并发上限与 `AbortSignal` 取消传播、`stdout` 100% 协议纯净与 `stderr` 脱敏日志；
     - `composition/cliEntry.ts`（`refact-mcp` bin）与 `composition/mcpEntry.ts`（`refact-mcp-server` bin）共享同一 `createApplication()`，维持组合根单向装配边界。
 
 ---

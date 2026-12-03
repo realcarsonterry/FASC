@@ -1,4 +1,3 @@
-import type { TransformReceipt } from "../../modules/refactoring/public.js";
 import type {
   ManualRecoveryInfo,
   SandboxTransactionStatus,
@@ -17,7 +16,7 @@ export const MAX_EVIDENCE_LIST_LIMIT = 100;
 
 export type EvidenceEvictionPolicy = "fifo" | "lru";
 
-export type EvidenceOperationKind = "moveSymbol" | "renameSymbol";
+export type EvidenceOperationKind = "moveSymbol" | "renameSymbol" | "verifiedPatch" | "rollback";
 
 export type EvidenceOutcomeStatus =
   | "dry_run_ready"
@@ -60,12 +59,33 @@ export interface EvidenceFailureDetail {
   readonly message: string;
 }
 
+export interface EvidenceAppliedFileSummary {
+  readonly file: WorkspacePath;
+  readonly kind: "created" | "modified" | "deleted";
+  readonly beforeFingerprint: string | null;
+  readonly afterFingerprint: string | null;
+}
+
+export type EvidenceReceiptDetailValue = string | number | boolean | null;
+
+export interface EvidenceReceiptSummary {
+  readonly schemaVersion: typeof EVIDENCE_SCHEMA_VERSION;
+  readonly operation: EvidenceOperationKind;
+  readonly planFingerprint: string;
+  readonly appliedFiles: readonly EvidenceAppliedFileSummary[];
+  readonly untouchedFilesCount: number;
+  readonly syntaxVerified: boolean;
+  readonly details: Readonly<Record<string, EvidenceReceiptDetailValue>>;
+}
+
 export interface EvidenceTargetSummary {
-  readonly symbolId: string;
+  readonly symbolId: string | null;
   readonly sourceFile: WorkspacePath | null;
   readonly targetFile: WorkspacePath | null;
   readonly preserveReExport: boolean | null;
   readonly newName?: string | null;
+  readonly touchedFiles?: readonly WorkspacePath[];
+  readonly summaryLabel?: string;
 }
 
 export interface PathSanitizationContext {
@@ -88,7 +108,7 @@ export interface RefactorEvidenceRecord {
   readonly mergedCommitSha: string | null;
   readonly planFingerprint: string | null;
   readonly approvalsEvaluated: readonly ApprovalVerificationSummary[];
-  readonly transformReceipt: TransformReceipt | null;
+  readonly transformReceipt: EvidenceReceiptSummary | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus | null;
   readonly manualRecovery: ManualRecoveryInfo | null;
@@ -105,7 +125,7 @@ export interface EvidenceSummaryItem {
   readonly operation: EvidenceOperationKind;
   readonly dryRun: boolean;
   readonly outcome: EvidenceOutcomeStatus;
-  readonly symbolId: string;
+  readonly symbolId: string | null;
   readonly sourceFile: WorkspacePath | null;
   readonly targetFile: WorkspacePath | null;
   readonly planFingerprint: string | null;

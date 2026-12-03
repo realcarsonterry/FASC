@@ -1,15 +1,22 @@
 import type { ResidualUnknown } from "../../modules/analysis/public.js";
-import type { TransformPlan } from "../../modules/refactoring/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary } from "../evidence/index.js";
 import type {
   SafeRefactorErrorCode,
   SafeRefactorFailureDetail,
   UnknownApprovalRecord,
+  UnknownApprovalScope,
 } from "./types.js";
 
+export interface ApprovalTargetStep {
+  readonly affectedFiles: readonly WorkspacePath[];
+  readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
+  matchesApprovalScope(scope: UnknownApprovalScope): boolean;
+  describeScope(): string;
+}
+
 export interface VerifyBlockingUnknownsInput {
-  readonly plan: TransformPlan;
+  readonly step: ApprovalTargetStep;
   readonly unknowns: readonly ResidualUnknown[];
   readonly approvals: readonly UnknownApprovalRecord[];
 }
@@ -20,45 +27,19 @@ export interface ApprovalVerificationResult {
   readonly failure: SafeRefactorFailureDetail | null;
 }
 
-function getExpectedFileFingerprint(plan: TransformPlan, file: WorkspacePath): string | null {
-  if (Object.prototype.hasOwnProperty.call(plan.expectedFileFingerprints, file)) {
-    return plan.expectedFileFingerprints[file] ?? null;
+function getExpectedFileFingerprint(step: ApprovalTargetStep, file: WorkspacePath): string | null {
+  if (Object.prototype.hasOwnProperty.call(step.expectedFileFingerprints, file)) {
+    return step.expectedFileFingerprints[file] ?? null;
   }
-  return file === plan.sourceFile ? plan.sourceFingerprint : null;
-}
-
-function matchesApprovalScope(approval: UnknownApprovalRecord, plan: TransformPlan): boolean {
-  if (approval.scope.operation !== plan.operation) {
-    return false;
-  }
-  if (
-    approval.scope.symbolId !== plan.symbolId ||
-    approval.scope.sourceFile !== plan.sourceFile
-  ) {
-    return false;
-  }
-  if (plan.operation === "moveSymbol" && approval.scope.operation === "moveSymbol") {
-    return approval.scope.targetFile === plan.targetFile;
-  }
-  if (plan.operation === "renameSymbol" && approval.scope.operation === "renameSymbol") {
-    return approval.scope.newName === plan.newName;
-  }
-  return false;
-}
-
-function describePlanScope(plan: TransformPlan): string {
-  if (plan.operation === "moveSymbol") {
-    return `${plan.operation} ${plan.symbolId} ${plan.sourceFile} -> ${plan.targetFile}`;
-  }
-  return `${plan.operation} ${plan.symbolId} ${plan.sourceFile} (${plan.symbolName} -> ${plan.newName})`;
+  return null;
 }
 
 function evaluateSingleUnknown(
   unknown: ResidualUnknown,
-  plan: TransformPlan,
+  step: ApprovalTargetStep,
   approvalByUnknownId: ReadonlyMap<string, UnknownApprovalRecord>,
 ): { readonly summary: ApprovalVerificationSummary; readonly errorCode: SafeRefactorErrorCode | null } {
-  const expectedFingerprint = getExpectedFileFingerprint(plan, unknown.file);
+  const expectedFingerprint = getExpectedFileFingerprint(step, unknown.file);
   const approval = approvalByUnknownId.get(unknown.id);
 
   if (approval === undefined) {
@@ -87,14 +68,14 @@ function evaluateSingleUnknown(
     };
   }
 
-  if (!matchesApprovalScope(approval, plan)) {
+  if (!step.matchesApprovalScope(approval.scope)) {
     return {
       summary: {
         unknownId: unknown.id,
         file: unknown.file,
         status: "scope_mismatch",
         expectedFingerprint,
-        reason: `Approval for '${unknown.id}' does not match operation scope (${describePlanScope(plan)}).`,
+        reason: `Approval for '${unknown.id}' does not match operation scope (${step.describeScope()}).`,
       },
       errorCode: "APPROVAL_SCOPE_MISMATCH",
     };
@@ -131,7 +112,7 @@ function evaluateSingleUnknown(
 export function verifyBlockingUnknownApprovals(
   input: VerifyBlockingUnknownsInput,
 ): ApprovalVerificationResult {
-  const affectedFiles = new Set<WorkspacePath>(input.plan.fileChanges.map((item) => item.file));
+  const affectedFiles = new Set<WorkspacePath>(input.step.affectedFiles);
   const associatedBlocking = input.unknowns.filter(
     (item) => item.severity === "blocking" && affectedFiles.has(item.file),
   );
@@ -151,7 +132,7 @@ export function verifyBlockingUnknownApprovals(
   let firstFailure: SafeRefactorFailureDetail | null = null;
 
   for (const unknown of associatedBlocking) {
-    const evaluated = evaluateSingleUnknown(unknown, input.plan, approvalByUnknownId);
+    const evaluated = evaluateSingleUnknown(unknown, input.step, approvalByUnknownId);
     evaluations.push(evaluated.summary);
     if (evaluated.errorCode !== null && firstFailure === null) {
       firstFailure = {

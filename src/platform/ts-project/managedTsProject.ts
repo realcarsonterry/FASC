@@ -76,6 +76,7 @@ function releaseProjectResources(project: Project | null): void {
     return;
   }
   for (const sourceFile of project.getSourceFiles()) {
+    sourceFile.forget();
     project.removeSourceFile(sourceFile);
   }
 }

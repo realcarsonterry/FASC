@@ -1,6 +1,5 @@
 export {
   sanitizeEvidenceRecord,
-  sanitizeTextForEvidence,
   sanitizeVerificationReport,
 } from "./evidenceSanitizer.js";
 export {
@@ -9,6 +8,7 @@ export {
 } from "./getEvidence.js";
 export type { GetEvidenceInput } from "./getEvidence.js";
 export { createInMemoryEvidenceStore } from "./inMemoryEvidenceStore.js";
+export { sanitizeTextForEvidence } from "./pathRedactor.js";
 export type {
   EvidenceStorePort,
   InMemoryEvidenceStoreOptions,
@@ -24,12 +24,15 @@ export type {
   ApprovalVerificationSummary,
   CleanupDiagnostic,
   CleanupDiagnosticStage,
+  EvidenceAppliedFileSummary,
   EvidenceError,
   EvidenceErrorCode,
   EvidenceEvictionPolicy,
   EvidenceFailureDetail,
   EvidenceOperationKind,
   EvidenceOutcomeStatus,
+  EvidenceReceiptDetailValue,
+  EvidenceReceiptSummary,
   EvidenceSummaryItem,
   EvidenceSummaryPage,
   EvidenceTargetSummary,

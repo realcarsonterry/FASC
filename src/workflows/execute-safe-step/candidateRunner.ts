@@ -1,4 +1,3 @@
-import type { TransformPlan, TransformReceipt } from "../../modules/refactoring/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type {
   ExecutionAuthorization as VerificationExecutionAuthorization,
@@ -9,8 +8,9 @@ import type {
 } from "../../modules/verification/public.js";
 import { ok } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
-import type { CleanupDiagnostic } from "../evidence/index.js";
+import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
+import type { PreparedChangeExecution, SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import type {
   ExecuteSafeRefactorPorts,
   SafeRefactorAnalysisSessionPort,
@@ -21,7 +21,7 @@ import type { SafeRefactorFailureDetail } from "./types.js";
 export interface RunCandidateInput {
   readonly transaction: SafeRefactorTransactionPort;
   readonly tsconfigPath: WorkspacePath;
-  readonly plan: TransformPlan;
+  readonly execution: PreparedChangeExecution;
   readonly baseline: BaselineEvidence;
   readonly policy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
@@ -32,12 +32,14 @@ export interface RunCandidateInput {
 export type CandidateExecutionResult =
   | {
       readonly ok: true;
-      readonly receipt: TransformReceipt;
+      readonly rawReceipt: SafeRefactorReceiptPayload;
+      readonly evidenceReceipt: EvidenceReceiptSummary;
       readonly gateReport: VerificationReport;
     }
   | {
       readonly ok: false;
-      readonly receipt: TransformReceipt | null;
+      readonly rawReceipt: SafeRefactorReceiptPayload | null;
+      readonly evidenceReceipt: EvidenceReceiptSummary | null;
       readonly failure: SafeRefactorFailureDetail;
     };
 
@@ -98,22 +100,17 @@ export async function runCandidateInWorktree(
   // Strictly advance M3 state machine (prepared -> executing) before mutating the worktree.
   input.transaction.markExecuting();
 
-  const applyResult = ports.applyTransformPlan({
-    workspaceRoot: input.transaction.worktreePath,
-    plan: input.plan,
-  });
+  const applyResult = input.execution.applyInWorktree(input.transaction.worktreePath);
   if (!applyResult.ok) {
     return {
       ok: false,
-      receipt: null,
-      failure: {
-        code: applyResult.error.code,
-        message: applyResult.error.message,
-      },
+      rawReceipt: null,
+      evidenceReceipt: null,
+      failure: applyResult.error,
     };
   }
 
-  const receipt = applyResult.value;
+  const { rawReceipt, evidenceReceipt } = applyResult.value;
   // Open a brand-new isolated TS Project on the candidate worktree; never reuse main workspace Project.
   const openedCandidate = ports.openAnalysisSession({
     targetPath: input.transaction.worktreePath,
@@ -122,7 +119,8 @@ export async function runCandidateInWorktree(
   if (!openedCandidate.ok) {
     return {
       ok: false,
-      receipt,
+      rawReceipt,
+      evidenceReceipt,
       failure: {
         code: openedCandidate.error.code,
         message: openedCandidate.error.message,
@@ -136,5 +134,5 @@ export async function runCandidateInWorktree(
     input,
     cleanupDiagnostics,
   );
-  return { ok: true, receipt, gateReport };
+  return { ok: true, rawReceipt, evidenceReceipt, gateReport };
 }

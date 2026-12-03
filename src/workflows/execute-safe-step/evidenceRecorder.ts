@@ -1,4 +1,3 @@
-import type { TransformPlan, TransformReceipt } from "../../modules/refactoring/public.js";
 import type { ManualRecoveryInfo, SandboxTransactionStatus } from "../../modules/sandbox/public.js";
 import type { VerificationReport } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
@@ -10,10 +9,13 @@ import {
 import type {
   ApprovalVerificationSummary,
   CleanupDiagnostic,
+  EvidenceOperationKind,
+  EvidenceReceiptSummary,
   EvidenceTargetSummary,
   PathSanitizationContext,
   RefactorEvidenceRecord,
 } from "../evidence/index.js";
+import type { PreparedChangeStep } from "./changeAdapter.js";
 import type { ExecuteSafeRefactorPorts } from "./ports.js";
 import type { ExecuteSafeRefactorStepInput, SafeRefactorFailureDetail } from "./types.js";
 
@@ -21,6 +23,8 @@ export interface ExecutionContextMeta {
   readonly evidenceId: string;
   readonly createdAt: string;
   readonly input: ExecuteSafeRefactorStepInput;
+  readonly fallbackOperation: EvidenceOperationKind;
+  readonly fallbackTarget: EvidenceTargetSummary;
   readonly cleanupDiagnostics: CleanupDiagnostic[];
 }
 
@@ -29,9 +33,9 @@ export interface EvidenceDraft {
   readonly workspace: WorkspaceDescriptor | null;
   readonly baseSha: string | null;
   readonly mergedCommitSha: string | null;
-  readonly plan: TransformPlan | null;
+  readonly step: PreparedChangeStep | null;
   readonly approvals: readonly ApprovalVerificationSummary[];
-  readonly receipt: TransformReceipt | null;
+  readonly evidenceReceipt: EvidenceReceiptSummary | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus | null;
   readonly manualRecovery: ManualRecoveryInfo | null;
@@ -41,67 +45,27 @@ export interface EvidenceDraft {
   readonly sanitizationContext: PathSanitizationContext;
 }
 
-function buildTargetSummary(
-  input: ExecuteSafeRefactorStepInput,
-  plan: TransformPlan | null,
-): EvidenceTargetSummary {
-  if (plan === null) {
-    if (input.transform.kind === "moveSymbol") {
-      return {
-        symbolId: input.transform.symbolId,
-        sourceFile: null,
-        targetFile: null,
-        preserveReExport: input.transform.preserveReExport ?? true,
-      };
-    }
-    return {
-      symbolId: input.transform.symbolId,
-      sourceFile: null,
-      targetFile: null,
-      preserveReExport: null,
-      newName: input.transform.newName,
-    };
-  }
-
-  if (plan.operation === "moveSymbol") {
-    return {
-      symbolId: plan.symbolId,
-      sourceFile: plan.sourceFile,
-      targetFile: plan.targetFile,
-      preserveReExport: plan.preserveReExport,
-    };
-  }
-
-  return {
-    symbolId: plan.symbolId,
-    sourceFile: plan.sourceFile,
-    targetFile: null,
-    preserveReExport: null,
-    newName: plan.newName,
-  };
-}
-
 export function saveEvidenceSafely(
   ports: ExecuteSafeRefactorPorts,
   draft: EvidenceDraft,
 ): RefactorEvidenceRecord {
-  const { workspace } = draft;
+  const { workspace, step } = draft;
   const rawRecord: RefactorEvidenceRecord = {
     schemaVersion: EVIDENCE_SCHEMA_VERSION,
     evidenceId: draft.meta.evidenceId,
     createdAt: draft.meta.createdAt,
     workspaceId: workspace !== null ? workspace.workspaceId : null,
     workspaceName: workspace !== null ? workspace.name : null,
-    operation: draft.meta.input.transform.kind,
+    operation: step !== null ? step.operationKind : draft.meta.fallbackOperation,
     dryRun: draft.meta.input.dryRun === true,
     outcome: draft.outcome,
-    target: buildTargetSummary(draft.meta.input, draft.plan),
+    target: step !== null ? step.evidenceTarget : draft.meta.fallbackTarget,
     baseRevision: workspace !== null ? workspace.revision : null,
     baseSha: draft.baseSha,
     mergedCommitSha: draft.mergedCommitSha,
-    planFingerprint: draft.plan !== null ? draft.plan.planFingerprint : null,
+    planFingerprint: step !== null ? step.planFingerprint : null,
     approvalsEvaluated: draft.approvals,
-    transformReceipt: draft.receipt,
+    transformReceipt: draft.evidenceReceipt,
     gateReport: draft.gateReport,
     transactionState: draft.transactionState,
     manualRecovery: draft.manualRecovery,

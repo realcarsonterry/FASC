@@ -1,8 +1,21 @@
 export { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
 export type {
+  ApprovalTargetStep,
   ApprovalVerificationResult,
   VerifyBlockingUnknownsInput,
 } from "./approvalVerifier.js";
+export {
+  adaptTransformPlanToPreparedStep,
+  createRefactoringChangeAdapter,
+} from "./changeAdapter.js";
+export type {
+  AppliedChangeResult,
+  PreparedChangeExecution,
+  PreparedChangeStep,
+  RefactoringChangeAdapter,
+  SafeRefactorPlanPayload,
+  SafeRefactorReceiptPayload,
+} from "./changeAdapter.js";
 export { executeSafeRefactorStep } from "./executeSafeRefactorStep.js";
 export type {
   ExecuteSafeRefactorPorts,

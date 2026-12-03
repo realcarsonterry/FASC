@@ -219,4 +219,97 @@ describe("InMemoryEvidenceStore and evidence sanitization", () => {
     expect(serialized).not.toContain("/home/dev/project");
     expect(sanitized.error?.message).toContain("<worktree>");
   });
+
+  it("sanitizes self-contained EvidenceReceiptSummary details and multi-file target summaries with symbolId=null", () => {
+    const context = {
+      workspaceRoot: "C:\\Users\\Alice\\Repo\\messy-monolith",
+      worktreePath: "C:\\Users\\Alice\\AppData\\Local\\Temp\\refact-wt-77",
+    };
+
+    const noisyReceipt = {
+      schemaVersion: EVIDENCE_SCHEMA_VERSION,
+      operation: "verifiedPatch" as const,
+      planFingerprint: "patch-fp-42",
+      appliedFiles: [
+        {
+          file: wp("src/a.ts"),
+          kind: "modified" as const,
+          beforeFingerprint: "sha-before-a",
+          afterFingerprint: "sha-after-a",
+          sourceText: "const LEAKED_CODE = 123;",
+        },
+        {
+          file: wp("src/b.ts"),
+          kind: "created" as const,
+          beforeFingerprint: null,
+          afterFingerprint: "sha-after-b",
+        },
+      ],
+      untouchedFilesCount: 12,
+      syntaxVerified: true,
+      details: {
+        patchSummary:
+          "Patched C:\\Users\\Alice\\AppData\\Local\\Temp\\refact-wt-77\\src\\a.ts from C:\\Users\\Alice\\Repo\\messy-monolith",
+        hunkCount: 3,
+        syntaxChecked: true,
+        rollbackTarget: null,
+        forbiddenObject: { secret: "DO_NOT_KEEP" },
+      },
+      extraSecretField: "TOP_SECRET_PATCH_BODY",
+    } as unknown as RefactorEvidenceRecord["transformReceipt"];
+
+    const multiFileRecord = makeRecord("evd_multi", {
+      operation: "verifiedPatch",
+      target: {
+        symbolId: null,
+        sourceFile: null,
+        targetFile: null,
+        preserveReExport: null,
+        touchedFiles: [wp("src/a.ts"), wp("src/b.ts")],
+        summaryLabel:
+          "Multi-file patch in C:\\Users\\Alice\\Repo\\messy-monolith/src/a.ts and /Users/alice/private.ts",
+      },
+      transformReceipt: noisyReceipt,
+    });
+
+    const sanitized = sanitizeEvidenceRecord(multiFileRecord, context);
+    const serialized = JSON.stringify(sanitized);
+
+    expect(serialized).not.toContain("Alice");
+    expect(serialized).not.toContain("alice");
+    expect(serialized).not.toContain("LEAKED_CODE");
+    expect(serialized).not.toContain("DO_NOT_KEEP");
+    expect(serialized).not.toContain("TOP_SECRET_PATCH_BODY");
+    expect(sanitized.target.symbolId).toBeNull();
+    expect(sanitized.target.touchedFiles).toEqual([wp("src/a.ts"), wp("src/b.ts")]);
+    expect(sanitized.target.summaryLabel).toContain("<workspace>");
+    expect(sanitized.target.summaryLabel).toContain("<redacted-path>");
+    expect(sanitized.transformReceipt?.appliedFiles).toEqual([
+      {
+        file: wp("src/a.ts"),
+        kind: "modified",
+        beforeFingerprint: "sha-before-a",
+        afterFingerprint: "sha-after-a",
+      },
+      {
+        file: wp("src/b.ts"),
+        kind: "created",
+        beforeFingerprint: null,
+        afterFingerprint: "sha-after-b",
+      },
+    ]);
+    expect(sanitized.transformReceipt?.details).toEqual({
+      patchSummary: "Patched <worktree>\\src\\a.ts from <workspace>",
+      hunkCount: 3,
+      syntaxChecked: true,
+      rollbackTarget: null,
+    });
+
+    const store = createInMemoryEvidenceStore();
+    store.save(sanitized);
+    const page = store.listSummary();
+    expect(page.total).toBe(1);
+    expect(page.items[0]?.operation).toBe("verifiedPatch");
+    expect(page.items[0]?.symbolId).toBeNull();
+  });
 });

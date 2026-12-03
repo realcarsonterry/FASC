@@ -1,0 +1,52 @@
+import { z } from "zod";
+import {
+  UNKNOWN_SEVERITIES,
+  nonEmptyTrimmedString,
+  workspacePathTransformSchema,
+} from "./common.js";
+
+export const openWorkspaceWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  tsconfigPath: z.string().optional(),
+});
+
+export const openWorkspaceArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+});
+
+export const dependencySummaryWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  tsconfigPath: z.string().optional(),
+  topHotspotsLimit: z.number().int().optional(),
+  includeEdges: z.boolean().optional(),
+});
+
+export const dependencySummaryArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+  topHotspotsLimit: z.number().int().min(1).max(100).optional(),
+  includeEdges: z.boolean().optional(),
+});
+
+export const listUnknownsWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  tsconfigPath: z.string().optional(),
+  severity: z.enum(UNKNOWN_SEVERITIES).optional(),
+  file: z.string().optional(),
+  offset: z.number().int().optional(),
+  limit: z.number().int().optional(),
+});
+
+export const listUnknownsArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+  severity: z.enum(UNKNOWN_SEVERITIES).optional(),
+  file: workspacePathTransformSchema.optional(),
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+});
+
+export type OpenWorkspaceArgs = z.infer<typeof openWorkspaceArgsSchema>;
+export type DependencySummaryArgs = z.infer<typeof dependencySummaryArgsSchema>;
+export type ListUnknownsArgs = z.infer<typeof listUnknownsArgsSchema>;
