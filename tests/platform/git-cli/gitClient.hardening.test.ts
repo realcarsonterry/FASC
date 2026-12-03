@@ -118,8 +118,12 @@ describe("platform/git-cli hardening", () => {
     const listed = await git.listWorktrees(repoDir);
     expect(listed.ok).toBe(true);
     if (listed.ok) {
-      const normalizedPaths = listed.value.map((r) => path.resolve(r.path).toLowerCase());
-      expect(normalizedPaths).toContain(path.resolve(wtDir).toLowerCase());
+      const canonicalize = (target: string): string => {
+        const real = fs.realpathSync.native(path.resolve(target));
+        return process.platform === "win32" ? real.toLowerCase() : real;
+      };
+      const normalizedPaths = listed.value.map((r) => canonicalize(r.path));
+      expect(normalizedPaths).toContain(canonicalize(wtDir));
     }
 
     const removed = await git.removeWorktree({ cwd: repoDir, worktreePath: wtDir, force: true });

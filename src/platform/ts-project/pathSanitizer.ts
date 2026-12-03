@@ -112,7 +112,8 @@ function buildRootPathPattern(canonicalRoot: string): RegExp | null {
   }
   const segments = normalized.split("/").map((segment) => escapeRegExp(segment));
   const joined = segments.join("[/\\\\]+");
-  const flags = process.platform === "win32" ? "gi" : "g";
+  const isWindowsStylePath = /^[a-zA-Z]:(?:\/|$)/.test(normalized) || normalized.startsWith("//");
+  const flags = process.platform === "win32" || isWindowsStylePath ? "gi" : "g";
   return new RegExp(`${joined}([/\\\\]+([^"'\\s),;:\\]}]+))?`, flags);
 }
 
