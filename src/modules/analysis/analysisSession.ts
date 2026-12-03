@@ -9,8 +9,10 @@ import type {
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { captureProjectArchitectureFitness } from "./captureArchitectureFitness.js";
 import { captureProjectPublicApi } from "./capturePublicApi.js";
 import { collectProjectTypeDiagnostics } from "./collectTypeDiagnostics.js";
+import type { ArchitectureFitnessSnapshot } from "./domain/fitnessTypes.js";
 import type {
   CapturePublicApiInput,
   FindReferencesInput,
@@ -57,6 +59,7 @@ export interface AnalysisSession {
   findReferences(input: FindReferencesInput): Result<SymbolReferencesReport, AnalysisError>;
   capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
   collectTypeDiagnostics(): TypeDiagnosticsReport;
+  captureArchitectureFitness(): ArchitectureFitnessSnapshot;
   dispose(): void;
 }
 
@@ -88,6 +91,7 @@ function createSessionFromProject(managedProject: ManagedTsProject): AnalysisSes
     findReferences: (input) => findSymbolReferences(managedProject, input),
     capturePublicApi: (input) => captureProjectPublicApi(managedProject, input),
     collectTypeDiagnostics: () => collectProjectTypeDiagnostics(managedProject),
+    captureArchitectureFitness: () => captureProjectArchitectureFitness(managedProject),
     dispose: () => {
       managedProject.dispose();
     },
@@ -182,4 +186,10 @@ export function collectTypeDiagnostics(
   sessionInput: OpenAnalysisSessionInput,
 ): Result<TypeDiagnosticsReport, AnalysisError> {
   return runWithSessionResult(sessionInput, (session) => ok(session.collectTypeDiagnostics()));
+}
+
+export function captureArchitectureFitness(
+  sessionInput: OpenAnalysisSessionInput,
+): Result<ArchitectureFitnessSnapshot, AnalysisError> {
+  return runWithSessionResult(sessionInput, (session) => ok(session.captureArchitectureFitness()));
 }

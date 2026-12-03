@@ -1,5 +1,6 @@
 export {
   analyzeDependencyGraph,
+  captureArchitectureFitness,
   capturePublicApi,
   collectTypeDiagnostics,
   findReferences,
@@ -13,6 +14,13 @@ export type {
   AnalysisSession,
   OpenAnalysisSessionInput,
 } from "./analysisSession.js";
+export { ALL_ESCAPE_HATCH_KINDS } from "./domain/fitnessTypes.js";
+export type {
+  ArchitectureFitnessSnapshot,
+  EscapeHatchFinding,
+  EscapeHatchKind,
+  FileComplexityMetrics,
+} from "./domain/fitnessTypes.js";
 export {
   DEFAULT_SYMBOL_LIST_LIMIT,
   MAX_SYMBOL_LIST_LIMIT,

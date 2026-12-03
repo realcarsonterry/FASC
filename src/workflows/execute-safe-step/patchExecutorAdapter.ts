@@ -27,6 +27,7 @@ function buildLockBehaviorVerificationPolicy(basePolicy?: VerificationPolicy): V
     gates: {
       typecheck: { enabled: true, required: true },
       public_api: { enabled: true, required: true },
+      architecture_fitness: { enabled: true, required: true },
       project_tests: { enabled: true, required: true },
     },
   };
@@ -110,6 +111,10 @@ function buildPreparedPatchStep(plan: VerifiedPatchPlan, basePolicy?: Verificati
     matchesApprovalScope: (scope) => matchesVerifiedPatchScope(plan, scope),
     describeScope: () => `verifiedPatch ${plan.mode}/${plan.intent} (${plan.planFingerprint})`,
     rawPlan: plan,
+    fitnessContext: {
+      mode: plan.mode,
+      patchIntent: plan.intent,
+    },
     ...(isLockBehavior
       ? { verificationPolicyOverride: buildLockBehaviorVerificationPolicy(basePolicy), requireTestScript: true }
       : {}),

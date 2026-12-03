@@ -1,5 +1,6 @@
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type {
+  ArchitectureFitnessProviderPort,
   ExecutionAuthorization as VerificationExecutionAuthorization,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
@@ -107,6 +108,28 @@ async function runWorktreeDependencyInstall(
   return ok(undefined);
 }
 
+function buildEffectiveVerificationPolicy(input: RunCandidateInput): VerificationPolicy {
+  const basePolicy =
+    input.execution.step.verificationPolicyOverride ??
+    input.policy ??
+    DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  const fitnessContext = input.execution.step.fitnessContext;
+  return {
+    ...basePolicy,
+    architectureFitness: {
+      ...basePolicy.architectureFitness,
+      touchedFiles: input.execution.step.affectedFiles,
+      requireCycleReduction:
+        basePolicy.architectureFitness.requireCycleReduction ||
+        fitnessContext?.patchIntent === "break_cycle",
+      ...(fitnessContext?.mode !== undefined ? { mode: fitnessContext.mode } : {}),
+      ...(fitnessContext?.patchIntent !== undefined
+        ? { patchIntent: fitnessContext.patchIntent }
+        : {}),
+    },
+  };
+}
+
 async function verifyWithCandidateSession(
   ports: ExecuteSafeRefactorPorts,
   candidateSession: SafeRefactorAnalysisSessionPort,
@@ -127,10 +150,12 @@ async function verifyWithCandidateSession(
           : candidateSession.capturePublicApi(),
     };
 
-    const effectivePolicy =
-      input.execution.step.verificationPolicyOverride ??
-      input.policy ??
-      DEFAULT_REFACTOR_VERIFICATION_POLICY;
+    const architectureFitnessProvider: ArchitectureFitnessProviderPort = {
+      captureBaseline: () => ok(input.baseline.architectureFitness),
+      captureCandidate: () => ok(candidateSession.captureArchitectureFitness()),
+    };
+
+    const effectivePolicy = buildEffectiveVerificationPolicy(input);
     const additionalLimitations = [
       ...input.transaction.dependencyContext.limitations,
       ...(input.execution.step.extraLimitations ?? []),
@@ -141,6 +166,7 @@ async function verifyWithCandidateSession(
       policy: effectivePolicy,
       typeDiagnosticsProvider,
       publicApiProvider,
+      architectureFitnessProvider,
       envOverrides: input.transaction.dependencyContext.envOverrides,
       additionalLimitations,
       ...(input.executionAuthorization !== undefined

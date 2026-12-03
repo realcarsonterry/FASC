@@ -55,8 +55,26 @@ function makeGateReport(
               changed: [],
               compilerMismatch: null,
             }
-          : {
-              kind: "project_tests",
+          : gateId === "architecture_fitness"
+            ? {
+                kind: "architecture_fitness",
+                mode: "diff",
+                baselineCycleCount: 0,
+                candidateCycleCount: 0,
+                cycleDelta: 0,
+                netEscapeHatchDeltas: {
+                  explicit_any: 0,
+                  ts_ignore: 0,
+                  ts_nocheck: 0,
+                  ts_expect_error: 0,
+                  eslint_disable: 0,
+                  double_cast_unknown: 0,
+                  empty_catch: 0,
+                },
+                violations: [],
+              }
+            : {
+                kind: "project_tests",
               scriptPresent: true,
               testScript: "node --test",
               authorized: status !== "needs_approval",
@@ -76,11 +94,8 @@ function makeGateReport(
 }
 
 function expectedDecisionForAllRequired(
-  s1: GateStatus,
-  s2: GateStatus,
-  s3: GateStatus,
+  statuses: readonly GateStatus[],
 ): VerificationDecision {
-  const statuses = [s1, s2, s3];
   if (statuses.includes("failed")) {
     return "blocked";
   }
@@ -94,26 +109,29 @@ function expectedDecisionForAllRequired(
 }
 
 describe("verification/domain/aggregateVerificationDecision", () => {
-  it("evaluates the complete 5x5x5 status combination matrix for all-required policy", () => {
+  it("evaluates the complete 5x5x5x5 status combination matrix for all-required 4-gate policy", () => {
     let checked = 0;
     for (const s1 of ALL_STATUSES) {
       for (const s2 of ALL_STATUSES) {
         for (const s3 of ALL_STATUSES) {
-          const result = aggregateVerificationDecision(DEFAULT_REFACTOR_VERIFICATION_POLICY, [
-            makeGateReport("typecheck", s1),
-            makeGateReport("public_api", s2),
-            makeGateReport("project_tests", s3),
-          ]);
-          const expected = expectedDecisionForAllRequired(s1, s2, s3);
-          expect(result.decision, `matrix(${s1}, ${s2}, ${s3})`).toBe(expected);
-          if (s1 !== "passed" || s2 !== "passed" || s3 !== "passed") {
-            expect(result.decision).not.toBe("safe_to_commit");
+          for (const s4 of ALL_STATUSES) {
+            const result = aggregateVerificationDecision(DEFAULT_REFACTOR_VERIFICATION_POLICY, [
+              makeGateReport("typecheck", s1),
+              makeGateReport("public_api", s2),
+              makeGateReport("architecture_fitness", s3),
+              makeGateReport("project_tests", s4),
+            ]);
+            const expected = expectedDecisionForAllRequired([s1, s2, s3, s4]);
+            expect(result.decision, `matrix(${s1}, ${s2}, ${s3}, ${s4})`).toBe(expected);
+            if (s1 !== "passed" || s2 !== "passed" || s3 !== "passed" || s4 !== "passed") {
+              expect(result.decision).not.toBe("safe_to_commit");
+            }
+            checked += 1;
           }
-          checked += 1;
         }
       }
     }
-    expect(checked).toBe(125);
+    expect(checked).toBe(625);
   });
 
   it("blocks even when a non-required (optional) gate fails", () => {
@@ -141,6 +159,7 @@ describe("verification/domain/aggregateVerificationDecision", () => {
     const missingGate = aggregateVerificationDecision(DEFAULT_REFACTOR_VERIFICATION_POLICY, [
       makeGateReport("typecheck", "passed"),
       makeGateReport("public_api", "passed"),
+      makeGateReport("architecture_fitness", "passed"),
     ]);
     expect(missingGate.decision).toBe("inconclusive");
     expect(missingGate.inconclusiveOrMissingGates).toEqual(["project_tests"]);
@@ -150,6 +169,7 @@ describe("verification/domain/aggregateVerificationDecision", () => {
       gates: {
         typecheck: { enabled: true, required: false },
         public_api: { enabled: false, required: false },
+        architecture_fitness: { enabled: false, required: false },
         project_tests: { enabled: false, required: false },
       },
     };

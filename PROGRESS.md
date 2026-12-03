@@ -21,6 +21,44 @@
 | M10 | 纯结构整备：事务/证据层解耦、主仓会话合并与高压入口预防性拆分 | 已完成 | 169 模块 0 架构违规、160 项测试（零削弱断言 + 4 项新增行为型/脱敏单测）、`workflows/evidence` 零依赖 `modules/refactoring`、所有新建/改造生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
 | M11 | 真实环境底座加固与 Worktree 依赖闭环 | 已完成 | 176 模块 0 架构违规、184 项测试（+24 项 M11 正负向单测/集成/E2E）、`modules/refactoring` 零依赖 `platform/git-cli`、所有新建/重构生产文件 ≤ 240 有效行与 `npm run clean && npm run check` 全绿 |
 | M12 | 控制平面核心 #1：通用受控补丁模块 `src/modules/patching/` 与「先锁后改」模式 | 已完成 | 189 模块 0 架构违规、205 项测试（+21 项 M12 纯领域/模块集成/真实 Git+CLI+MCP E2E）、零修改 `modules/refactoring/`、所有新增/重构生产文件 ≤ 235 有效行与 `npm run clean && npm run check` 全绿 |
+| M13 | 控制平面核心 #2：防作弊架构适应度门禁 `ArchitectureFitnessGate` 与结构化修复反馈 | 已完成 | 199 模块 0 架构违规、218 项测试（+13 项 M13 AST/领域/真实 Git+MCP E2E，4 门禁 625 态聚合矩阵）、零修改 `modules/refactoring/` 与 `modules/patching/`、全部新增/改造生产文件 ≤ 230 有效行与 `npm run clean && npm run check` 全绿 |
+
+---
+
+## M13：控制平面核心 #2——防作弊架构适应度门禁 `ArchitectureFitnessGate` 与结构化修复反馈
+
+### 交付范围
+- **分析侧统一静态质量与逃生舱快照（`src/modules/analysis/`，零新增跨模块依赖）**：
+  - `domain/fitnessTypes.ts`（41 有效行）：纯静态 DTO `EscapeHatchKind`（7 类：`explicit_any`、`ts_ignore`、`ts_nocheck`、`ts_expect_error`、`eslint_disable`、`double_cast_unknown`、`empty_catch`）、`EscapeHatchFinding`、`FileComplexityMetrics` 与 `ArchitectureFitnessSnapshot`；
+  - `astEscapeHatchScanner.ts`（210 有效行）：基于 TS AST 叶子 token 词法 trivia（`ts.createScanner(..., skipTrivia: false)`）精准扫描 7 类逃生舱，彻底免疫字符串/模板字面量中的 `"// @ts-ignore"` 误报；`scanUnknowns.ts` 复用同一 `scanExplicitAnyPositions` 原语，保证 `list_unknowns` 与 `ArchitectureFitnessGate` 对 `explicit_any` 100% 同口径；
+  - `measureFileComplexity.ts`（172 有效行）：纯 TS AST + 词法叶子 token 统计 `effectiveLines`、`maxFunctionLines`、`maxCyclomaticComplexity` 及最复杂函数名称/行号（零外部 `eslint` 子进程、零源码外泄）；
+  - `captureArchitectureFitness.ts`（43 有效行）+ `analysisSession.ts` / `public.ts`：复用 `extractDependencyGraph` Tarjan 环结果并挂载至 `AnalysisSession.captureArchitectureFitness()`，显式具名导出，零 `export *`。
+- **验证侧纯领域适应度比对、第 4 门禁与结构化修复反馈（`src/modules/verification/`，0 跨业务模块耦合）**：
+  - `domain/architectureFitnessTypes.ts`（109 有效行）+ `domain/architectureFitnessDiff.ts`（218 有效行）+ `domain/complexityFitnessDiff.ts`（184 有效行）：100% 零 I/O 纯领域规则引擎，内置独立测试路径判定 `isVerificationTestFilePath`（零依赖 `modules/patching`）：
+    - 反作弊（`ANTI_CHEAT_ESCAPE_HATCH_ADDED`）：按 `touchedFiles` 非测试生产文件集合对比 `kind` 净增量（允许旧 `any` 在触达文件间合法迁移，封死“删无关文件 `any` 冲抵本次新增 `any`”）；`lock_behavior` 模式下对 `tsconfig` 之外的新测试文件平滑处理且不误判 `inconclusive`，对 `tsconfig` 内测试文件仍阻断新增 `ts_nocheck`/`eslint_disable`；
+    - 循环单调：`candidate.cycleCount > baseline.cycleCount` → `CYCLE_REGRESSION`；`requireCycleReduction`（`patchIntent === "break_cycle"` 自动启用）且未严格减环 → `CYCLE_NOT_REDUCED`；
+    - 复杂度单调 + 两步拆分过渡豁免（`COMPLEXITY_REGRESSION`）：已有超标生产文件严格恶化即阻断；新建超标生产文件默认阻断，仅同时满足 3 条过渡条件（原超标触达文件严格缩行、新文件 `< max(原超标基线行数) * 0.75`、触达集合 `maxEffectiveLines`/`maxFunctionLines` 不增且圈复杂度未新增恶化）时放行并记录 `warning`；
+  - `domain/actionableFeedback.ts`（147 有效行）：纯函数 `buildActionableFeedback(gates, maxItems=20)` 统一从 4 道失败门禁提取精简无源码/无宿主机绝对路径的 `VerificationFeedbackItem`；
+  - `gates/architectureFitnessGate.ts`（125 有效行）+ `gateFallbacks.ts`（79 有效行）+ `verificationPipeline.ts`（204 有效行）+ `verificationTypes.ts` / `aggregateDecision.ts` / `ports.ts` / `public.ts`：扩展 4 门禁顺序 `typecheck -> public_api -> architecture_fitness -> project_tests`、`DEFAULT_REFACTOR_VERIFICATION_POLICY` 默认启用且必过、`STANDALONE_VERIFY_POLICY` 诚实关闭/无基线返 `skipped`，`VerificationReport` 输出 `actionableFeedback`。
+- **工作流与脱敏证据薄接线（零新增 TS Project 冷启动、零修改 `modules/refactoring/` 与 `modules/patching/`）**：
+  - `baselineCapture.ts`：在原有单次主仓只读 `AnalysisSession` 内，仅非 `dryRun` 且审批通过后顺采 `baseline.architectureFitness`；
+  - `candidateRunner.ts`（230 有效行）+ `patchExecutorAdapter.ts` + `ports.ts`：统一从 `step.affectedFiles` 透传 `touchedFiles`（同时覆盖 `moveSymbol` / `renameSymbol` / `verifiedPatch`）、`break_cycle` 自动开启 `requireCycleReduction`、`lock_behavior` 4 门禁全开必过，保持 `DEFAULT_REFACTOR_VERIFICATION_POLICY` 为纯静态不可变常量；
+  - `workflows/evidence/verificationSanitizer.ts`（152 有效行）：白名单脱敏 `architecture_fitness` 门禁详情与 `actionableFeedback`。
+- **新增测试（+13 项，3 个新测试文件 + 同步扩展既有门禁/证据/E2E 断言）**：
+  - `tests/modules/analysis/architectureFitness.test.ts`（3 项）：7 类逃生舱真实捕获 vs 字符串/模板字面量零误报、解释性注释 `catch` 不误报、`scanUnknowns` 与 `captureArchitectureFitness` `explicit_any` 100% 一致性及 `messy-monolith` 校验、文件/函数行数与圈复杂度精确校验；
+  - `tests/modules/verification/architectureFitnessDiff.test.ts`（7 项）：触达生产文件净增逃生舱阻断、跨触达文件迁移旧 `any` 放行与无关文件冲抵拦截、`lock_behavior` 仓外测试文件平滑放行与仓内 `ts_nocheck`/`eslint_disable` 拦截、`CYCLE_REGRESSION` / `CYCLE_NOT_REDUCED`、无依据新建 400 行文件拦截与 900 → 480 + 420 两步过渡拆分放行带 warning、无基线 `skipped` 与 4 门禁 `buildActionableFeedback` 提取/截断；同步扩展 `aggregateDecision.test.ts` 至 4 门禁 `5^4 = 625` 全矩阵；
+  - `tests/workflows/execute-safe-step/architectureFitness.e2e.test.ts`（3 项真实临时 Git 仓库 + MCP E2E）：经 MCP `apply_verified_patch` 提交 `as unknown as any` + `// @ts-ignore` 触发 `ANTI_CHEAT_ESCAPE_HATCH_ADDED` 回滚并输出脱敏 `actionableFeedback`（主分支字节级零变化）、引入 `A <-> B` 循环触发 `CYCLE_REGRESSION` 回滚、`intent: "break_cycle"` 未消环返 `CYCLE_NOT_REDUCED` 回滚及干净抽离 `constants.ts` 消环 4 门禁全绿提交 `+1 commit`；此外，新门禁真实捕获并推动修复了 M12 `verifiedPatch.e2e.test.ts` 夹具中 `orderLedger.ts <-> ledgerCalculator.ts` 的 `type-only` 循环依赖。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (199 modules, 1034 dependencies)；`modules/analysis` 与 `modules/verification` 0 直接耦合；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全部新增/改造生产文件 ≤ 230 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 47 files, 218 passed（+13 项新增 M13 测试，零删除、零削弱断言） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run check` | PASSED | 全量门禁串联通过（退出码 0） |
 
 ---
 

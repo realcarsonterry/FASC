@@ -1,5 +1,6 @@
 import type { Result } from "../../shared/result.js";
 import type {
+  VerificationArchitectureFitnessSnapshot,
   VerificationDiagnosticsSnapshot,
   VerificationPublicApiSnapshot,
 } from "./domain/verificationTypes.js";
@@ -19,6 +20,15 @@ export interface TypeDiagnosticsProviderPort {
 export interface PublicApiProviderPort {
   captureBaseline?(): MaybePromise<Result<VerificationPublicApiSnapshot, GateProviderError>>;
   captureCandidate(): MaybePromise<Result<VerificationPublicApiSnapshot, GateProviderError>>;
+}
+
+export interface ArchitectureFitnessProviderPort {
+  captureBaseline?(): MaybePromise<
+    Result<VerificationArchitectureFitnessSnapshot, GateProviderError>
+  >;
+  captureCandidate(): MaybePromise<
+    Result<VerificationArchitectureFitnessSnapshot, GateProviderError>
+  >;
 }
 
 export interface ControlledProcessRequest {

@@ -168,6 +168,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
       expect(outcome.gateReport.gates.map((g) => [g.gateId, g.status])).toEqual([
         ["typecheck", "passed"],
         ["public_api", "passed"],
+        ["architecture_fitness", "passed"],
         ["project_tests", "passed"],
       ]);
       expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(outcome.mergedCommitSha);

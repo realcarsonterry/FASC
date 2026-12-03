@@ -2,6 +2,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import type { CallExpression, NewExpression, SourceFile } from "ts-morph";
 import type { ManagedTsProject } from "../../platform/ts-project/managedTsProject.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { scanExplicitAnyPositions } from "./astEscapeHatchScanner.js";
 import type { SourcePosition, UnknownScanReport } from "./domain/types.js";
 import { buildUnknownScanReport } from "./domain/unknowns.js";
 import type { RawUnknownFinding } from "./domain/unknowns.js";
@@ -143,6 +144,18 @@ function inspectSourceFile(
 ): void {
   inspectUnresolvedImports(file, sourceFile, findings);
 
+  for (const position of scanExplicitAnyPositions(sourceFile)) {
+    findings.push({
+      category: "explicit_any",
+      severity: "warning",
+      file,
+      position,
+      reason: "Explicit 'any' type annotation weakens static type verification.",
+      impact: "TypeScript typechecking may miss broken contracts or mismatched shapes after refactoring.",
+      suggestedAction: "Narrow explicit 'any' to 'unknown' or a concrete interface before risky refactors.",
+    });
+  }
+
   sourceFile.forEachDescendant((node) => {
     if (Node.isCallExpression(node)) {
       inspectCallExpression(file, sourceFile, node, findings);
@@ -150,18 +163,6 @@ function inspectSourceFile(
     }
     if (Node.isNewExpression(node)) {
       inspectNewExpression(file, sourceFile, node, findings);
-      return;
-    }
-    if (node.getKind() === SyntaxKind.AnyKeyword) {
-      findings.push({
-        category: "explicit_any",
-        severity: "warning",
-        file,
-        position: getPosition(sourceFile, node),
-        reason: "Explicit 'any' type annotation weakens static type verification.",
-        impact: "TypeScript typechecking may miss broken contracts or mismatched shapes after refactoring.",
-        suggestedAction: "Narrow explicit 'any' to 'unknown' or a concrete interface before risky refactors.",
-      });
     }
   });
 }

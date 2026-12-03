@@ -10,6 +10,7 @@ import type {
 const ALL_GATE_IDS: readonly VerificationGateId[] = [
   "typecheck",
   "public_api",
+  "architecture_fitness",
   "project_tests",
 ];
 

@@ -162,6 +162,7 @@ function buildPassedReport(): VerificationReport {
       needsApproval: 0,
       inconclusive: 0,
     },
+    actionableFeedback: [],
     limitations: [],
   };
 }
@@ -303,6 +304,12 @@ function createFakeWorkflow(opts: {
         scanUnknowns: () => emptyUnknowns,
         capturePublicApi: () => ok(emptyApi),
         collectTypeDiagnostics: () => emptyDiags,
+        captureArchitectureFitness: () => ({
+          cycleCount: 0,
+          cycles: [],
+          escapeHatches: [],
+          fileComplexity: [],
+        }),
         dispose: () => {
           events.push("session.dispose");
         },

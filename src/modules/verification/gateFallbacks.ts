@@ -1,0 +1,81 @@
+import { createZeroEscapeHatchDeltas } from "./domain/architectureFitnessTypes.js";
+import type {
+  GateReasonCode,
+  GateStatus,
+  VerificationGateDetails,
+  VerificationGateId,
+  VerificationGateReport,
+} from "./domain/verificationTypes.js";
+
+export function createFallbackDetails(gateId: VerificationGateId): VerificationGateDetails {
+  switch (gateId) {
+    case "typecheck":
+      return {
+        kind: "typecheck",
+        mode: "standalone",
+        baselineErrorCount: null,
+        candidateErrorCount: 0,
+        preExistingErrorCount: 0,
+        newErrorCount: 0,
+        resolvedErrorCount: 0,
+        newErrors: [],
+        baselineDisclosed: false,
+      };
+    case "public_api":
+      return {
+        kind: "public_api",
+        mode: "baseline_missing",
+        candidateExportCount: null,
+        added: [],
+        removed: [],
+        changed: [],
+        compilerMismatch: null,
+      };
+    case "architecture_fitness":
+      return {
+        kind: "architecture_fitness",
+        mode: "baseline_missing",
+        baselineCycleCount: null,
+        candidateCycleCount: null,
+        cycleDelta: null,
+        netEscapeHatchDeltas: createZeroEscapeHatchDeltas(),
+        violations: [],
+      };
+    case "project_tests":
+      return {
+        kind: "project_tests",
+        scriptPresent: false,
+        testScript: null,
+        authorized: false,
+        commandDisplay: null,
+        exitCode: null,
+        signal: null,
+        terminationReason: null,
+        timedOut: false,
+        durationMs: null,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutSummary: "",
+        stderrSummary: "",
+        environmentFingerprint: null,
+      };
+  }
+}
+
+export function buildSyntheticGateReport(params: {
+  readonly gateId: VerificationGateId;
+  readonly status: GateStatus;
+  readonly reasonCode: GateReasonCode;
+  readonly summary: string;
+  readonly durationMs: number;
+}): VerificationGateReport {
+  return {
+    gateId: params.gateId,
+    status: params.status,
+    reasonCode: params.reasonCode,
+    summary: params.summary,
+    durationMs: params.durationMs,
+    warnings: [],
+    details: createFallbackDetails(params.gateId),
+  };
+}

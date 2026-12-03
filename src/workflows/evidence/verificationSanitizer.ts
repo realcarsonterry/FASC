@@ -1,6 +1,8 @@
 import type {
+  ArchitectureFitnessGateDetails,
   ProjectTestGateDetails,
   TypeCheckGateDetails,
+  VerificationFeedbackItem,
   VerificationGateDetails,
   VerificationGateReport,
   VerificationReport,
@@ -66,6 +68,41 @@ function sanitizeProjectTestDetails(
   };
 }
 
+function sanitizeArchitectureFitnessDetails(
+  details: ArchitectureFitnessGateDetails,
+  context?: PathSanitizationContext,
+): ArchitectureFitnessGateDetails {
+  return {
+    kind: "architecture_fitness",
+    mode: details.mode,
+    baselineCycleCount: details.baselineCycleCount,
+    candidateCycleCount: details.candidateCycleCount,
+    cycleDelta: details.cycleDelta,
+    netEscapeHatchDeltas: { ...details.netEscapeHatchDeltas },
+    violations: details.violations.map((v) => ({
+      code: v.code,
+      file: v.file,
+      line: v.line,
+      message: sanitizeTextForEvidence(v.message, context),
+      suggestedFix: sanitizeTextForEvidence(v.suggestedFix, context),
+    })),
+  };
+}
+
+function sanitizeActionableFeedback(
+  items: readonly VerificationFeedbackItem[],
+  context?: PathSanitizationContext,
+): readonly VerificationFeedbackItem[] {
+  return items.map((item) => ({
+    gateId: item.gateId,
+    code: item.code,
+    file: item.file,
+    line: item.line,
+    message: sanitizeTextForEvidence(item.message, context),
+    suggestedFix: sanitizeTextForEvidence(item.suggestedFix, context),
+  }));
+}
+
 function sanitizeGateDetails(
   details: VerificationGateDetails,
   context?: PathSanitizationContext,
@@ -83,6 +120,8 @@ function sanitizeGateDetails(
         changed: [...details.changed],
         compilerMismatch: details.compilerMismatch,
       };
+    case "architecture_fitness":
+      return sanitizeArchitectureFitnessDetails(details, context);
     case "project_tests":
       return sanitizeProjectTestDetails(details, context);
   }
@@ -114,6 +153,7 @@ export function sanitizeVerificationReport(
     policy: report.policy,
     gates: report.gates.map((gate) => sanitizeGateReport(gate, context)),
     summary: { ...report.summary },
+    actionableFeedback: sanitizeActionableFeedback(report.actionableFeedback, context),
     limitations: report.limitations.map((item) => sanitizeTextForEvidence(item, context)),
   };
 }

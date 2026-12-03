@@ -1,6 +1,32 @@
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { DEFAULT_ARCHITECTURE_FITNESS_POLICY } from "./architectureFitnessTypes.js";
+import type {
+  ArchitectureFitnessGateDetails,
+  ArchitectureFitnessGatePolicy,
+} from "./architectureFitnessTypes.js";
 
-export type VerificationGateId = "typecheck" | "public_api" | "project_tests";
+export type {
+  ArchitectureFitnessDiffResult,
+  ArchitectureFitnessGateDetails,
+  ArchitectureFitnessGatePolicy,
+  ArchitectureFitnessViolation,
+  ArchitectureFitnessViolationCode,
+  VerificationArchitectureFitnessSnapshot,
+  VerificationDependencyCycle,
+  VerificationEscapeHatchFinding,
+  VerificationEscapeHatchKind,
+  VerificationFileComplexityMetrics,
+} from "./architectureFitnessTypes.js";
+export {
+  DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+  VERIFICATION_ESCAPE_HATCH_KINDS,
+} from "./architectureFitnessTypes.js";
+
+export type VerificationGateId =
+  | "typecheck"
+  | "public_api"
+  | "architecture_fitness"
+  | "project_tests";
 
 export type GateStatus =
   | "passed"
@@ -27,6 +53,11 @@ export type GateReasonCode =
   | "COMPILER_FINGERPRINT_MISMATCH"
   | "BREAKING_PUBLIC_API_CHANGE"
   | "PUBLIC_API_ADDED_EXPORTS"
+  | "ANTI_CHEAT_ESCAPE_HATCH_ADDED"
+  | "CYCLE_REGRESSION"
+  | "CYCLE_NOT_REDUCED"
+  | "COMPLEXITY_REGRESSION"
+  | "ARCHITECTURE_FITNESS_UNAVAILABLE"
   | "NO_TEST_SCRIPT"
   | "DEFAULT_NPM_PLACEHOLDER"
   | "INVALID_PACKAGE_JSON"
@@ -55,6 +86,7 @@ export interface VerificationPolicy {
   readonly gates: {
     readonly typecheck: GatePolicyRule;
     readonly public_api: GatePolicyRule;
+    readonly architecture_fitness: GatePolicyRule;
     readonly project_tests: GatePolicyRule;
   };
   readonly failFast: boolean;
@@ -64,6 +96,7 @@ export interface VerificationPolicy {
   readonly publicApi: {
     readonly failOnAddedExports: boolean;
   };
+  readonly architectureFitness: ArchitectureFitnessGatePolicy;
   readonly projectTests: {
     readonly timeoutMs: number;
     readonly maxStdoutBytes: number;
@@ -76,6 +109,7 @@ export const DEFAULT_REFACTOR_VERIFICATION_POLICY: VerificationPolicy = {
   gates: {
     typecheck: { enabled: true, required: true },
     public_api: { enabled: true, required: true },
+    architecture_fitness: { enabled: true, required: true },
     project_tests: { enabled: true, required: true },
   },
   failFast: false,
@@ -85,6 +119,7 @@ export const DEFAULT_REFACTOR_VERIFICATION_POLICY: VerificationPolicy = {
   publicApi: {
     failOnAddedExports: false,
   },
+  architectureFitness: DEFAULT_ARCHITECTURE_FITNESS_POLICY,
   projectTests: {
     timeoutMs: 60_000,
     maxStdoutBytes: 256 * 1024,
@@ -98,6 +133,7 @@ export const STANDALONE_VERIFY_POLICY: VerificationPolicy = {
   gates: {
     typecheck: { enabled: true, required: true },
     public_api: { enabled: true, required: false },
+    architecture_fitness: { enabled: false, required: false },
     project_tests: { enabled: true, required: true },
   },
 };
@@ -247,7 +283,17 @@ export interface ProjectTestGateDetails {
 export type VerificationGateDetails =
   | TypeCheckGateDetails
   | PublicApiGateDetails
+  | ArchitectureFitnessGateDetails
   | ProjectTestGateDetails;
+
+export interface VerificationFeedbackItem {
+  readonly gateId: VerificationGateId;
+  readonly code: string;
+  readonly file: WorkspacePath | null;
+  readonly line: number | null;
+  readonly message: string;
+  readonly suggestedFix: string;
+}
 
 export interface VerificationGateReport {
   readonly gateId: VerificationGateId;
@@ -283,5 +329,6 @@ export interface VerificationReport {
     readonly needsApproval: number;
     readonly inconclusive: number;
   };
+  readonly actionableFeedback: readonly VerificationFeedbackItem[];
   readonly limitations: readonly string[];
 }

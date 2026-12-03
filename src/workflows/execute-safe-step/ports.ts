@@ -1,5 +1,6 @@
 import type {
   AnalysisError,
+  ArchitectureFitnessSnapshot,
   CapturePublicApiInput,
   OpenAnalysisSessionInput,
   PublicApiSnapshot,
@@ -57,6 +58,11 @@ import type {
   UnknownApprovalScope,
 } from "./types.js";
 
+export interface PreparedChangeStepFitnessContext {
+  readonly mode?: "refactor" | "lock_behavior";
+  readonly patchIntent?: string;
+}
+
 export interface PreparedChangeStep {
   readonly operationKind: EvidenceOperationKind;
   readonly tsconfigPath: WorkspacePath;
@@ -69,6 +75,7 @@ export interface PreparedChangeStep {
   describeScope(): string;
   readonly rawPlan: SafeRefactorPlanPayload;
   readonly verificationPolicyOverride?: VerificationPolicy;
+  readonly fitnessContext?: PreparedChangeStepFitnessContext;
   readonly extraLimitations?: readonly string[];
   readonly requireTestScript?: boolean;
 }
@@ -104,6 +111,7 @@ export interface SafeRefactorAnalysisSessionPort {
   scanUnknowns(): UnknownScanReport;
   capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
   collectTypeDiagnostics(): TypeDiagnosticsReport;
+  captureArchitectureFitness(): ArchitectureFitnessSnapshot;
   dispose(): void;
 }
 

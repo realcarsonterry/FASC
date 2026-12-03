@@ -189,6 +189,7 @@ function makeGateReport(decision: VerificationDecision, gateStatus: GateStatus):
       needsApproval: gateStatus === "needs_approval" ? 1 : 0,
       inconclusive: gateStatus === "inconclusive" ? 1 : 0,
     },
+    actionableFeedback: [],
     limitations: ["Bounded verification evidence."],
   };
 }
@@ -415,6 +416,12 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
           }
           return ok(emptyApi);
         },
+        captureArchitectureFitness: () => ({
+          cycleCount: 0,
+          cycles: [],
+          escapeHatches: [],
+          fileComplexity: [],
+        }),
         dispose: () => {
           events.push(`${label}.dispose`);
         },

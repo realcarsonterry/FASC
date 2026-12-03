@@ -1,5 +1,6 @@
 import type {
   AnalysisError,
+  ArchitectureFitnessSnapshot,
   PublicApiSnapshot,
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
@@ -14,6 +15,7 @@ import type { SafeRefactorFailureDetail, UnknownApprovalRecord } from "./types.j
 export interface BaselineEvidence {
   readonly diagnostics: TypeDiagnosticsReport;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
+  readonly architectureFitness: ArchitectureFitnessSnapshot;
 }
 
 export interface MainWorkspaceInspectionInput {
@@ -50,7 +52,8 @@ function captureBaselineFromSession(
       publicApiEntryFiles !== undefined
         ? session.capturePublicApi({ entryFiles: publicApiEntryFiles })
         : session.capturePublicApi();
-    return { ok: true, baseline: { diagnostics, publicApi } };
+    const architectureFitness = session.captureArchitectureFitness();
+    return { ok: true, baseline: { diagnostics, publicApi, architectureFitness } };
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : "Unexpected main workspace baseline capture error.";

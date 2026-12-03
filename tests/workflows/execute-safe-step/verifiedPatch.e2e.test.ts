@@ -333,9 +333,21 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
     const originalLedger = fs.readFileSync(path.join(repoDir, "src/orderLedger.ts"), "utf8");
     const originalLegacyTax = fs.readFileSync(path.join(repoDir, "src/legacyTax.ts"), "utf8");
 
-    // 1) Positive refactor: extract calculation module + update class + delete legacyTax.ts
+    // 1) Positive refactor: extract calculation module (acyclic, re-exporting types) + update class + delete legacyTax.ts
     const extractedCalc = [
-      'import type { OrderLine, OrderSummary } from "./orderLedger.ts";',
+      "export interface OrderLine {",
+      "  readonly sku: string;",
+      "  readonly unitPriceCents: number;",
+      "  readonly quantity: number;",
+      "}",
+      "",
+      "export interface OrderSummary {",
+      "  readonly subtotalCents: number;",
+      "  readonly discountCents: number;",
+      "  readonly taxCents: number;",
+      "  readonly totalCents: number;",
+      "  readonly lineCount: number;",
+      "}",
       "",
       "export function computeRegionTaxRate(regionCode: string): number {",
       '  return regionCode === "EU" ? 0.2 : 0.1;',
@@ -373,8 +385,28 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
             expectedBeforeFingerprint: computeContentFingerprint(originalLedger),
             hunks: [
               {
-                oldText: 'import { computeLegacyTaxRate } from "./legacyTax.ts";',
-                newText: 'import { summarizeOrderLines } from "./ledgerCalculator.ts";',
+                oldText: [
+                  'import { computeLegacyTaxRate } from "./legacyTax.ts";',
+                  "",
+                  "export interface OrderLine {",
+                  "  readonly sku: string;",
+                  "  readonly unitPriceCents: number;",
+                  "  readonly quantity: number;",
+                  "}",
+                  "",
+                  "export interface OrderSummary {",
+                  "  readonly subtotalCents: number;",
+                  "  readonly discountCents: number;",
+                  "  readonly taxCents: number;",
+                  "  readonly totalCents: number;",
+                  "  readonly lineCount: number;",
+                  "}",
+                ].join("\n"),
+                newText: [
+                  'import { summarizeOrderLines } from "./ledgerCalculator.ts";',
+                  'import type { OrderLine, OrderSummary } from "./ledgerCalculator.ts";',
+                  'export type { OrderLine, OrderSummary } from "./ledgerCalculator.ts";',
+                ].join("\n"),
               },
               {
                 oldText: [

@@ -1,3 +1,4 @@
+import { buildActionableFeedback } from "./domain/actionableFeedback.js";
 import { aggregateVerificationDecision } from "./domain/aggregateDecision.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
@@ -5,18 +6,18 @@ import {
 } from "./domain/verificationTypes.js";
 import type {
   ExecutionAuthorization,
-  GateReasonCode,
-  GateStatus,
-  VerificationGateDetails,
   VerificationGateId,
   VerificationGateReport,
   VerificationPolicy,
   VerificationReport,
 } from "./domain/verificationTypes.js";
+import { buildSyntheticGateReport } from "./gateFallbacks.js";
+import { runArchitectureFitnessGate } from "./gates/architectureFitnessGate.js";
 import { runProjectTestGate } from "./gates/projectTestGate.js";
 import { runPublicApiGate } from "./gates/publicApiGate.js";
 import { runTypeCheckGate } from "./gates/typeCheckGate.js";
 import type {
+  ArchitectureFitnessProviderPort,
   ProcessRunnerPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
@@ -25,6 +26,7 @@ import type {
 const GATE_EXECUTION_ORDER: readonly VerificationGateId[] = [
   "typecheck",
   "public_api",
+  "architecture_fitness",
   "project_tests",
 ];
 
@@ -36,71 +38,9 @@ export interface RunVerificationPipelineInput {
   readonly signal?: AbortSignal;
   readonly typeDiagnosticsProvider?: TypeDiagnosticsProviderPort;
   readonly publicApiProvider?: PublicApiProviderPort;
+  readonly architectureFitnessProvider?: ArchitectureFitnessProviderPort;
   readonly processRunner?: ProcessRunnerPort;
   readonly additionalLimitations?: readonly string[];
-}
-
-function createFallbackDetails(gateId: VerificationGateId): VerificationGateDetails {
-  switch (gateId) {
-    case "typecheck":
-      return {
-        kind: "typecheck",
-        mode: "standalone",
-        baselineErrorCount: null,
-        candidateErrorCount: 0,
-        preExistingErrorCount: 0,
-        newErrorCount: 0,
-        resolvedErrorCount: 0,
-        newErrors: [],
-        baselineDisclosed: false,
-      };
-    case "public_api":
-      return {
-        kind: "public_api",
-        mode: "baseline_missing",
-        candidateExportCount: null,
-        added: [],
-        removed: [],
-        changed: [],
-        compilerMismatch: null,
-      };
-    case "project_tests":
-      return {
-        kind: "project_tests",
-        scriptPresent: false,
-        testScript: null,
-        authorized: false,
-        commandDisplay: null,
-        exitCode: null,
-        signal: null,
-        terminationReason: null,
-        timedOut: false,
-        durationMs: null,
-        stdoutTruncated: false,
-        stderrTruncated: false,
-        stdoutSummary: "",
-        stderrSummary: "",
-        environmentFingerprint: null,
-      };
-  }
-}
-
-function buildSyntheticGateReport(params: {
-  readonly gateId: VerificationGateId;
-  readonly status: GateStatus;
-  readonly reasonCode: GateReasonCode;
-  readonly summary: string;
-  readonly durationMs: number;
-}): VerificationGateReport {
-  return {
-    gateId: params.gateId,
-    status: params.status,
-    reasonCode: params.reasonCode,
-    summary: params.summary,
-    durationMs: params.durationMs,
-    warnings: [],
-    details: createFallbackDetails(params.gateId),
-  };
 }
 
 async function executeSingleGate(
@@ -137,6 +77,23 @@ async function executeSingleGate(
     return runPublicApiGate({
       provider: input.publicApiProvider,
       policy: policy.publicApi,
+    });
+  }
+
+  if (gateId === "architecture_fitness") {
+    if (input.architectureFitnessProvider === undefined) {
+      return buildSyntheticGateReport({
+        gateId,
+        status: "inconclusive",
+        reasonCode: "ARCHITECTURE_FITNESS_UNAVAILABLE",
+        summary:
+          "ArchitectureFitnessGate is enabled but no ArchitectureFitnessProviderPort was provided.",
+        durationMs: 0,
+      });
+    }
+    return runArchitectureFitnessGate({
+      provider: input.architectureFitnessProvider,
+      policy: policy.architectureFitness,
     });
   }
 
@@ -257,6 +214,7 @@ export async function runVerificationPipeline(
     policy,
     gates: reports,
     summary: summarizeGateStatuses(reports),
+    actionableFeedback: buildActionableFeedback(reports),
     limitations,
   };
 }
