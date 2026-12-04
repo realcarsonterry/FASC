@@ -1,4 +1,4 @@
-# FASC : Fixing any shit codes
+# FASC : Fixing Any Shit Code
 
 Read-only TypeScript architecture analysis and conservative, rollback-safe micro-refactoring tool with thin **CLI** and **MCP** interfaces.
 
