@@ -15,7 +15,7 @@ export function sanitizeMcpMessage(message: string): string {
   return redactedUnix.length > 0 ? redactedUnix : "Tool execution failed.";
 }
 
-export function createStderrLogger(prefix = "refact-mcp"): McpLogger {
+export function createStderrLogger(prefix = "fasc"): McpLogger {
   const write = (level: "INFO" | "WARN" | "ERROR", message: string): void => {
     const safeMessage = sanitizeMcpMessage(message);
     process.stderr.write(`[${prefix}] ${level}: ${safeMessage}\n`);

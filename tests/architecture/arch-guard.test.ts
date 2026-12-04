@@ -46,7 +46,7 @@ const MINIMAL_TSCONFIG = JSON.stringify(
 );
 
 function withTempWorkspace<T>(files: Record<string, string>, fn: (workspaceDir: string) => T): T {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-arch-"));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-arch-"));
   try {
     fs.writeFileSync(path.join(tempDir, "tsconfig.json"), MINIMAL_TSCONFIG, "utf8");
     for (const [relativePath, content] of Object.entries(files)) {
@@ -64,7 +64,7 @@ async function withTempWorkspaceAsync<T>(
   files: Record<string, string>,
   fn: (workspaceDir: string) => Promise<T>,
 ): Promise<T> {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-arch-"));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-arch-"));
   try {
     fs.writeFileSync(path.join(tempDir, "tsconfig.json"), MINIMAL_TSCONFIG, "utf8");
     for (const [relativePath, content] of Object.entries(files)) {

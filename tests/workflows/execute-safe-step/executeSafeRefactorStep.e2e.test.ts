@@ -111,7 +111,7 @@ function assertCleanGitAndNoLeakedSandboxResources(repoDir: string): void {
     .split(/\r?\n/)
     .filter((line) => line.startsWith("worktree "));
   expect(worktrees).toHaveLength(1);
-  const branches = git(repoDir, ["branch", "--list", "refact-mcp/*"]);
+  const branches = git(repoDir, ["branch", "--list", "fasc/*"]);
   expect(branches).toBe("");
 }
 
@@ -308,7 +308,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
     const captureCli = async (args: readonly string[]) => {
       let stdout = "";
       let stderr = "";
-      const exitCode = await runCli(["node", "refact-mcp", ...args], app, {
+      const exitCode = await runCli(["node", "fasc", ...args], app, {
         writeStdout: (text) => {
           stdout += text;
         },

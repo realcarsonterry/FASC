@@ -1,7 +1,7 @@
 export const VERIFIED_SETUP_CLIENTS = ["claude", "cursor"] as const;
 export type VerifiedSetupClient = (typeof VERIFIED_SETUP_CLIENTS)[number];
 
-export const DEFAULT_MCP_SERVER_NAME = "refact-mcp";
+export const DEFAULT_MCP_SERVER_NAME = "fasc";
 
 export interface McpServerConfigEntry {
   readonly command: string;
@@ -10,7 +10,7 @@ export interface McpServerConfigEntry {
 
 export const DEFAULT_MCP_SERVER_ENTRY: McpServerConfigEntry = {
   command: "npx",
-  args: ["-y", "refact-mcp", "serve"],
+  args: ["-y", "fasc", "serve"],
 };
 
 export type SetupErrorCode =

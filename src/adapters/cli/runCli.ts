@@ -46,7 +46,7 @@ function createProgram(
 ): Command {
   const program = new Command();
   program
-    .name("refact-mcp")
+    .name("fasc")
     .description("Read-only architecture analysis and rollback-safe TypeScript refactoring tool.")
     .version("0.1.0")
     .exitOverride()

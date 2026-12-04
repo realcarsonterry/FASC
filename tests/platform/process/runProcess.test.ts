@@ -7,7 +7,7 @@ import { runProcess } from "../../../src/platform/process/runProcess.js";
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-proc-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-proc-test-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -167,7 +167,7 @@ describe("platform/process runProcess", () => {
   });
 
   it("isolates child environment to minimal whitelist and does not leak parent secrets", async () => {
-    const secretKey = "REFACT_MCP_TEST_SECRET_TOKEN";
+    const secretKey = "FASC_TEST_SECRET_TOKEN";
     const previous = process.env[secretKey];
     process.env[secretKey] = "super-secret-value-12345";
 

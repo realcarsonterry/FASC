@@ -155,7 +155,7 @@ describe("workflows/setup — safe client config merge and multi-target reportin
     }
   });
 
-  it("refuses to silently overwrite a differing existing refact-mcp entry unless overwriteExisting is true", () => {
+  it("refuses to silently overwrite a differing existing fasc entry unless overwriteExisting is true", () => {
     const store = new FakeClientConfigStore();
     const configPath = "/home/tester/.cursor/mcp.json";
     store.files.set(
@@ -164,7 +164,7 @@ describe("workflows/setup — safe client config merge and multi-target reportin
         {
           mcpServers: {
             other: { command: "echo", args: ["ok"] },
-            "refact-mcp": { command: "node", args: ["/custom/local/dist/mcpEntry.js"] },
+            "fasc": { command: "node", args: ["/custom/local/dist/mcpEntry.js"] },
           },
         },
         null,
@@ -228,7 +228,7 @@ describe("workflows/setup — safe client config merge and multi-target reportin
       "UNSUPPORTED_CONFIG_SCHEMA",
     ]);
     for (const item of report.items) {
-      expect(item.manualInstructions).toContain("refact-mcp");
+      expect(item.manualInstructions).toContain("fasc");
     }
     expect(store.writeCalls).toHaveLength(0);
   });

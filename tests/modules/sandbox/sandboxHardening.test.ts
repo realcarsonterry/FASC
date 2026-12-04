@@ -57,8 +57,8 @@ afterEach(() => {
 
 describe("modules/sandbox M11 hardening (managedTempRoot, submodules, monorepo deps)", () => {
   it("uses short t_ transaction prefixes while strictly enforcing managedTempRoot ownership boundaries", async () => {
-    const managedRoot = fs.realpathSync.native(createTempDir("rmcp-test-"));
-    const outsideDir = createTempDir("rmcp-outside-");
+    const managedRoot = fs.realpathSync.native(createTempDir("fasc-test-"));
+    const outsideDir = createTempDir("fasc-outside-");
 
     const txId = generateTransactionId();
     expect(txId.startsWith(MANAGED_WORKTREE_DIR_PREFIX)).toBe(true);
@@ -86,8 +86,8 @@ describe("modules/sandbox M11 hardening (managedTempRoot, submodules, monorepo d
   });
 
   it("fails closed with DIRTY_SUBMODULE when any submodule is uninitialized, modified, or conflicted", async () => {
-    const repoDir = createTempDir("rmcp-sub-repo-");
-    const managedTempRoot = createTempDir("rmcp-sub-wt-");
+    const repoDir = createTempDir("fasc-sub-repo-");
+    const managedTempRoot = createTempDir("fasc-sub-wt-");
     await initSimpleRepo(repoDir);
 
     const realGit = createGitClient();
@@ -108,7 +108,7 @@ describe("modules/sandbox M11 hardening (managedTempRoot, submodules, monorepo d
   });
 
   it("discovers real uninitialized/modified Git submodules and blocks with DIRTY_SUBMODULE", async () => {
-    const outer = createTempDir("rmcp-real-sub-");
+    const outer = createTempDir("fasc-real-sub-");
     const subSource = path.join(outer, "sub-origin");
     const mainRepo = path.join(outer, "main-repo");
     const managedTempRoot = path.join(outer, "wt-root");
@@ -144,8 +144,8 @@ describe("modules/sandbox M11 hardening (managedTempRoot, submodules, monorepo d
   });
 
   it("collects main repo and monorepo ancestor node_modules in readonlyDependencyLookupRoots", async () => {
-    const monorepoRoot = createTempDir("rmcp-monorepo-");
-    const managedTempRoot = createTempDir("rmcp-monorepo-wt-");
+    const monorepoRoot = createTempDir("fasc-monorepo-");
+    const managedTempRoot = createTempDir("fasc-monorepo-wt-");
     const pkgRepo = path.join(monorepoRoot, "packages", "app");
     fs.mkdirSync(path.join(monorepoRoot, "node_modules", "@types"), { recursive: true });
     fs.writeFileSync(

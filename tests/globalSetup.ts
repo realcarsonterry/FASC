@@ -22,11 +22,11 @@ function resolveTscBin(): string {
 /**
  * Build dist/ once before test workers start so compiled CLI/MCP E2E suites
  * never race on concurrent `tsc -p tsconfig.build.json` writes, and redirect
- * REFACT_MCP_STATE_DIR to a temporary directory so tests never pollute host state.
+ * FASC_STATE_DIR to a temporary directory so tests never pollute host state.
  */
 export default function globalSetup(): () => void {
-  const tempStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-vitest-state-"));
-  process.env["REFACT_MCP_STATE_DIR"] = tempStateDir;
+  const tempStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-vitest-state-"));
+  process.env["FASC_STATE_DIR"] = tempStateDir;
 
   execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
     cwd: REPO_ROOT,

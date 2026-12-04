@@ -19,7 +19,7 @@ const IDENTITY: TransactionIdentity = {
   transactionId: "tx_test_0001",
   baseBranch: "main",
   baseSha: "0123456789abcdef0123456789abcdef01234567",
-  tempBranch: "refact-mcp/tx/tx_test_0001",
+  tempBranch: "fasc/tx/tx_test_0001",
 };
 
 const ALL_STATUSES: readonly SandboxTransactionStatus[] = [

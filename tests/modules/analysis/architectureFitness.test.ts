@@ -7,7 +7,7 @@ import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 const tempDirs: string[] = [];
 
 function createTempTsWorkspace(files: Record<string, string>): string {
-  const root = mkdtempSync(path.join(os.tmpdir(), "rmcp-fitness-analysis-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "fasc-fitness-analysis-"));
   tempDirs.push(root);
   writeFileSync(
     path.join(root, "tsconfig.json"),

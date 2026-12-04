@@ -31,7 +31,7 @@ function createTempRepo(prefix: string): {
   const outer = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tempDirs.push(outer);
   const repoDir = path.join(outer, "repo");
-  const managedTempRoot = path.join(outer, "rmcp");
+  const managedTempRoot = path.join(outer, "fasc");
   const stateRoot = path.join(outer, "state");
   fs.mkdirSync(repoDir, { recursive: true });
   fs.mkdirSync(managedTempRoot, { recursive: true });
@@ -103,7 +103,7 @@ async function execCliJson<T>(
 ): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string; readonly json: T }> {
   let stdout = "";
   let stderr = "";
-  const exitCode = await runCli(["node", "refact-mcp", ...args], app, {
+  const exitCode = await runCli(["node", "fasc", ...args], app, {
     writeStdout: (text) => {
       stdout += text;
     },
@@ -182,7 +182,7 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
 
     // Target user repo MUST have zero state files written into it.
     expect(runGit(repoDir, ["status", "--porcelain"])).toBe("");
-    expect(fs.existsSync(path.join(repoDir, ".refact-mcp"))).toBe(false);
+    expect(fs.existsSync(path.join(repoDir, ".fasc"))).toBe(false);
 
     // Instance B (brand-new instance sharing only stateRoot): reads back sanitized evidence.
     const appB = createApplication({ stateRoot, sandboxOptions: { managedTempRoot } });
@@ -254,10 +254,10 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
     const unmanagedWorktreeDir = path.join(outer, "user-unmanaged-wt");
     runGit(repoDir, ["worktree", "add", "-b", "feature/user-work", unmanagedWorktreeDir, "HEAD"]);
 
-    // Create crash-orphaned managed worktree + extra orphan refact-mcp/tx branch.
+    // Create crash-orphaned managed worktree + extra orphan fasc/tx branch.
     const orphanWtDir = path.join(managedTempRoot, "t_orphan_crash1");
-    runGit(repoDir, ["worktree", "add", "-b", "refact-mcp/tx/t_orphan_crash1", orphanWtDir, "HEAD"]);
-    runGit(repoDir, ["branch", "refact-mcp/tx/t_orphan_branch2", "HEAD"]);
+    runGit(repoDir, ["worktree", "add", "-b", "fasc/tx/t_orphan_crash1", orphanWtDir, "HEAD"]);
+    runGit(repoDir, ["branch", "fasc/tx/t_orphan_branch2", "HEAD"]);
 
     // Spawn a real child process holding the repository write lock.
     const childScript = `
@@ -320,7 +320,7 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
     expect(staleStatus.json.inventory.managedWorktrees.map((w) => w.worktreeRelativeHint)).toContain(
       "t_orphan_crash1",
     );
-    expect(staleStatus.json.inventory.managedBranches).toContain("refact-mcp/tx/t_orphan_branch2");
+    expect(staleStatus.json.inventory.managedBranches).toContain("fasc/tx/t_orphan_branch2");
 
     // Default recover (dry-run): zero deletions.
     const dryRecover = await execCliJson<{
@@ -357,8 +357,8 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
     expect(applyRecover.json.recovery.staleLockReleased).toBe(true);
     expect(applyRecover.json.recovery.removedWorktrees).toEqual(["t_orphan_crash1"]);
     expect([...applyRecover.json.recovery.deletedBranches].sort()).toEqual([
-      "refact-mcp/tx/t_orphan_branch2",
-      "refact-mcp/tx/t_orphan_crash1",
+      "fasc/tx/t_orphan_branch2",
+      "fasc/tx/t_orphan_crash1",
     ]);
     expect(applyRecover.json.recovery.prunedWorktrees).toBe(true);
     expect(fs.existsSync(orphanWtDir)).toBe(false);
@@ -367,7 +367,7 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
     // User branch & unmanaged worktree MUST remain 100% intact.
     expect(fs.existsSync(unmanagedWorktreeDir)).toBe(true);
     expect(runGit(repoDir, ["branch", "--list", "feature/user-work"])).toContain("feature/user-work");
-    expect(runGit(repoDir, ["branch", "--list", "refact-mcp/tx/*"])).toBe("");
+    expect(runGit(repoDir, ["branch", "--list", "fasc/tx/*"])).toBe("");
   }, 60_000);
 
   it("enforces fail-closed rollback negative guards including automatic git revert --abort on conflict", async () => {

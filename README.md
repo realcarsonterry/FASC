@@ -4,7 +4,7 @@ Read-only TypeScript architecture analysis and conservative, rollback-safe micro
 
 ## Positioning & Explicit Non-Goals (v1)
 
-**What `refact-mcp` does:**
+**What `fasc` does:**
 - Analyzes TypeScript repositories without executing target code: dependency graph, Tarjan SCC cycles, hotspot metrics, surgical single-file refactor slices (`get_refactor_slice`), line-independent `SymbolId` index, semantic references, Public API snapshots, static blind spots (`ResidualUnknown`), and coverage-aware bottom-up refactor plans with executable `workOrders`.
 - Applies conservative, fail-closed AST refactorings (`moveSymbol`, `renameSymbol`) and bounded multi-file verified patches (`apply_verified_patch` with `refactor` and `lock_behavior` modes) inside an isolated temporary Git worktree protected by a cross-process file lock, verified by four hard gates (`TypeCheckGate`, `PublicApiGate`, anti-cheat `ArchitectureFitnessGate`, and opt-in `ProjectTestGate`) before fast-forward merging back to the main branch—or rolling back cleanly on failure.
 - Persists redacted audit evidence across restarts (per-record atomic files, zero shared `index.json`, zero writes inside target repos) and supports self-healing crash recovery (`sandbox status` / `sandbox recover`) plus cross-session non-destructive `git revert` rollback (`rollback` / `rollback_evidence`).
@@ -24,8 +24,8 @@ Read-only TypeScript architecture analysis and conservative, rollback-safe micro
 
 ```bash
 # Local development / from source
-git clone https://github.com/realcarsonterry/refact-mcp.git
-cd refact-mcp
+git clone https://github.com/realcarsonterry/fasc.git
+cd fasc
 npm ci
 npm run build
 
@@ -36,7 +36,7 @@ node dist/composition/cliEntry.js --help
 Or run via `npx` once published:
 
 ```bash
-npx -y refact-mcp doctor .
+npx -y fasc doctor .
 ```
 
 ---
@@ -47,48 +47,48 @@ npx -y refact-mcp doctor .
 
 ```bash
 # Workspace health & revision fingerprint (read-only)
-refact-mcp doctor ./fixtures/messy-monolith
+fasc doctor ./fixtures/messy-monolith
 
 # Dependency graph, Tarjan cycles, hotspots & static unknowns (read-only)
-refact-mcp analyze ./fixtures/messy-monolith --json
+fasc analyze ./fixtures/messy-monolith --json
 
 # Bottom-up micro-refactor plan isolating cycles and blocking unknowns (read-only)
-refact-mcp plan ./fixtures/messy-monolith
+fasc plan ./fixtures/messy-monolith
 
 # Verification gates (test execution blocked unless --allow-exec is explicitly passed)
-refact-mcp verify ./fixtures/messy-monolith
-refact-mcp verify ./fixtures/messy-monolith --allow-exec
+fasc verify ./fixtures/messy-monolith
+fasc verify ./fixtures/messy-monolith --allow-exec
 
 # Dry-run preview of an atomic moveSymbol or renameSymbol (zero writes)
-refact-mcp refactor move ./fixtures/messy-monolith \
+fasc refactor move ./fixtures/messy-monolith \
   --symbol "sym:v1|src/godService.ts|function|buildCustomerNotice" \
   --to src/customerNotice.ts --dry-run
 
-refact-mcp refactor rename ./fixtures/messy-monolith \
+fasc refactor rename ./fixtures/messy-monolith \
   --symbol "sym:v1|src/godService.ts|function|buildCustomerNotice" \
   --new-name formatCustomerNotice --dry-run
 
-# Safely preview or register refact-mcp in a verified MCP client config
-refact-mcp setup --client cursor --dry-run
-refact-mcp setup --client claude --config-path /path/to/claude_desktop_config.json
+# Safely preview or register fasc in a verified MCP client config
+fasc setup --client cursor --dry-run
+fasc setup --client claude --config-path /path/to/claude_desktop_config.json
 ```
 
 ### 2. MCP Server Configuration
 
-`refact-mcp` exposes an MCP stdio server via `refact-mcp serve` (or the dedicated binary `refact-mcp-server`). `stdout` is 100% reserved for JSON-RPC frames; all logs go to `stderr`.
+`fasc` exposes an MCP stdio server via `fasc serve` (or the dedicated binary `fasc-server`). `stdout` is 100% reserved for JSON-RPC frames; all logs go to `stderr`.
 
 ```json
 {
   "mcpServers": {
-    "refact-mcp": {
+    "fasc": {
       "command": "npx",
-      "args": ["-y", "refact-mcp", "serve"]
+      "args": ["-y", "fasc", "serve"]
     }
   }
 }
 ```
 
-> Use `refact-mcp setup --client cursor --dry-run` (or `--client claude`) to preview config installation. `setup` refuses JSONC files containing comments/trailing commas, never silently overwrites a differing existing `refact-mcp` entry without `--overwrite-existing`, and backs up existing files before atomic replacement.
+> Use `fasc setup --client cursor --dry-run` (or `--client claude`) to preview config installation. `setup` refuses JSONC files containing comments/trailing commas, never silently overwrites a differing existing `fasc` entry without `--overwrite-existing`, and backs up existing files before atomic replacement.
 
 ---
 
@@ -106,10 +106,10 @@ refact-mcp setup --client claude --config-path /path/to/claude_desktop_config.js
 | `refactor move <workspace> --symbol <id> --to <path> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `moveSymbol` (`--no-reexport`, `--allow-exec`, `--dependency-strategy`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
 | `refactor rename <workspace> --symbol <id> --new-name <name> [...]` | Write (supports `--dry-run`) | Rollback-safe Git worktree `renameSymbol` (`--allow-exec`, `--dependency-strategy`, `--expected-revision`, `--approve-unknown`, `--commit-message`, `--json`) |
 | `refactor patch <workspace> --patch-file <json> [...]` | Write (supports `--dry-run`) | Controlled multi-file patch (`--mode refactor\|lock_behavior`, `--intent`, `--allow-exec`, `--dependency-strategy`, `--json`) |
-| `sandbox status <workspace> [--tsconfig <path>] [--json]` | Read-only | Inspect managed worktrees, orphan `refact-mcp/tx/*` branches, and cross-process write lock status |
-| `sandbox recover <workspace> [--apply] [--tsconfig <path>] [--json]` | Write (default dry-run) | Triple-verified recovery of crash-orphaned worktrees, `refact-mcp/tx/*` branches, and dead-PID locks |
+| `sandbox status <workspace> [--tsconfig <path>] [--json]` | Read-only | Inspect managed worktrees, orphan `fasc/tx/*` branches, and cross-process write lock status |
+| `sandbox recover <workspace> [--apply] [--tsconfig <path>] [--json]` | Write (default dry-run) | Triple-verified recovery of crash-orphaned worktrees, `fasc/tx/*` branches, and dead-PID locks |
 | `rollback <workspace> --evidence <id> [--apply] [--json]` | Write (default dry-run) | Non-destructive `git revert --no-edit` of a committed refactor by persisted `evidenceId` |
-| `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write (supports `--dry-run`) | Safely register `refact-mcp` in verified MCP client configs (`claude`, `cursor`) |
+| `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write (supports `--dry-run`) | Safely register `fasc` in verified MCP client configs (`claude`, `cursor`) |
 | `serve` | MCP stdio | Start MCP stdio server |
 
 ### MCP Tools (12 Tools)
@@ -135,7 +135,7 @@ An agent workflow skill matching these exact tools is shipped at [.agents/skills
 
 ## Architecture Overview
 
-`refact-mcp` enforces unidirectional layering, zero cycles, `public.ts`-only cross-module encapsulation, and function/file complexity limits via `dependency-cruiser` + ESLint (`npm run lint:arch && npm run lint`).
+`fasc` enforces unidirectional layering, zero cycles, `public.ts`-only cross-module encapsulation, and function/file complexity limits via `dependency-cruiser` + ESLint (`npm run lint:arch && npm run lint`).
 
 ```mermaid
 flowchart LR

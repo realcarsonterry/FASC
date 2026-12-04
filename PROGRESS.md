@@ -1,4 +1,4 @@
-# PROGRESS.md — `refact-mcp` 里程碑进度记录
+# PROGRESS.md — `fasc` 里程碑进度记录
 
 > 每次里程碑完成 Step 2 验证后如实更新本文件；未运行的命令必须标注 `NOT RUN`，严禁虚报结果。
 
@@ -64,7 +64,7 @@
   - `src/platform/fs/atomicWrite.ts`（190 有效行）：新增异步 `writeFileAtomicallyInsideBoundaryAsync`（`wx` 临时文件 + `retryFsAsync` rename），防磁盘 I/O 阻塞 MCP 事件循环；
   - `src/workflows/evidence/`：`EvidenceStorePort` 全量升级为 `Promise` 异步接口，新增 `CORRUPT_EVIDENCE_FILE` fail-closed 错误码，导出 `toEvidenceSummaryItem` 与 `isValidEvidenceRecord`；`runGetEvidence`/`runListEvidenceSummaries`、`evidenceRecorder.ts`、`outcomeAssembler.ts` 与 `createApplication.ts` 同步异步化。
 - **零业务依赖独立原子持久化与跨进程锁（新建 `src/platform/storage/`，严守 `platform-isolation`）**：
-  - `stateDirectory.ts`（84 有效行）：按 OS 规范解析状态根目录（显式 `stateRoot` > `REFACT_MCP_STATE_DIR` > Linux `$XDG_STATE_HOME`/`~/.local/state`、macOS `~/Library/Application Support`、Windows `%LOCALAPPDATA%`），按 `sha256(canonicalRepoRoot).slice(0, 16)` 物理分仓，严禁向用户目标仓写入任何状态文件；
+  - `stateDirectory.ts`（84 有效行）：按 OS 规范解析状态根目录（显式 `stateRoot` > `FASC_STATE_DIR` > Linux `$XDG_STATE_HOME`/`~/.local/state`、macOS `~/Library/Application Support`、Windows `%LOCALAPPDATA%`），按 `sha256(canonicalRepoRoot).slice(0, 16)` 物理分仓，严禁向用户目标仓写入任何状态文件；
   - `recordFileCodec.ts`（102 有效行）+ `fileEvidenceStore.ts`（183 有效行）：零业务依赖泛型 `FileAtomicRecordStore<TRecord, TSummary>`，每条记录独立原子落盘 `<stateRoot>/evidence/<repoHash>/<15位补零EpochMs>_<evidenceId>.json`，**零共享 `index.json`**，严格安全文件名防穿越，并发淘汰忽略 `ENOENT`，损坏或未知 JSON 文件一律 fail-closed 抛出 `CORRUPT_EVIDENCE_FILE`；
   - `lockRecordClassifier.ts`（62 有效行）+ `fileRepoWriteLock.ts`（229 有效行）：物理分目录 `<stateRoot>/locks/<repoHash>.lock.json`，原子 `fs.openSync(lockPath, "wx")` 抢锁、`.unref()` 捕错降级心跳、`release()` 先标记 `released = true` + `clearInterval` + 等待在途心跳结束再校验 `txId` 归属并经 `retryFsAsync` 删除（绝不重创建锁文件）；`classifyLockRecord` 严格将 `process.kill(pid, 0)` 正常返回及 `EPERM` 均判定为存活，仅 `ESRCH` 判死，结合心跳 TTL 防 OS PID 复用误删。
 - **Git 非破坏性回滚原语与沙箱运维能力（`src/platform/git-cli/` + `src/modules/sandbox/`）**：
@@ -74,7 +74,7 @@
   - 新建 `src/workflows/sandbox-maintenance/`（零 `platform/`/`node:fs` 依赖：`types.ts`、`ports.ts`、`sandboxMaintenance.ts`、`safeRollback.ts`、`index.ts`，全部 ≤ 210 有效行）：编排 `runSandboxStatus`、`runSandboxRecover`（默认 `dryRun: true`）与 `runSafeRollback`（默认 `dryRun: true`，`apply: true` 执行非破坏性 `git revert` 并写入新 `operation: "rollback"` 脱敏 Evidence）；
   - CLI（`maintenanceCommands.ts` 169 有效行 + `maintenanceFormatter.ts` 66 有效行）：新增 `sandbox status <workspace>`、`sandbox recover <workspace> [--apply]`、`rollback <workspace> --evidence <id> [--apply]`；
   - MCP（`maintenanceSchemas.ts` 32 有效行 + `maintenanceTools.ts` 177 有效行）：新增 `sandbox_maintenance` 与 `rollback_evidence`（总工具数 **12**，写操作走 `concurrencyGuard` 写互斥，回滚提交后立即失效 `readCache`）；
-  - 组合根（`createStorageBackends.ts` 101 有效行 + `createApplication.ts` 191 有效行）：默认 `storageMode: "file"` 启用原子持久化与跨进程锁，支持 `"memory"` 与 `stateRoot` 注入；`tests/globalSetup.ts` 统一将 `REFACT_MCP_STATE_DIR` 重定向至 `os.tmpdir()` 确保 `npm test` 零污染宿主机状态目录。
+  - 组合根（`createStorageBackends.ts` 101 有效行 + `createApplication.ts` 191 有效行）：默认 `storageMode: "file"` 启用原子持久化与跨进程锁，支持 `"memory"` 与 `stateRoot` 注入；`tests/globalSetup.ts` 统一将 `FASC_STATE_DIR` 重定向至 `os.tmpdir()` 确保 `npm test` 零污染宿主机状态目录。
 - **跨平台 CI、活文档与新增测试（+8 项，3 个新测试文件 + 同步扩展 `mcp.e2e.test.ts`）**：
   - `.github/workflows/ci.yml`：扩展至 `ubuntu-latest` + `windows-latest` + `macos-latest`（Node 22），执行 `npm ci` + `npm run clean && npm run check` + 构建产物 CLI（含 `slice`、`sandbox status`）与 MCP 12 工具 stdio 冒烟 + `npm pack --dry-run` 白名单校验；同步刷新 `ARCHITECTURE.md`、`README.md`、`docs/worktree-recovery.md`、`docs/security-and-limitations.md`、`.agents/skills/monolith-refactor/SKILL.md`；
   - `tests/platform/storage/fileEvidenceStore.test.ts`（3 项）：OS 状态目录优先级、20 并发写入零丢失/零 `index.json`/确定性淘汰、穿越 ID 拦截与损坏 JSON fail-closed 返 `CORRUPT_EVIDENCE_FILE`；
@@ -112,7 +112,7 @@
 - **薄工作流、薄入口与 Agent Skill 控制平面 SOP 固化**：
   - `src/workflows/plan-refactor/`：在同一次只读 `AnalysisSession` 内顺采 `architectureFitness` 与 `discoverRelatedTests`（零额外 TS Project 冷启动）；
   - `src/workflows/inspect-symbols/`（`inspectSymbolsWorkflow.ts` 179 有效行）+ `src/composition/createApplication.ts`：新增 `runGetRefactorSlice` 并统一装配 `app.getRefactorSlice`；
-  - CLI：新建 `sliceCommand.ts`（104 有效行）+ `sliceFormatter.ts`（66 有效行），注册 `refact-mcp slice <workspace> --file <path> [--symbol <id>] [--max-consumers <n>] [--json]`；升级 `planFormatter.ts`（67 有效行）展示工单摘要；
+  - CLI：新建 `sliceCommand.ts`（104 有效行）+ `sliceFormatter.ts`（66 有效行），注册 `fasc slice <workspace> --file <path> [--symbol <id>] [--max-consumers <n>] [--json]`；升级 `planFormatter.ts`（67 有效行）展示工单摘要；
   - MCP：仅新增 1 个只读工具 `get_refactor_slice`（总计 10 工具，`planAndEvidenceTools.ts` 190 有效行），接入 `readCache` 并将 `(file, symbolId, maxConsumers)` 规范化纳入 `scope` 防串键、提交后自动失效；`generate_refactor_plan` 自然返回升级后的 `workOrders`；
   - `.agents/skills/monolith-refactor/SKILL.md`：更新 10 工具精确契约，固化 6 步控制平面 SOP（含 3 轮修复上限与特征测试覆盖局限诚实声明）。
 - **新增测试与 5 类真实复杂 TS 屎山全链路 E2E 验收（+6 项，4 个新测试文件 + 同步扩展 `mcp.e2e.test.ts`）**：
@@ -191,7 +191,7 @@
   - `ports.ts` / `types.ts` / `changeAdapter.ts` / `candidateRunner.ts` / `transactionFinalizer.ts` / `executeSafeRefactorStep.ts` 最小扩展：`applyInWorktree` 支持异步，`lock_behavior` 缺少有效 `package.json#scripts.test` 时诚实回滚返回 `LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT`；
   - `src/composition/createApplication.ts` 注入 `planVerifiedPatch` 与 `applyVerifiedPatch`。
 - **薄 CLI 与 MCP 入口**：
-  - CLI：新建 `src/adapters/cli/patchFileLoader.ts`（148 有效行）+ `src/adapters/cli/patchCommand.ts`（165 有效行），注册 `refact-mcp refactor patch <workspace> --patch-file <jsonPath> [--mode ...] [--intent ...] [--allow-delete] [--allow-test-edits] [--dry-run] [--allow-exec] [--dependency-strategy ...] [--json]`，同步扩展 `refactorFormatter.ts` 与 `schemas.ts`；
+  - CLI：新建 `src/adapters/cli/patchFileLoader.ts`（148 有效行）+ `src/adapters/cli/patchCommand.ts`（165 有效行），注册 `fasc refactor patch <workspace> --patch-file <jsonPath> [--mode ...] [--intent ...] [--allow-delete] [--allow-test-edits] [--dry-run] [--allow-exec] [--dependency-strategy ...] [--json]`，同步扩展 `refactorFormatter.ts` 与 `schemas.ts`；
   - MCP：新建 `src/adapters/mcp/schemas/patchSchemas.ts`（162 有效行，扁平 `z.strictObject` `applyVerifiedPatchWireSchema` 无 `oneOf/anyOf` + 严格判别校验 `applyVerifiedPatchArgsSchema`）+ `src/adapters/mcp/tools/patchTool.ts`（229 有效行），注册第 9 个工具 `apply_verified_patch`（复用 `concurrencyGuard` 同工作区写互斥与提交后 `readCache` 失效）。
 - **新增测试（+21 项，4 个新测试文件 + 同步更新 `tests/e2e/mcp.e2e.test.ts` 注册工具断言）**：
   - `tests/modules/patching/hunkApplier.test.ts`（8 项）：唯一精确匹配、多 hunk 倒序、CRLF 保留、行统计与 4 类负向错误码；
@@ -226,7 +226,7 @@
 - **Submodule 边界正确归位与受管临时目录加固（`src/modules/workspace/` + `src/modules/sandbox/` + `src/workflows/execute-safe-step/preflightCheck.ts`）**：
   - `WorkspaceDescriptor` 暴露只读 `submodulePaths: readonly WorkspacePath[]`；
   - 从 `sandboxManager.ts` 拆出 `repoPreflight.ts`（79 有效行），`verifyMainRepoReadyForBegin` 检出任何 `modified`/`uninitialized`/`conflict` submodule 立即 fail-closed 返回 `DIRTY_SUBMODULE`；
-  - `managedTempRoot.ts`（236 有效行）将受管临时路径缩短为 `rmcp/t_<shortId>` 并保持完整二次归属校验，清理路径（`safeRemoveManagedWorktreeDir` 与 `removeWorktreeWithRetry`）接入 `retryFs`；
+  - `managedTempRoot.ts`（236 有效行）将受管临时路径缩短为 `fasc/t_<shortId>` 并保持完整二次归属校验，清理路径（`safeRemoveManagedWorktreeDir` 与 `removeWorktreeWithRetry`）接入 `retryFs`；
   - `preflightCheck.ts`（208 有效行）在通用 `PreparedChangeStep.affectedFiles` 上拦截落入 `submodulePaths` 的目标并返回 `SUBMODULE_BOUNDARY_UNSUPPORTED`（`modules/refactoring/` 零依赖 `platform/git-cli`）。
 - **Worktree 依赖闭环（静态只读回退 + `explicit-install` 受控执行）**：
   - 新建 `src/platform/ts-project/readonlyDependencyFsHost.ts`（203 有效行）并更新 `managedTsProject.ts`、`pathSanitizer.ts`、`analysisSession.ts` 与 `planApplier.ts`（最小透传运行期字段 `readonlyDependencyLookupRoots`，绝不进入 Plan/Receipt/Evidence DTO）：严格守住 4 条隔离铁律（仅 `/node_modules` 回退、严禁源码/已删文件回退主仓、`realpathSync`/`readDirSync` 虚拟化与全写拒绝、`sanitizeText` 兼容 Windows 正反斜杠与盘符大小写全量脱敏依赖根）；
@@ -237,7 +237,7 @@
   - `tests/platform/fs/retryFs.test.ts`（6 项）：3 次 `EBUSY` 重试成功、超限失败、`ENOENT` 零重试、`AbortSignal` 中断、行尾检测保真与 `deleteFileInBoundary`；
   - `tests/platform/git-cli/gitClient.hardening.test.ts`（4 项）：`commit.gpgsign=true` + 无效 `gpg.program` 成功提交且 `signed: false`、`stagePaths` 显式暂存已删除跟踪文件、空格/中文路径 Worktree `-z` 列举、`-z` 与 `submodule status` 解析；
   - `tests/platform/ts-project/readonlyDependencyFsHost.test.ts`（3 项）：`fake-pkg` + `tsconfig extends` 零 `TS2307` 与 `TS2345` 检出、Worktree 删除源码不回退主仓、全写拒绝与 `realpathSync` 保护、Windows 正反斜杠与盘符大小写多根脱敏；
-  - `tests/modules/sandbox/sandboxHardening.test.ts`（4 项）：`rmcp/t_` 归属边界校验、Mock 与真实 Git submodule 触发 `DIRTY_SUBMODULE`、主仓 + Monorepo 祖先 `node_modules` 收集；
+  - `tests/modules/sandbox/sandboxHardening.test.ts`（4 项）：`fasc/t_` 归属边界校验、Mock 与真实 Git submodule 触发 `DIRTY_SUBMODULE`、主仓 + Monorepo 祖先 `node_modules` 收集；
   - `tests/workflows/execute-safe-step/m11Hardening.unit.test.ts`（5 项）：`SUBMODULE_BOUNDARY_UNSUPPORTED`、`explicit-install` 离线无脚本命令顺序验证、安装失败/超时返 `WORKTREE_DEPENDENCY_INSTALL_FAILED` 并回滚、Windows 无原生 `pnpm`/`yarn` 入口零 `shell: true` 拒绝、CLI/MCP 参数校验；
   - `tests/workflows/execute-safe-step/m11Hardening.e2e.test.ts`（2 项）：中文/空格路径 + GPG 开启 + CRLF `moveSymbol` 真实事务保真 CRLF；`node-path-readonly` + `fake-pkg` + `tsconfig extends` 正向提交（0 `TS2307`、主仓 `node_modules` 零写入、零路径泄漏）+ `TS2345` 拦截回滚 + 未授权 `explicit-install` 返 `EXECUTION_AUTHORIZATION_REQUIRED`。
 
@@ -292,7 +292,7 @@
 - 清理无用占位文件：删除空壳 `src/index.ts`（`PACKAGE_NAME`），`package.json` 明确仅作为 CLI + MCP 二进制包（`"exports": { "./package.json": "./package.json" }`），移除 `"private": true`，补齐 `license: "MIT"`、`repository`/`homepage`/`bugs` 与精确 `files` 白名单。
 - 安全客户端配置安装（`src/platform/config/` + `src/workflows/setup/` + CLI `setup`）：
   - `src/platform/config/`（`types.ts`、`clientPaths.ts`、`fileClientConfigStore.ts`、`index.ts`）：核实 `claude`（`win32`/`darwin`，`linux` fail-closed 返 `DEFAULT_PATH_UNAVAILABLE`）与 `cursor`（全平台 `~/.cursor/mcp.json`）默认路径，提供时间戳防撞备份复制与同目录临时文件原子替换；
-  - `src/workflows/setup/`（`types.ts`、`ports.ts`、`jsonMerge.ts`、`setupClient.ts`、`index.ts`）：仅依赖窄端口 `ClientConfigStorePort`（零 `node:fs`/零 `platform/` 导入）；字符串感知 JSONC 检测（严格忽略双引号字符串内 URL 如 `"https://example.com/mcp"`，真实 `//`、`/* */` 或尾逗号一律拒绝返 `JSONC_UNSUPPORTED`）；完整保留其他 `mcpServers` 与无关顶层字段；已有不同 `mcpServers["refact-mcp"]` 默认拒绝返 `EXISTING_ENTRY_CONFLICT`（附差异提示，仅显式 `--overwrite-existing` 时覆写），一致则 `skipped`；`--dry-run` 严格零写、零建目录、零建备份；多目标逐项报告 `planned/written/skipped/failed` 与 `partial_failure` 绝不掩盖部分失败；
+  - `src/workflows/setup/`（`types.ts`、`ports.ts`、`jsonMerge.ts`、`setupClient.ts`、`index.ts`）：仅依赖窄端口 `ClientConfigStorePort`（零 `node:fs`/零 `platform/` 导入）；字符串感知 JSONC 检测（严格忽略双引号字符串内 URL 如 `"https://example.com/mcp"`，真实 `//`、`/* */` 或尾逗号一律拒绝返 `JSONC_UNSUPPORTED`）；完整保留其他 `mcpServers` 与无关顶层字段；已有不同 `mcpServers["fasc"]` 默认拒绝返 `EXISTING_ENTRY_CONFLICT`（附差异提示，仅显式 `--overwrite-existing` 时覆写），一致则 `skipped`；`--dry-run` 严格零写、零建目录、零建备份；多目标逐项报告 `planned/written/skipped/failed` 与 `partial_failure` 绝不掩盖部分失败；
   - `src/composition/createApplication.ts` + `src/adapters/cli/`（`setupCommand.ts`、`setupFormatter.ts`、`schemas.ts`、`types.ts`、`runCli.ts`）：装配 `setupClient`，CLI 新增 `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]`。
 - 诚实 Agent Skill 与开源文档：
   - `.agents/skills/monolith-refactor/SKILL.md`：工具名与参数名与 M8 8 个真实 MCP 工具 100% 一致，强制只读分析 -> 最小安全步 -> `dryRun` 预览 -> 单步原子执行 -> 诚实汇报与 `get_evidence` 排查，不夸大安全边界；
@@ -331,7 +331,7 @@
 ## M8：薄 MCP Server 适配器与协议 E2E 闭环
 
 ### 交付范围
-- 生产依赖与入口：安装 `@modelcontextprotocol/sdk`（`^1.32.2`，原生兼容 `zod@^4.6.7`）；`package.json` 保留 `refact-mcp`（新增 `refact-mcp serve` 子命令）并新增独立 bin `refact-mcp-server`（`./dist/composition/mcpEntry.js`），与 CLI 共享 `createApplication()` 且 `adapters/cli` 与 `adapters/mcp` 零相互导入。
+- 生产依赖与入口：安装 `@modelcontextprotocol/sdk`（`^1.32.2`，原生兼容 `zod@^4.6.7`）；`package.json` 保留 `fasc`（新增 `fasc serve` 子命令）并新增独立 bin `fasc-server`（`./dist/composition/mcpEntry.js`），与 CLI 共享 `createApplication()` 且 `adapters/cli` 与 `adapters/mcp` 零相互导入。
 - `src/workflows/inspect-symbols/` + `src/composition/createApplication.ts`：新增薄符号/引用查询工作流（`runListSymbols`、`runFindReferences`，单会话独占并在 `finally` 幂等释放且不覆盖主异常，显式具名导出 `index.ts`），零修改 `modules/*/public.ts`。
 - `src/adapters/mcp/`（按职责拆分，零模块级全局状态、全文件 `<= 247` 行、函数 `<= 70` 行、复杂度 `<= 15`）：
   - `readCache.ts`：显式实例化有界 LRU 只读分析缓存（默认 64 条），严格绑定 `(workspaceKey, revisionFingerprint, tsconfigPath, scope)`，脏 Git 工作树强制绕过缓存，`get_dependency_summary` 与 `list_unknowns` 共享 `analyzeWorkspace` 快照并内存过滤，`list_symbols` / `find_references` 将全量过滤与分页参数规范化纳入 `scope` 防串键；写提交后立即按 `workspaceKey` 失效，`shutdown()` 时清空；
@@ -528,7 +528,7 @@
 ## M1：第 1 条纵向切片——只读工作区、依赖图/盲区分析与 CLI doctor/analyze
 
 ### 交付范围
-- 生产依赖：`ts-morph`、`commander`、`zod`（仅限 CLI 入口边界）与 `package.json` `bin`（`refact-mcp -> ./dist/composition/cliEntry.js`）
+- 生产依赖：`ts-morph`、`commander`、`zod`（仅限 CLI 入口边界）与 `package.json` `bin`（`fasc -> ./dist/composition/cliEntry.js`）
 - `src/shared/`：`Result<T, E>` 判别联合与品牌值对象 `WorkspacePath`（零外部依赖）
 - `src/platform/`：`fs/workspaceBoundary.ts`（防穿越/跨盘符/符号链接逃逸 + Windows 路径归一化）、`git-cli/readGitRevision.ts`（最小只读 Git 探测）、`ts-project/managedTsProject.ts`（隔离 `ts-morph` 实例、目录过滤、中途失败清理与幂等 `dispose()`）
 - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）与 `public.ts`

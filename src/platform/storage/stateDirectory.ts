@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
-export const STATE_DIR_ENV_VAR = "REFACT_MCP_STATE_DIR";
-const APP_STATE_SUBDIR = "refact-mcp";
+export const STATE_DIR_ENV_VAR = "FASC_STATE_DIR";
+const APP_STATE_SUBDIR = "fasc";
 const EVIDENCE_SUBDIR = "evidence";
 const LOCKS_SUBDIR = "locks";
 

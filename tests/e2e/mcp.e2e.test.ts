@@ -609,7 +609,7 @@ describe("MCP Server protocol E2E", () => {
         childEnv[k] = v;
       }
     }
-    childEnv["REFACT_MCP_STATE_DIR"] = stdioStateRoot;
+    childEnv["FASC_STATE_DIR"] = stdioStateRoot;
     let capturedStderr = "";
 
     const transport = new StdioClientTransport({
@@ -671,7 +671,7 @@ describe("MCP Server protocol E2E", () => {
       await client.close();
     }
 
-    // Also smoke-test unified `refact-mcp serve` entrypoint via compiled cliEntry.js
+    // Also smoke-test unified `fasc serve` entrypoint via compiled cliEntry.js
     const cliServeTransport = new StdioClientTransport({
       command: process.execPath,
       args: [DIST_CLI_ENTRY, "serve"],

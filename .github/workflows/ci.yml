@@ -38,7 +38,7 @@ jobs:
       - name: Smoke test built CLI artifacts
         shell: bash
         env:
-          REFACT_MCP_STATE_DIR: ${{ runner.temp }}/ci-smoke-state
+          FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-state
         run: |
           node dist/composition/cliEntry.js doctor fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js analyze fixtures/messy-monolith --json > /dev/null
@@ -51,7 +51,7 @@ jobs:
       - name: Smoke test built MCP stdio server
         shell: bash
         env:
-          REFACT_MCP_STATE_DIR: ${{ runner.temp }}/ci-smoke-mcp-state
+          FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-mcp-state
         run: |
           node --input-type=module -e '
             import { Client } from "@modelcontextprotocol/sdk/client/index.js";

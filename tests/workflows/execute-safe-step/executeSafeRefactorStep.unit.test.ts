@@ -231,7 +231,7 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     transactionId: "tx_01",
     baseBranch: "main",
     baseSha: BASE_SHA,
-    tempBranch: "refact-mcp/tx_01",
+    tempBranch: "fasc/tx_01",
   };
   const sm = createTransactionStateMachine(createInitialTransactionState(identity));
   sm.transition({ ...identity, status: "prepared", worktreeHint: "refact-wt-01" });
@@ -723,7 +723,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     if (outcome.status === "committed_with_cleanup_warning") {
       expect(outcome.mergedCommitSha).toBe(MERGED_SHA);
       expect(outcome.transactionState).toBe("committed_with_cleanup_pending");
-      expect(outcome.manualRecovery.tempBranch).toBe("refact-mcp/tx_01");
+      expect(outcome.manualRecovery.tempBranch).toBe("fasc/tx_01");
       expect(outcome.manualRecovery.suggestedCommands.length).toBeGreaterThan(0);
       expect(outcome.cleanupDiagnostics.length).toBeGreaterThan(0);
       expect(outcome.cleanupDiagnostics[0]?.message).not.toContain("AppData");

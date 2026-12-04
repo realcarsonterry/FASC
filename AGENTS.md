@@ -1,6 +1,6 @@
-# AGENTS.md — `refact-mcp` 永久工程宪章
+# AGENTS.md — `fasc` 永久工程宪章
 
-> 本文件是 `refact-mcp` 仓库的最高优先级工程规则。任何编程 Agent（Claude Code / Codex / Cursor / Antigravity）在每次会话开始时必须先阅读本文件、`ARCHITECTURE.md` 和 `PROGRESS.md`。
+> 本文件是 `fasc` 仓库的最高优先级工程规则。任何编程 Agent（Claude Code / Codex / Cursor / Antigravity）在每次会话开始时必须先阅读本文件、`ARCHITECTURE.md` 和 `PROGRESS.md`。
 >
 > **核心铁律：** 凡是能靠编译器、Linter、架构检查和测试卡死的规则，必须用工具强制执行；不靠口头承诺保证代码质量。
 

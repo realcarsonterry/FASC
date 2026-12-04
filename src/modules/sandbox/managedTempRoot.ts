@@ -12,9 +12,9 @@ import type {
   TransactionIdentity,
 } from "./domain/transactionTypes.js";
 
-export const SANDBOX_BRANCH_PREFIX = "refact-mcp/tx/";
+export const SANDBOX_BRANCH_PREFIX = "fasc/tx/";
 export const MANAGED_WORKTREE_DIR_PREFIX = "t_";
-const DEFAULT_MANAGED_TEMP_SUBDIR = "rmcp";
+const DEFAULT_MANAGED_TEMP_SUBDIR = "fasc";
 
 const TRANSIENT_GIT_CLEANUP_PATTERNS: readonly RegExp[] = [
   /\bEBUSY\b/i,

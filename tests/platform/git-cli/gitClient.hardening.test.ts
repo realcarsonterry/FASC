@@ -110,7 +110,7 @@ describe("platform/git-cli hardening", () => {
     const added = await git.addWorktree({
       cwd: repoDir,
       worktreePath: wtDir,
-      branchName: "refact-mcp/tx/test_unicode",
+      branchName: "fasc/tx/test_unicode",
       startPoint: headSha,
     });
     expect(added.ok).toBe(true);

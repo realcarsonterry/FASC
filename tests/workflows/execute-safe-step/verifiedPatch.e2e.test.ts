@@ -625,7 +625,7 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
     const cliExit = await runCli(
       [
         "node",
-        "refact-mcp",
+        "fasc",
         "refactor",
         "patch",
         repoDir,

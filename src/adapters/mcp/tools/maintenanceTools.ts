@@ -159,7 +159,7 @@ export function registerMaintenanceTools(server: McpServer, ctx: McpToolContext)
     "sandbox_maintenance",
     {
       description:
-        "Inspects managed sandbox worktrees, orphan refact-mcp/tx/* branches, and cross-process write locks (action='status'), or recovers crash-orphaned managed resources (action='recover', defaults to read-only dryRun unless apply=true). When apply=true, only triple-verified managed worktrees, refact-mcp/tx/* branches, and stale dead-PID locks are cleaned; never touches user branches or unmanaged directories.",
+        "Inspects managed sandbox worktrees, orphan fasc/tx/* branches, and cross-process write locks (action='status'), or recovers crash-orphaned managed resources (action='recover', defaults to read-only dryRun unless apply=true). When apply=true, only triple-verified managed worktrees, fasc/tx/* branches, and stale dead-PID locks are cleaned; never touches user branches or unmanaged directories.",
       inputSchema: sandboxMaintenanceWireSchema,
       annotations: {
         readOnlyHint: false,

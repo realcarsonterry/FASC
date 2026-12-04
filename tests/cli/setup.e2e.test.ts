@@ -13,7 +13,7 @@ const DIST_CLI_ENTRY = path.join(REPO_ROOT, "dist", "composition", "cliEntry.js"
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-setup-e2e-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-setup-e2e-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -142,7 +142,7 @@ describe("CLI setup E2E (compiled dist/composition/cliEntry.js)", () => {
     const conflictOriginal = JSON.stringify(
       {
         mcpServers: {
-          "refact-mcp": { command: "node", args: ["./custom.js"] },
+          "fasc": { command: "node", args: ["./custom.js"] },
         },
       },
       null,

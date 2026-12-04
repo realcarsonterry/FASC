@@ -17,7 +17,7 @@ import { registerSymbolTools } from "./tools/symbolTools.js";
 import { registerWorkspaceTools } from "./tools/workspaceTools.js";
 import type { McpApplication, McpServerOptions, McpToolContext } from "./types.js";
 
-const DEFAULT_SERVER_NAME = "refact-mcp";
+const DEFAULT_SERVER_NAME = "fasc";
 const DEFAULT_SERVER_VERSION = "0.1.0";
 const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 

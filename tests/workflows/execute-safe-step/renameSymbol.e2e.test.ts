@@ -323,7 +323,7 @@ describe("M7 renameSymbol end-to-end safe refactor pipeline", () => {
     const run = async (argv: readonly string[]) => {
       let stdout = "";
       let stderr = "";
-      const code = await runCli(["node", "refact-mcp", ...argv], app, {
+      const code = await runCli(["node", "fasc", ...argv], app, {
         writeStdout: (chunk) => {
           stdout += chunk;
         },

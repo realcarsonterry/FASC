@@ -52,7 +52,7 @@ function registerSandboxStatusSubcommand(
 ): void {
   sandbox
     .command("status")
-    .description("Read-only diagnostic of managed worktrees, orphan refact-mcp/tx branches, and write lock.")
+    .description("Read-only diagnostic of managed worktrees, orphan fasc/tx branches, and write lock.")
     .argument("<workspace>", "Target TypeScript workspace path")
     .option("--tsconfig <path>", "Explicit workspace-relative tsconfig path")
     .option("--json", "Output JSON report")

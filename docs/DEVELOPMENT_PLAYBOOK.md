@@ -1,4 +1,4 @@
-# `refact-mcp` 精细化分阶段 Agent 开发提示词手册
+# `fasc` 精细化分阶段 Agent 开发提示词手册
 
 > **版本：v5 · 真正纵向切片 + 耦合/内聚双门禁 + 两步契约评审 + 10 个高聚焦里程碑**  
 > **设计原则：**
@@ -588,7 +588,7 @@
 
 3. 统一启动入口与边界隔离
    - CLI 与 MCP 共享同一 `createApplication()`，但 `adapters/cli` 与 `adapters/mcp` 零相互导入（由 lint:arch 验证）。
-   - 提供清晰的 MCP 启动命令（如 `refact-mcp serve` 或独立 bin 入口），确保打包后可直接被客户端拉起。
+   - 提供清晰的 MCP 启动命令（如 `fasc serve` 或独立 bin 入口），确保打包后可直接被客户端拉起。
 
 4. 真实 MCP SDK 端到端测试（tests/e2e/mcp.e2e.test.ts）
    使用官方 MCP SDK Client + InMemory/Stdio Transport 在临时 Git 仓库中跑通真实协议闭环：
@@ -615,7 +615,7 @@
 
 ## M9：客户端 Setup、Agent Skill、跨平台 CI、Dogfooding 与发布收口
 
-> **目标：** 完成开源工具的最后一公里——安全的配置安装、诚实的 Agent Skill、跨平台 CI，并用 `refact-mcp` 分析并微重构自身仓库作为最终架构压力测试。
+> **目标：** 完成开源工具的最后一公里——安全的配置安装、诚实的 Agent Skill、跨平台 CI，并用 `fasc` 分析并微重构自身仓库作为最终架构压力测试。
 
 ### Agent 执行提示词（M9）
 
@@ -650,7 +650,7 @@
    - 步骤：`npm ci` -> `npm run lint:arch` -> `npm run lint` -> `npm run typecheck` -> `npm test` -> `npm run build` -> 构建产物 CLI & MCP 冒烟测试。
 
 5. 自身仓库 Dogfooding 与最终架构总审
-   - 使用构建后的 `refact-mcp` 分析**本仓库自身**：
+   - 使用构建后的 `fasc` 分析**本仓库自身**：
      - 确认 0 循环依赖、0 架构违规、检查热点与 unknown 并如实记录；
      - 在本仓库的**临时副本**中真实演练 1 次受支持的低风险微重构（成功提交）+ 1 次人为破坏 API 的微重构（自动阻断并回滚）。
    - 执行最终架构自审，输出完整报告；不要自动 `git push` 或 `npm publish`。

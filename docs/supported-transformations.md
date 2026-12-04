@@ -1,6 +1,6 @@
 # Supported Transformations (v1)
 
-> 本文档定义 `refact-mcp` v1 保守式 AST 原子变换引擎（`src/modules/refactoring/`）的**支持/拒绝矩阵**与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
+> 本文档定义 `fasc` v1 保守式 AST 原子变换引擎（`src/modules/refactoring/`）的**支持/拒绝矩阵**与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
 
 ---
 

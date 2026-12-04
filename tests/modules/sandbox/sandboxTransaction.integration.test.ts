@@ -53,8 +53,8 @@ async function createTempGitRepo(): Promise<{
   readonly initialSha: string;
   readonly defaultBranch: string;
 }> {
-  const repoDir = createTempDir("refact-mcp-git-repo-");
-  const managedTempRoot = createTempDir("refact-mcp-wt-root-");
+  const repoDir = createTempDir("fasc-git-repo-");
+  const managedTempRoot = createTempDir("fasc-wt-root-");
 
   await runGitInRepo(repoDir, ["init", "-b", "main"]);
   await runGitInRepo(repoDir, ["config", "user.name", "Refact Test"]);
@@ -80,8 +80,8 @@ afterEach(() => {
 
 describe("modules/sandbox integration (temporary real Git repos)", () => {
   it("rejects non-Git directories, detached HEAD, and dirty workspaces (including untracked files)", async () => {
-    const nonGitDir = createTempDir("refact-mcp-non-git-");
-    const managedTempRoot = createTempDir("refact-mcp-wt-root-");
+    const nonGitDir = createTempDir("fasc-non-git-");
+    const managedTempRoot = createTempDir("fasc-wt-root-");
     const manager = createSandboxManager({ managedTempRoot });
 
     const nonGitResult = await manager.begin({ workspacePath: nonGitDir });
@@ -160,7 +160,7 @@ describe("modules/sandbox integration (temporary real Git repos)", () => {
     expect(fs.existsSync(tx.worktreePath)).toBe(false);
     const currentSha = await runGitInRepo(repo.repoDir, ["rev-parse", "HEAD"]);
     expect(currentSha).toBe(repo.initialSha);
-    const branches = await runGitInRepo(repo.repoDir, ["branch", "--list", "refact-mcp/tx/*"]);
+    const branches = await runGitInRepo(repo.repoDir, ["branch", "--list", "fasc/tx/*"]);
     expect(branches).toBe("");
   });
 
@@ -222,7 +222,7 @@ describe("modules/sandbox integration (temporary real Git repos)", () => {
     // Unstaged scratch file was NOT included in the merged commit
     expect(fs.existsSync(path.join(repo.repoDir, "scratch-ignored.txt"))).toBe(false);
     expect(fs.existsSync(tx.worktreePath)).toBe(false);
-    const branches = await runGitInRepo(repo.repoDir, ["branch", "--list", "refact-mcp/tx/*"]);
+    const branches = await runGitInRepo(repo.repoDir, ["branch", "--list", "fasc/tx/*"]);
     expect(branches).toBe("");
   });
 

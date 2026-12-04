@@ -112,7 +112,7 @@ function writeAtomicallyWithBackup(
   }
 
   const nonce = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
-  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.refact-tmp`);
+  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.fasc-tmp`);
   try {
     fs.writeFileSync(tempPath, content, { encoding: "utf8", flag: "wx" });
     fs.renameSync(tempPath, resolvedPath);

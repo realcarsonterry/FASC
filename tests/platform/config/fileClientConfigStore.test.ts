@@ -10,7 +10,7 @@ import {
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-config-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-config-"));
   tempDirs.push(dir);
   return dir;
 }
@@ -93,7 +93,7 @@ describe("platform/config — default path resolution and atomic backup writer",
     expect(fs.readFileSync(configPath, "utf8")).toBe(initialContent);
 
     const updatedContent =
-      '{"mcpServers":{"other":{"url":"https://example.com/mcp"},"refact-mcp":{"command":"npx","args":["-y","refact-mcp","serve"]}}}\n';
+      '{"mcpServers":{"other":{"url":"https://example.com/mcp"},"fasc":{"command":"npx","args":["-y","fasc","serve"]}}}\n';
     const secondWrite = store.backupAndWriteAtomically(configPath, updatedContent);
     expect(secondWrite.ok).toBe(true);
     if (secondWrite.ok) {
@@ -105,7 +105,7 @@ describe("platform/config — default path resolution and atomic backup writer",
     expect(fs.readFileSync(configPath, "utf8")).toBe(updatedContent);
 
     const remainingFiles = fs.readdirSync(path.dirname(configPath));
-    expect(remainingFiles.some((name) => name.endsWith(".refact-tmp"))).toBe(false);
+    expect(remainingFiles.some((name) => name.endsWith(".fasc-tmp"))).toBe(false);
   });
 
   it("returns CONFIG_READ_ERROR when target path points to a directory", () => {

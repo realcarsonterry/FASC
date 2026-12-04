@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — `refact-mcp` 活架构文档
+# ARCHITECTURE.md — `fasc` 活架构文档
 
-> 本文档与 [AGENTS.md](./AGENTS.md) 保持一致，记录 `refact-mcp` 的模块拓扑、单向依赖规则、公开 API 契约与 v1 边界。若文档与代码发生冲突，以代码为准并同步修正文档。
+> 本文档与 [AGENTS.md](./AGENTS.md) 保持一致，记录 `fasc` 的模块拓扑、单向依赖规则、公开 API 契约与 v1 边界。若文档与代码发生冲突，以代码为准并同步修正文档。
 
 ---
 
@@ -168,7 +168,7 @@ flowchart LR
     - `git-cli/`（`gitClient.ts` 薄门面 + `gitReadOps.ts` + `gitWriteOps.ts` + `gitCommandRunner.ts` + `gitParsers.ts` + `readGitRevision.ts`：统一防卡死 `-c` 配置与只读 `GIT_OPTIONAL_LOCKS=0`、`commit.gpgsign=false` + `signed: false`、`worktree list --porcelain -z` 回退解析、`-c submodule.recurse=false`、60s 大 Worktree 清理超时、显式路径暂存含删除跟踪文件、`listSubmodules`、`isAncestor`、`pruneWorktrees` 与非破坏性 `revertCommit`（冲突自动 `git revert --abort` 返 `REVERT_CONFLICT`））；
     - `ts-project/`（单次隔离 `ts-morph` Project、只读静态依赖回退宿主 `readonlyDependencyFsHost.ts`（仅 `/node_modules` 回退、全写拒绝、`realpathSync`/`readDirSync` 虚拟化与多根脱敏）、释放时 `sourceFile.forget()` + `removeSourceFile()` 内存卫生、白名单语义 `compilerOptions` 指纹、`getModuleResolutionConfig()`（`baseUrl` 根目录映射 `"."`/子目录相对 POSIX/越界脱敏与 `paths` 脱敏）、顶层声明 `SymbolId` 注册与反查、写后内存 AST 语法诊断 `syntaxVerifier.ts`）；
     - `config/`（`clientPaths.ts`、`fileClientConfigStore.ts`：已核实客户端 `claude`/`cursor` 跨平台默认路径解析、备份复制与临时文件原子替换）；
-    - `storage/`（`stateDirectory.ts`、`fileEvidenceStore.ts`、`fileRepoWriteLock.ts`：跨平台 OS 状态根目录与 `REFACT_MCP_STATE_DIR` 覆盖、零业务依赖泛型单文件原子存储 `FileAtomicRecordStore<TRecord, TSummary>`（`<stateRoot>/evidence/<repoHash>/<15位补零EpochMs>_<id>.json`，无共享 `index.json`、损坏 fail-closed 返 `CORRUPT_EVIDENCE_FILE`、安全文件名防穿越、并发淘汰忽略 `ENOENT`）与物理分目录跨进程文件写锁 `createFileRepoWriteLock`（`<stateRoot>/locks/<repoHash>.lock.json` 原子 `wx`、`.unref()` 降级心跳、`EPERM` 存活 + 心跳 TTL 判死锁防 PID 复用））。
+    - `storage/`（`stateDirectory.ts`、`fileEvidenceStore.ts`、`fileRepoWriteLock.ts`：跨平台 OS 状态根目录与 `FASC_STATE_DIR` 覆盖、零业务依赖泛型单文件原子存储 `FileAtomicRecordStore<TRecord, TSummary>`（`<stateRoot>/evidence/<repoHash>/<15位补零EpochMs>_<id>.json`，无共享 `index.json`、损坏 fail-closed 返 `CORRUPT_EVIDENCE_FILE`、安全文件名防穿越、并发淘汰忽略 `ENOENT`）与物理分目录跨进程文件写锁 `createFileRepoWriteLock`（`<stateRoot>/locks/<repoHash>.lock.json` 原子 `wx`、`.unref()` 降级心跳、`EPERM` 存活 + 心跳 TTL 判死锁防 PID 复用））。
   - `src/modules/workspace/`：`inspectWorkspace`、不可变 `WorkspaceDescriptor`（含只读 `submodulePaths`）、判别联合 `WorkspaceRevision`（`git` / `content-hash` 降级）。
   - `src/modules/analysis/`：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、`ResidualUnknown`、自底向上微重构规划算法 `buildRefactorPlan` + `domain/workOrderEnricher.ts` 覆盖感知可执行工单与 `lock_behavior` 前置建议、架构适应度 DTO `domain/fitnessTypes.ts`、外科手术切片纯领域建议器 `domain/refactorSliceTypes.ts` + `domain/refactorSliceAdvisor.ts`）+ 适配器层（依赖图、统一逃生舱 AST/词法扫描器 `astEscapeHatchScanner.ts`、纯 TS AST/词法复杂度测量 `measureFileComplexity.ts`、`captureArchitectureFitness.ts`、符号链接安全有界关联测试发现 `discoverRelatedTests.ts`、单文件 AST 切片采集与组装 `sliceAstCollector.ts` + `extractRefactorSlice.ts`、顶层符号列表、TS Language Service 语义 `findReferences`、跨目录逐字节一致 Public API 快照、TS Compiler API 结构化诊断）+ `AnalysisSession`。
   - `src/modules/refactoring/`：
@@ -180,7 +180,7 @@ flowchart LR
     - 只读规划与原子落盘（`patchPathResolver.ts`、`patchComputation.ts`、`patchPlanner.ts`、`patchApplier.ts` 与纯出口 `public.ts`：工作区边界与磁盘大小写冲突拦截、SHA-256 实时指纹与 `planFingerprint` 二次防漂移核验、经 `platform/fs` 原子写入/安全删除、读回 `.ts/.tsx/.mts/.cts` 调用 `platform/ts-project/syntaxVerifier.ts` 做 AST 语法校验，返回严格无源码的 `VerifiedPatchPlan`/`VerifiedPatchReceipt`）。
   - `src/modules/sandbox/`：
     - 纯领域层（`domain/transactionStateMachine.ts` 11 态判别联合与显式转移矩阵、`InvalidTransitionError`、`domain/dependencyStrategy.ts` fail-closed 策略校验）；
-    - 运行期组件（`repoPreflight.ts` 含 `DIRTY_SUBMODULE` 拦截、抽象窄端口 `RepoWriteLockPort` 与内存实现 `repoWriteLock.ts`（`safeReleaseLock` 防覆盖原始业务异常）、受管临时根 `rmcp/t_` 二次校验与 `retryFs` 清理 `managedTempRoot.ts`、`worktreeDependencyResolver.ts` 含主仓与 Monorepo 祖先只读依赖根收集、`sandboxMaintenanceOps.ts`（锁诊断盘点与三重确认孤儿清理 + `git worktree prune`）、`sandboxRevertOps.ts`（写锁保护的非破坏性 `revertCommittedSha`）、`transactionCommit.ts`、`sandboxTransaction.ts`、`sandboxManager.ts` 与纯出口 `public.ts`）；
+    - 运行期组件（`repoPreflight.ts` 含 `DIRTY_SUBMODULE` 拦截、抽象窄端口 `RepoWriteLockPort` 与内存实现 `repoWriteLock.ts`（`safeReleaseLock` 防覆盖原始业务异常）、受管临时根 `fasc/t_` 二次校验与 `retryFs` 清理 `managedTempRoot.ts`、`worktreeDependencyResolver.ts` 含主仓与 Monorepo 祖先只读依赖根收集、`sandboxMaintenanceOps.ts`（锁诊断盘点与三重确认孤儿清理 + `git worktree prune`）、`sandboxRevertOps.ts`（写锁保护的非破坏性 `revertCommittedSha`）、`transactionCommit.ts`、`sandboxTransaction.ts`、`sandboxManager.ts` 与纯出口 `public.ts`）；
     - 详见 [ADR-0001: Worktree 依赖解析策略与安全边界](./docs/adr/ADR-0001-worktree-dependencies.md)。
   - `src/modules/verification/`：
     - 纯领域层（`domain/verificationTypes.ts` 门禁 5 态与汇总 4 态决策、4 门禁 `VerificationPolicy`、`ExecutionAuthorization` 能力令牌与 `VerificationFeedbackItem`；`domain/aggregateDecision.ts` 零 I/O 严格聚合规则；`domain/typeCheckDiff.ts` 行号无关稳定键多重集诊断 diff；`domain/publicApiDiff.ts` 编译器指纹校验与 `added`/`removed`/`changed` 分类；`domain/architectureFitnessTypes.ts` + `domain/architectureFitnessDiff.ts` + `domain/complexityFitnessDiff.ts` 零 I/O 反作弊逃生舱净增、循环单调/`break_cycle` 强制消环与大文件两步拆分过渡豁免；`domain/actionableFeedback.ts` 4 门禁结构化修复指令提取）；
@@ -194,7 +194,7 @@ flowchart LR
   - `src/adapters/cli/`、`src/adapters/mcp/` + `src/composition/`：
     - 薄 `commander` + `zod` CLI（`runCli.ts` 极薄装配 + `analysisCommands.ts`、`sliceCommand.ts`、`sliceFormatter.ts`、`refactorCommand.ts`、`patchCommand.ts`、`patchFileLoader.ts`、`maintenanceCommands.ts`、`maintenanceFormatter.ts`、`setupCommand.ts`：`doctor` / `analyze [--json]` / `plan [--json]` / `slice <workspace> --file <path> [--symbol <id>] [--json]` / `verify [--allow-exec] [--json]` / `refactor move|rename|patch ...` / `sandbox status|recover [--apply]` / `rollback --evidence <id> [--apply]` / `setup --client ...` / `serve`），`serve` 通过组合根注入回调启动 MCP stdio server，保持 `adapters/cli` 与 `adapters/mcp` 零相互导入；
     - 薄 `@modelcontextprotocol/sdk` + `zod` MCP 适配器（`server.ts`、`readCache.ts`、`concurrencyGuard.ts`、`responseFormatter.ts`、`schemas/{common,workspaceSchemas,symbolSchemas,planAndEvidenceSchemas,refactorSchemas,patchSchemas,maintenanceSchemas,index}.ts`、`tools/readCacheHelper.ts`、`tools/workspaceTools.ts`、`tools/symbolTools.ts`、`tools/planAndEvidenceTools.ts`、`tools/refactorTool.ts`、`tools/patchTool.ts`、`tools/maintenanceTools.ts` 与显式出口 `index.ts`），提供 **12 个**只读/写工具（M15 新增 `sandbox_maintenance` 与 `rollback_evidence`，写操作走同工作区写互斥并在提交后失效 `readCache`）、显式实例化有界 LRU 只读分析缓存、`stdout` 100% 协议纯净与 `stderr` 脱敏日志；
-    - `composition/cliEntry.ts`（`refact-mcp` bin）与 `composition/mcpEntry.ts`（`refact-mcp-server` bin）共享同一 `createApplication()`（默认 `storageMode: "file"` 启用 `platform/storage/` 原子持久化与跨进程锁，支持 `"memory"` 与 `stateRoot`/`REFACT_MCP_STATE_DIR` 隔离注入），维持组合根单向装配边界。
+    - `composition/cliEntry.ts`（`fasc` bin）与 `composition/mcpEntry.ts`（`fasc-server` bin）共享同一 `createApplication()`（默认 `storageMode: "file"` 启用 `platform/storage/` 原子持久化与跨进程锁，支持 `"memory"` 与 `stateRoot`/`FASC_STATE_DIR` 隔离注入），维持组合根单向装配边界。
 
 ---
 

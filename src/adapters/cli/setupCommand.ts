@@ -65,7 +65,7 @@ export function registerSetupCommand(
   program
     .command("setup")
     .description(
-      "Safely register refact-mcp in a verified MCP client config (claude, cursor) with backup and atomic write.",
+      "Safely register fasc in a verified MCP client config (claude, cursor) with backup and atomic write.",
     )
     .requiredOption(
       "--client <name>",
@@ -77,7 +77,7 @@ export function registerSetupCommand(
     .option("--config-path <path>", "Explicit path to a single client JSON config file")
     .option(
       "--overwrite-existing",
-      "Explicitly overwrite an existing differing mcpServers[\"refact-mcp\"] entry",
+      "Explicitly overwrite an existing differing mcpServers[\"fasc\"] entry",
     )
     .option("--json", "Output JSON report")
     .action((options: RawSetupOptions) => {

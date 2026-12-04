@@ -65,7 +65,7 @@ const SYMBOL_ID = mustSymbol("sym:v1|src/a.ts|function|helper");
 const BASE_SHA = "1111111111111111111111111111111111111111";
 const MERGED_SHA = "2222222222222222222222222222222222222222";
 const WORKSPACE_ROOT = "C:\\repos\\demo";
-const WORKTREE_PATH = "C:\\tmp\\rmcp\\t_1";
+const WORKTREE_PATH = "C:\\tmp\\fasc\\t_1";
 
 function buildPlan(targetFile = TARGET_FILE): MoveSymbolTransformPlan {
   return {
@@ -185,7 +185,7 @@ function createFakeWorkflow(opts: {
     transactionId: "t_m11_01",
     baseBranch: "main",
     baseSha: BASE_SHA,
-    tempBranch: "refact-mcp/tx/t_m11_01",
+    tempBranch: "fasc/tx/t_m11_01",
   };
   const sm = createTransactionStateMachine(createInitialTransactionState(identity));
   sm.transition({ ...identity, status: "prepared", worktreeHint: "t_m11_01" });
@@ -543,7 +543,7 @@ describe("M11 workflow & runner unit tests", () => {
     const code = await runCli(
       [
         "node",
-        "refact-mcp",
+        "fasc",
         "refactor",
         "move",
         "/repo",

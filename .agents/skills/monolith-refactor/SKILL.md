@@ -1,15 +1,15 @@
 ---
 name: monolith-refactor
-description: Safe, incremental TypeScript monolith analysis and rollback-safe micro-refactoring workflow using refact-mcp MCP tools. Use when untangling TypeScript modules, inspecting dependency cycles/hotspots/unknowns, extracting surgical refactor slices, locking behavior with characterization tests, or applying verified patches and atomic moveSymbol/renameSymbol steps under four-gate verification.
+description: Safe, incremental TypeScript monolith analysis and rollback-safe micro-refactoring workflow using fasc MCP tools. Use when untangling TypeScript modules, inspecting dependency cycles/hotspots/unknowns, extracting surgical refactor slices, locking behavior with characterization tests, or applying verified patches and atomic moveSymbol/renameSymbol steps under four-gate verification.
 ---
 
-# Monolith Refactor Skill (`refact-mcp`)
+# Monolith Refactor Skill (`fasc`)
 
-This skill defines the mandatory **Control Plane SOP** for using `refact-mcp` against real-world TypeScript monoliths.
+This skill defines the mandatory **Control Plane SOP** for using `fasc` against real-world TypeScript monoliths.
 
 ## Available MCP Tools (Exact Schema Reference — 12 Tools)
 
-All 12 tools registered by `refact-mcp serve` / `refact-mcp-server`:
+All 12 tools registered by `fasc serve` / `fasc-server`:
 
 | Tool | Mode | Key Parameters |
 |---|---|---|

@@ -1276,7 +1276,7 @@ describe("M14 Control Plane End-to-End Acceptance (5-category complex TS monolit
         },
       };
       const sliceCode = await runCli(
-        ["node", "refact-mcp", "slice", repoDir, "--file", "src/orderEngine.ts"],
+        ["node", "fasc", "slice", repoDir, "--file", "src/orderEngine.ts"],
         app,
         io,
       );
@@ -1286,7 +1286,7 @@ describe("M14 Control Plane End-to-End Acceptance (5-category complex TS monolit
       expect(cliStdout).toContain("tests/characterization.test.ts");
 
       cliStdout = "";
-      const planCode = await runCli(["node", "refact-mcp", "plan", repoDir], app, io);
+      const planCode = await runCli(["node", "fasc", "plan", repoDir], app, io);
       expect(planCode).toBe(0);
       expect(cliStdout).toContain("Executable Work Orders");
     } finally {

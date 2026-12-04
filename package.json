@@ -1,20 +1,20 @@
 {
-  "name": "refact-mcp",
+  "name": "fasc",
   "version": "0.1.0",
   "license": "MIT",
   "description": "Read-only architecture analysis and conservative rollback-safe micro-refactoring tool for TypeScript projects.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/realcarsonterry/refact-mcp.git"
+    "url": "https://github.com/realcarsonterry/fasc.git"
   },
-  "homepage": "https://github.com/realcarsonterry/refact-mcp#readme",
+  "homepage": "https://github.com/realcarsonterry/fasc#readme",
   "bugs": {
-    "url": "https://github.com/realcarsonterry/refact-mcp/issues"
+    "url": "https://github.com/realcarsonterry/fasc/issues"
   },
   "type": "module",
   "bin": {
-    "refact-mcp": "./dist/composition/cliEntry.js",
-    "refact-mcp-server": "./dist/composition/mcpEntry.js"
+    "fasc": "./dist/composition/cliEntry.js",
+    "fasc-server": "./dist/composition/mcpEntry.js"
   },
   "exports": {
     "./package.json": "./package.json"

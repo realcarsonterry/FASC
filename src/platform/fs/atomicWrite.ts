@@ -131,7 +131,7 @@ export function writeFileAtomicallyInsideBoundary(
   const parentDir = path.dirname(targetAbsolutePath);
   const baseName = path.basename(targetAbsolutePath);
   const nonce = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
-  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.refact-tmp`);
+  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.fasc-tmp`);
 
   try {
     fs.writeFileSync(tempPath, content, { encoding: "utf8", flag: "wx" });
@@ -170,7 +170,7 @@ export async function writeFileAtomicallyInsideBoundaryAsync(
   const parentDir = path.dirname(targetAbsolutePath);
   const baseName = path.basename(targetAbsolutePath);
   const nonce = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`;
-  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.refact-tmp`);
+  const tempPath = path.join(parentDir, `.${baseName}.${nonce}.fasc-tmp`);
 
   try {
     await fs.promises.writeFile(tempPath, content, { encoding: "utf8", flag: "wx" });

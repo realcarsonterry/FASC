@@ -14,7 +14,7 @@ import type {
 const tempDirs: string[] = [];
 
 function createTempWorkspace(pkgJsonContent?: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "refact-mcp-verify-gate-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-verify-gate-"));
   tempDirs.push(dir);
   if (pkgJsonContent !== undefined) {
     fs.writeFileSync(path.join(dir, "package.json"), pkgJsonContent, "utf8");

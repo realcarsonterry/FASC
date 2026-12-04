@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe("stateDirectory & FileAtomicRecordStore", () => {
-  it("resolves OS state directories with precedence: explicit > REFACT_MCP_STATE_DIR > OS default", () => {
+  it("resolves OS state directories with precedence: explicit > FASC_STATE_DIR > OS default", () => {
     const explicit = resolveStateRoot({
       stateRoot: "/custom/explicit",
       environment: {
@@ -95,7 +95,7 @@ describe("stateDirectory & FileAtomicRecordStore", () => {
         homedir: () => "/home/alice",
       },
     });
-    expect(linuxXdg).toBe(path.resolve("/xdg/state", "refact-mcp"));
+    expect(linuxXdg).toBe(path.resolve("/xdg/state", "fasc"));
 
     const mac = resolveStateRoot({
       environment: {
@@ -104,7 +104,7 @@ describe("stateDirectory & FileAtomicRecordStore", () => {
         homedir: () => "/Users/alice",
       },
     });
-    expect(mac).toBe(path.resolve("/Users/alice", "Library", "Application Support", "refact-mcp"));
+    expect(mac).toBe(path.resolve("/Users/alice", "Library", "Application Support", "fasc"));
 
     const win = resolveStateRoot({
       environment: {
@@ -113,7 +113,7 @@ describe("stateDirectory & FileAtomicRecordStore", () => {
         homedir: () => "C:\\Users\\Alice",
       },
     });
-    expect(win).toBe(path.resolve("C:\\Users\\Alice\\AppData\\Local", "refact-mcp"));
+    expect(win).toBe(path.resolve("C:\\Users\\Alice\\AppData\\Local", "fasc"));
   });
 
   it("handles concurrent writes with zero lost updates, no index.json, and deterministic eviction", async () => {

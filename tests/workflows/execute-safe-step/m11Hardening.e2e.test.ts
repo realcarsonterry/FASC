@@ -70,7 +70,7 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
   it("moves symbol cleanly in a repo with Chinese/space paths and CRLF line endings while preserving CRLF", async () => {
     const outer = createTempDir("refact-m11-中文 空间-");
     const repoDir = path.join(outer, "测试 仓库");
-    const managedTempRoot = path.join(outer, "rmcp-root");
+    const managedTempRoot = path.join(outer, "fasc-root");
     fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
     fs.mkdirSync(managedTempRoot, { recursive: true });
 
@@ -153,7 +153,7 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
   it("supports node-path-readonly with fake-pkg + tsconfig extends (0 TS2307, catches TS2345 rollback, zero writes, zero path leaks) and blocks unauthorized explicit-install", async () => {
     const outer = createTempDir("refact-m11-deps-");
     const repoDir = path.join(outer, "app-repo");
-    const managedTempRoot = path.join(outer, "rmcp-root");
+    const managedTempRoot = path.join(outer, "fasc-root");
     fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
     fs.mkdirSync(path.join(repoDir, "node_modules", "fake-base"), { recursive: true });
     fs.mkdirSync(path.join(repoDir, "node_modules", "fake-pkg"), { recursive: true });

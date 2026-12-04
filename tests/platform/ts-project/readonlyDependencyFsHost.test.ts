@@ -155,14 +155,14 @@ describe("platform/ts-project/readonlyDependencyFsHost", () => {
   });
 
   it("sanitizes lookup roots across slash styles and Windows drive-letter casing", () => {
-    const worktreeRoot = "C:\\Temp\\rmcp\\t_123";
+    const worktreeRoot = "C:\\Temp\\fasc\\t_123";
     const depRoot = "C:\\Users\\Dev\\MyRepo\\node_modules";
     const rawText =
-      "Error at c:/users/dev/myrepo/node_modules/fake-pkg/index.d.ts and C:\\Users\\Dev\\MyRepo\\node_modules\\pkg\\a.d.ts in c:\\temp\\rmcp\\t_123\\src\\a.ts";
+      "Error at c:/users/dev/myrepo/node_modules/fake-pkg/index.d.ts and C:\\Users\\Dev\\MyRepo\\node_modules\\pkg\\a.d.ts in c:\\temp\\fasc\\t_123\\src\\a.ts";
 
     const sanitized = sanitizeWorkspacePathsInText(rawText, worktreeRoot, [depRoot]);
     expect(sanitized).not.toMatch(/Users[\\/]Dev[\\/]MyRepo/i);
-    expect(sanitized).not.toMatch(/Temp[\\/]rmcp[\\/]t_123/i);
+    expect(sanitized).not.toMatch(/Temp[\\/]fasc[\\/]t_123/i);
     expect(sanitized).toContain("<readonly-deps>/node_modules/fake-pkg/index.d.ts");
     expect(sanitized).toContain("<readonly-deps>/node_modules/pkg/a.d.ts");
     expect(sanitized).toContain("src/a.ts");
