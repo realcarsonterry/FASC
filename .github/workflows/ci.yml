@@ -31,6 +31,10 @@ jobs:
       - name: Clean and run full verification gates
         run: npm run clean && npm run check
 
+      - name: Enforce test coverage thresholds (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run test:coverage
+
       - name: Smoke test built CLI artifacts
         shell: bash
         env:

@@ -24,6 +24,36 @@
 | M13 | 控制平面核心 #2：防作弊架构适应度门禁 `ArchitectureFitnessGate` 与结构化修复反馈 | 已完成 | 199 模块 0 架构违规、218 项测试（+13 项 M13 AST/领域/真实 Git+MCP E2E，4 门禁 625 态聚合矩阵）、零修改 `modules/refactoring/` 与 `modules/patching/`、全部新增/改造生产文件 ≤ 230 有效行与 `npm run clean && npm run check` 全绿 |
 | M14 | 控制平面核心 #3：外科手术只读切片、工单升级、SOP 闭环与 5 类真实复杂 TS 屎山 E2E 验收 | 已完成 | 207 模块 0 架构违规、224 项测试（+6 项新增单测/集成/5 类复杂 TS 屎山 E2E + 扩展 MCP 10 工具缓存闭环）、零修改 `modules/{refactoring,patching,sandbox,verification}/`、全部新增生产文件 ≤ 228 有效行与 `npm run clean && npm run check` 全绿 |
 | M15 | 生产运维闭环：无共享索引原子持久化 + 跨进程锁 + 自愈恢复与非破坏性回滚 + 跨平台 CI 收口 | 已完成 | 226 模块 0 架构违规、232 项测试（+8 项新增单测/真实子进程/跨重启回滚与自愈 E2E + 扩展 MCP 12 工具闭环）、全部新增/重构生产文件 ≤ 237 有效行、零污染宿主机状态目录、`npm pack --dry-run` 洁净与 `npm run clean && npm run check` 全绿 |
+| M15.1 | 工程硬化：文档同步防漂移 + 写模块防绕过/本地快照逆序回滚 + V8 覆盖率门禁 | 已完成 | 228 模块 0 架构违规、236 项测试（+4 项新增架构守卫/本地回滚测试）、全量 `npm run clean && npm run check` 与 `npm run test:coverage`（全局 81.96% 行 / 四核心目录 82%–90% 行）全绿 |
+
+---
+
+## M15.1：工程硬化——文档同步防漂移、写模块防绕过与本地回滚、覆盖率门禁
+
+### 交付范围
+- **活文档单一真相与自动防漂移（`AGENTS.md` + `ARCHITECTURE.md` + `tests/architecture/arch-guard.test.ts`）**：
+  - 同步 `AGENTS.md` 拓扑为 6 个高内聚业务模块（补齐 `modules/patching/` 与 `platform/storage/`），并登记 `no-direct-write-module-runtime-import` 写模块防绕过约束；
+  - 将 `AGENTS.md` 与 `ARCHITECTURE.md` 中的“不做文件持久化 Evidence 迁移”明确为“不做跨大版本 Evidence 文件格式自动迁移”；
+  - 在 `tests/architecture/arch-guard.test.ts` 新增自动防漂移校验，确保存量 `src/modules/*` 与 `src/platform/*` 目录清单与两份文档一致。
+- **写模块双层防绕过与底层本地逆序回滚（`.dependency-cruiser.cjs` + `src/platform/fs/` + `src/modules/{refactoring,patching}/`，零跨业务模块耦合）**：
+  - `.dependency-cruiser.cjs` 新增 `no-direct-write-module-runtime-import`，禁止 `src/` 下除 `composition/` 与写模块自身外对 `modules/(refactoring|patching)/` 做非 `type-only` 运行期导入；
+  - `src/platform/fs/atomicWrite.ts`（219 有效行）：新增同步版 `deleteFileInBoundarySync`（二次边界校验、错误消息仅含相对路径与错误码、零宿主机绝对路径泄漏）；
+  - `src/modules/refactoring/`：新增 `planLocalRollback.ts`（104 有效行），配合 `planExecutionHelpers.ts`（250 有效行）与 `planApplier.ts`（269 有效行）保持 `applyTransformPlan` 同步签名不变，在写前捕获内存快照，中途 `FS_WRITE_FAILED` 或写后 `POST_WRITE_PARSE_FAILED` 时逆序还原已改文件并删除已新建文件（不删父目录），在 `RefactoringErrorEvidence.localRollbackWarnings` 记录脱敏告警；
+  - `src/modules/patching/`：在内部 `ComputedPatchOperation`（`patchComputation.ts` 124 有效行，绝不进入 Plan/Receipt）保存 `beforeContent`，新增 `patchLocalRollback.ts`（60 有效行）并在 `patchApplier.ts`（279 有效行）统一接入中途写/删失败与 `POST_WRITE_PARSE_FAILED` 逆序本地回滚与 `PatchingError.localRollbackWarnings` 脱敏告警。
+- **V8 测试覆盖率报告与防退化阈值门禁（`package.json` + `vitest.config.ts` + `.github/workflows/ci.yml`）**：
+  - 新增开发依赖 `@vitest/coverage-v8@^5.1.2` 与 `npm run test:coverage`（保持本地 `npm test` 纯速跑）；
+  - 基于实测基线（全局 81.96% 行 / 81.75% 语句 / 69.64% 分支 / 89.21% 函数；`sandbox` 82.09%、`patching` 90.46%、`refactoring` 84.33%、`execute-safe-step` 84.40% 行覆盖率）配置全局保守底线与四核心目录严格底线阈值，并将 `npm run test:coverage` 接入 CI（`ubuntu-latest`）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (228 modules, 1241 dependencies)；含新规则 `no-direct-write-module-runtime-import` |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（全部新增/修改生产文件 ≤ 279 有效行，全仓零豁免） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 54 files, 236 passed（+4 项新增测试，49.67s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 54 files, 236 passed（91.37s），全局与 4 个核心目录覆盖率阈值全部通过 |
 
 ---
 

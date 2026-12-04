@@ -2,7 +2,6 @@ import { computeContentFingerprint } from "../../platform/fs/atomicWrite.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import { openManagedTsProject } from "../../platform/ts-project/managedTsProject.js";
-import { verifyWrittenTypeScriptSyntax } from "../../platform/ts-project/syntaxVerifier.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
@@ -21,9 +20,11 @@ import { computeRewrittenFilesInMemory } from "./importRewriter.js";
 import type { RewrittenFileOutput } from "./importRewriter.js";
 import { buildMoveSymbolPlan } from "./movePlanner.js";
 import {
-  readBackWrittenContents,
+  capturePreWriteSnapshots,
+  createRefactoringWriter,
   verifyDiskFingerprintsMatchPlan,
   verifyPlanFingerprintIntegrity,
+  verifyWrittenFilesOrRollback,
   withManagedRefactoringProject,
   writeAllFilesSafely,
 } from "./planExecutionHelpers.js";
@@ -259,35 +260,32 @@ export function applyTransformPlan(
   }
   const { rewrittenFiles, beforeBytesByFile, totalWorkspaceFilesBefore } = rewriteResult.value;
 
-  // Phase 2: write all affected files via platform/fs (or injected writer).
-  const writeResult = writeAllFilesSafely(boundary, plan, rewrittenFiles, input.fileWriter);
+  // Phase 2: snapshot pre-write disk state and write all affected files via platform/fs.
+  const writer = createRefactoringWriter(boundary, input.fileWriter);
+  const snapshotResult = capturePreWriteSnapshots(boundary, plan, rewrittenFiles);
+  if (!snapshotResult.ok) {
+    return snapshotResult;
+  }
+  const snapshots = snapshotResult.value;
+  const writeResult = writeAllFilesSafely(boundary, plan, rewrittenFiles, snapshots, writer);
   if (!writeResult.ok) {
     return writeResult;
   }
 
-  // Phase 3: read back written files and re-parse AST to verify syntax integrity.
-  const readBackResult = readBackWrittenContents(
+  // Phase 3: read back written files, re-parse AST, and roll back locally on any failure.
+  const verifiedResult = verifyWrittenFilesOrRollback({
     boundary,
+    plan,
     rewrittenFiles,
-    input.fileWriter !== undefined,
-  );
-  if (!readBackResult.ok) {
-    return readBackResult;
-  }
-
-  const syntaxResult = verifyWrittenTypeScriptSyntax(readBackResult.value);
-  if (!syntaxResult.ok) {
-    return err({
-      code: "POST_WRITE_PARSE_FAILED",
-      message: `Post-write TypeScript syntax verification failed with ${syntaxResult.diagnostics.length} diagnostic(s).`,
-      evidence: {
-        symbolId: plan.symbolId,
-        syntaxErrors: syntaxResult.diagnostics,
-      },
-    });
+    snapshots,
+    writer,
+    usedCustomWriter: input.fileWriter !== undefined,
+  });
+  if (!verifiedResult.ok) {
+    return verifiedResult;
   }
 
   return ok(
-    buildTransformReceipt(plan, readBackResult.value, beforeBytesByFile, totalWorkspaceFilesBefore),
+    buildTransformReceipt(plan, verifiedResult.value, beforeBytesByFile, totalWorkspaceFilesBefore),
   );
 }

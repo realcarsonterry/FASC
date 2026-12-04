@@ -18,6 +18,7 @@ import type {
   PatchingError,
   VerifiedPatchReceipt,
 } from "./domain/patchTypes.js";
+import { rollbackAppliedPatchOperations } from "./patchLocalRollback.js";
 import { preparePatchComputations } from "./patchPlanner.js";
 import type { ComputedPatchOperation } from "./patchPlanner.js";
 
@@ -71,37 +72,97 @@ function countUntouchedWorkspaceFiles(
   return count;
 }
 
+async function failAndRollbackPatchWrite(
+  boundary: WorkspaceBoundary,
+  appliedItems: readonly ComputedPatchOperation[],
+  writtenFiles: readonly WorkspacePath[],
+  fileWriter: PatchFileWriter,
+  fileDeleter: PatchFileDeleter,
+  filePath: WorkspacePath,
+  message: string,
+): Promise<Result<readonly WorkspacePath[], PatchingError>> {
+  const rollbackWarnings = await rollbackAppliedPatchOperations(
+    boundary,
+    appliedItems,
+    fileWriter,
+    fileDeleter,
+  );
+  return err({
+    code: "FS_WRITE_FAILED",
+    message,
+    file: filePath,
+    writtenFilesBeforeFailure: writtenFiles,
+    ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
+  });
+}
+
 async function applyComputedOperations(
+  boundary: WorkspaceBoundary,
   computed: readonly ComputedPatchOperation[],
   fileWriter: PatchFileWriter,
   fileDeleter: PatchFileDeleter,
 ): Promise<Result<readonly WorkspacePath[], PatchingError>> {
+  const appliedItems: ComputedPatchOperation[] = [];
   const writtenFiles: WorkspacePath[] = [];
 
   for (const item of computed) {
     if (item.action === "delete") {
-      const deleted = await fileDeleter.deleteFile(item.operation.path);
-      if (!deleted.ok) {
-        return err({
-          code: "FS_WRITE_FAILED",
-          message: `Failed to delete '${item.operation.path}' [${deleted.error.code}]: ${deleted.error.message}`,
-          file: item.operation.path,
-          writtenFilesBeforeFailure: writtenFiles,
-        });
+      try {
+        const deleted = await fileDeleter.deleteFile(item.operation.path);
+        if (!deleted.ok) {
+          return failAndRollbackPatchWrite(
+            boundary,
+            appliedItems,
+            writtenFiles,
+            fileWriter,
+            fileDeleter,
+            item.operation.path,
+            `Failed to delete '${item.operation.path}' [${deleted.error.code}]: ${deleted.error.message}`,
+          );
+        }
+      } catch (error: unknown) {
+        const detail = error instanceof Error ? error.message : "Unknown delete failure.";
+        return failAndRollbackPatchWrite(
+          boundary,
+          appliedItems,
+          writtenFiles,
+          fileWriter,
+          fileDeleter,
+          item.operation.path,
+          `Unexpected delete failure for '${item.operation.path}': ${detail}`,
+        );
       }
+      appliedItems.push(item);
       writtenFiles.push(item.operation.path);
       continue;
     }
 
-    const written = fileWriter.writeFile(item.operation.path, item.nextContent ?? "");
-    if (!written.ok) {
-      return err({
-        code: "FS_WRITE_FAILED",
-        message: `Failed to write '${item.operation.path}' [${written.error.code}]: ${written.error.message}`,
-        file: item.operation.path,
-        writtenFilesBeforeFailure: writtenFiles,
-      });
+    try {
+      const written = fileWriter.writeFile(item.operation.path, item.nextContent ?? "");
+      if (!written.ok) {
+        return failAndRollbackPatchWrite(
+          boundary,
+          appliedItems,
+          writtenFiles,
+          fileWriter,
+          fileDeleter,
+          item.operation.path,
+          `Failed to write '${item.operation.path}' [${written.error.code}]: ${written.error.message}`,
+        );
+      }
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : "Unknown write failure.";
+      return failAndRollbackPatchWrite(
+        boundary,
+        appliedItems,
+        writtenFiles,
+        fileWriter,
+        fileDeleter,
+        item.operation.path,
+        `Unexpected write failure for '${item.operation.path}': ${detail}`,
+      );
     }
+    appliedItems.push(item);
     writtenFiles.push(item.operation.path);
   }
 
@@ -198,14 +259,23 @@ export async function applyVerifiedPatch(
     deleteFile: (filePath) => deleteFileInBoundary(boundary, filePath),
   };
 
-  const applied = await applyComputedOperations(computed, fileWriter, fileDeleter);
+  const applied = await applyComputedOperations(boundary, computed, fileWriter, fileDeleter);
   if (!applied.ok) {
     return applied;
   }
 
   const syntaxResult = readBackAndVerifySyntax(boundary, computed, applied.value);
   if (!syntaxResult.ok) {
-    return syntaxResult;
+    const rollbackWarnings = await rollbackAppliedPatchOperations(
+      boundary,
+      computed,
+      fileWriter,
+      fileDeleter,
+    );
+    return err({
+      ...syntaxResult.error,
+      ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
+    });
   }
 
   const appliedFiles: AppliedPatchFileRecord[] = computed.map((item) => ({

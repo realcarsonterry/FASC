@@ -244,4 +244,62 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(result.status).not.toBe(0);
     expect(result.output).toContain("adapters-no-platform");
   });
+
+  it("rejects runtime imports of write modules (refactoring/patching) outside composition while allowing type-only imports", () => {
+    const blocked = withTempWorkspace(
+      {
+        "src/modules/refactoring/public.ts": "export const applyTransformPlan = (): number => 1;\n",
+        "src/modules/patching/public.ts": "export const applyVerifiedPatch = (): number => 2;\n",
+        "src/workflows/bypass/run.ts":
+          'import { applyTransformPlan } from "../../modules/refactoring/public.js";\nexport const run = (): number => applyTransformPlan();\n',
+        "src/adapters/cli/bypass.ts":
+          'import { applyVerifiedPatch } from "../../modules/patching/public.js";\nexport const run = (): number => applyVerifiedPatch();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.output).toContain("no-direct-write-module-runtime-import");
+
+    const allowed = withTempWorkspace(
+      {
+        "src/modules/refactoring/public.ts":
+          "export interface Plan { readonly id: string; }\nexport const applyTransformPlan = (): number => 1;\n",
+        "src/modules/patching/public.ts":
+          "export interface Patch { readonly id: string; }\nexport const applyVerifiedPatch = (): number => 2;\n",
+        "src/workflows/safe/run.ts":
+          'import type { Plan } from "../../modules/refactoring/public.js";\nimport type { Patch } from "../../modules/patching/public.js";\nexport const idOf = (p: Plan, q: Patch): string => `${p.id}:${q.id}`;\n',
+        "src/composition/app.ts":
+          'import { applyTransformPlan } from "../modules/refactoring/public.js";\nimport { applyVerifiedPatch } from "../modules/patching/public.js";\nexport const wire = (): number => applyTransformPlan() + applyVerifiedPatch();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(allowed.status, allowed.output).toBe(0);
+  });
+
+  it("keeps AGENTS.md and ARCHITECTURE.md module and platform directory topologies in sync with src/", () => {
+    const listSubdirs = (relDir: string): string[] =>
+      fs
+        .readdirSync(path.join(REPO_ROOT, relDir), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+
+    const moduleDirs = listSubdirs("src/modules");
+    const platformDirs = listSubdirs("src/platform");
+    const agentsDoc = fs.readFileSync(path.join(REPO_ROOT, "AGENTS.md"), "utf8");
+    const archDoc = fs.readFileSync(path.join(REPO_ROOT, "ARCHITECTURE.md"), "utf8");
+
+    for (const dirName of moduleDirs) {
+      expect(agentsDoc, `AGENTS.md missing module '${dirName}/'`).toContain(`${dirName}/`);
+      expect(archDoc, `ARCHITECTURE.md missing module '${dirName}/'`).toContain(`${dirName}/`);
+    }
+    for (const dirName of platformDirs) {
+      expect(agentsDoc, `AGENTS.md missing platform '${dirName}/'`).toContain(`${dirName}/`);
+      expect(archDoc, `ARCHITECTURE.md missing platform '${dirName}/'`).toContain(`${dirName}/`);
+    }
+    expect(agentsDoc).toContain(`${String(moduleDirs.length)} 个高内聚业务模块`);
+    expect(archDoc).toContain(`${String(moduleDirs.length)} 个高内聚业务模块`);
+  });
 });

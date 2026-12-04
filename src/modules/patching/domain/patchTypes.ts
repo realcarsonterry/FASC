@@ -166,6 +166,7 @@ export interface PatchingError {
   readonly file?: WorkspacePath;
   readonly conflictingPath?: WorkspacePath;
   readonly writtenFilesBeforeFailure?: readonly WorkspacePath[];
+  readonly localRollbackWarnings?: readonly string[];
   readonly syntaxDiagnostics?: readonly PatchSyntaxDiagnostic[];
 }
 

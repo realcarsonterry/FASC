@@ -293,4 +293,119 @@ describe("modules/patching integration", () => {
       expect(writeFailed.error.writtenFilesBeforeFailure).toEqual([]);
     }
   });
+
+  it("rolls back mixed create/modify/delete operations locally on failure and sanitizes rollback warnings", async () => {
+    const root = createTempWorkspace();
+    const initialA = "export const a = 1;\r\nexport const keep = 2;\r\n";
+    const initialOld = "export const obsolete = true;\n";
+    fs.writeFileSync(path.join(root, "src/a.ts"), initialA, "utf8");
+    fs.writeFileSync(path.join(root, "src/old.ts"), initialOld, "utf8");
+    const fpA = computeContentFingerprint(initialA);
+    const fpOld = computeContentFingerprint(initialOld);
+
+    // Case 1: Mixed edit_hunks + create + delete fails on POST_WRITE_PARSE_FAILED -> all 3 restored
+    const brokenMixedOps: PatchFileOperationInput[] = [
+      {
+        kind: "edit_hunks",
+        path: "src/a.ts",
+        expectedBeforeFingerprint: fpA,
+        hunks: [{ oldText: "export const a = 1;", newText: "export const a = 42;" }],
+      },
+      {
+        kind: "create",
+        path: "src/nested/newBroken.ts",
+        content: "export function broken( { return 1;\n",
+      },
+      {
+        kind: "delete",
+        path: "src/old.ts",
+        expectedBeforeFingerprint: fpOld,
+      },
+    ];
+    const brokenPlan = planVerifiedPatch({
+      workspaceRoot: root,
+      tsconfigPath: wp("tsconfig.json"),
+      mode: "refactor",
+      intent: "split_module",
+      operations: brokenMixedOps,
+      policy: { allowDeleteFiles: true },
+    });
+    expect(brokenPlan.ok).toBe(true);
+    if (!brokenPlan.ok) {
+      return;
+    }
+    const syntaxRollback = await applyVerifiedPatch({
+      workspaceRoot: root,
+      plan: brokenPlan.value,
+      operations: brokenMixedOps,
+    });
+    expect(syntaxRollback.ok).toBe(false);
+    if (!syntaxRollback.ok) {
+      expect(syntaxRollback.error.code).toBe("POST_WRITE_PARSE_FAILED");
+      expect(syntaxRollback.error.localRollbackWarnings).toBeUndefined();
+    }
+    expect(fs.readFileSync(path.join(root, "src/a.ts"), "utf8")).toBe(initialA);
+    expect(fs.readFileSync(path.join(root, "src/old.ts"), "utf8")).toBe(initialOld);
+    expect(fs.existsSync(path.join(root, "src/nested/newBroken.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(root, "src/nested"))).toBe(true);
+
+    // Case 2: Mid-apply delete failure with rollback deleter failure -> primary error preserved & warnings sanitized
+    const validMixedOps: PatchFileOperationInput[] = [
+      {
+        kind: "edit_hunks",
+        path: "src/a.ts",
+        expectedBeforeFingerprint: fpA,
+        hunks: [{ oldText: "export const a = 1;", newText: "export const a = 99;" }],
+      },
+      {
+        kind: "create",
+        path: "src/nested/created.ts",
+        content: "export const created = 1;\n",
+      },
+      {
+        kind: "delete",
+        path: "src/old.ts",
+        expectedBeforeFingerprint: fpOld,
+      },
+    ];
+    const validPlan = planVerifiedPatch({
+      workspaceRoot: root,
+      tsconfigPath: wp("tsconfig.json"),
+      mode: "refactor",
+      intent: "split_module",
+      operations: validMixedOps,
+      policy: { allowDeleteFiles: true },
+    });
+    expect(validPlan.ok).toBe(true);
+    if (!validPlan.ok) {
+      return;
+    }
+    const midFail = await applyVerifiedPatch({
+      workspaceRoot: root,
+      plan: validPlan.value,
+      operations: validMixedOps,
+      fileDeleter: {
+        deleteFile: async (filePath) =>
+          err({
+            code: "EBUSY",
+            message: `EBUSY: resource busy or locked, unlink '${path.join(root, filePath)}'`,
+          }),
+      },
+    });
+    expect(midFail.ok).toBe(false);
+    if (!midFail.ok) {
+      expect(midFail.error.code).toBe("FS_WRITE_FAILED");
+      expect(midFail.error.writtenFilesBeforeFailure).toEqual([
+        "src/a.ts",
+        "src/nested/created.ts",
+      ]);
+      expect(midFail.error.localRollbackWarnings).toEqual([
+        "Local rollback failed to remove newly created 'src/nested/created.ts' [EBUSY].",
+      ]);
+      expect(midFail.error.localRollbackWarnings?.[0]).not.toContain(root);
+    }
+    // Even though removing created.ts failed during rollback, src/a.ts was still restored
+    expect(fs.readFileSync(path.join(root, "src/a.ts"), "utf8")).toBe(initialA);
+    expect(fs.readFileSync(path.join(root, "src/old.ts"), "utf8")).toBe(initialOld);
+  });
 });

@@ -8,6 +8,7 @@ import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js"
 import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import { openManagedTsProject } from "../../platform/ts-project/managedTsProject.js";
 import type { ManagedTsProject } from "../../platform/ts-project/managedTsProject.js";
+import { verifyWrittenTypeScriptSyntax } from "../../platform/ts-project/syntaxVerifier.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { createWorkspacePath } from "../../shared/workspacePath.js";
@@ -19,6 +20,11 @@ import type {
 } from "./domain/refactoringTypes.js";
 import type { RewrittenFileOutput } from "./importRewriter.js";
 import { computeTransformPlanFingerprint } from "./movePlanner.js";
+import { capturePreWriteSnapshots, rollbackWrittenFiles } from "./planLocalRollback.js";
+import type { PreWriteFileSnapshot } from "./planLocalRollback.js";
+
+export { capturePreWriteSnapshots, rollbackWrittenFiles };
+export type { PreWriteFileSnapshot };
 
 export function withManagedRefactoringProject<T>(
   input: {
@@ -102,39 +108,52 @@ export function verifyDiskFingerprintsMatchPlan(
   return null;
 }
 
-function resolveContentForWrite(
+export function createRefactoringWriter(
   boundary: WorkspaceBoundary,
+  customWriter: RefactoringFileWriter | undefined,
+): RefactoringFileWriter {
+  return (
+    customWriter ?? {
+      writeFile: (workspacePath, content) =>
+        defaultWorkspaceFileWriter.writeFile(boundary, workspacePath, content),
+    }
+  );
+}
+
+function resolveContentForWrite(
   plan: TransformPlan,
   file: RewrittenFileOutput,
+  snapshots: ReadonlyMap<WorkspacePath, PreWriteFileSnapshot>,
 ): string {
   if (plan.operation !== "moveSymbol") {
     return file.content;
   }
-  const resolved = boundary.toAbsolutePath(file.workspacePath);
-  if (!resolved.ok || !fs.existsSync(resolved.value)) {
+  const snapshot = snapshots.get(file.workspacePath);
+  if (snapshot === undefined || !snapshot.existed || snapshot.originalContent === null) {
     return file.content;
   }
-  const originalContent = fs.readFileSync(resolved.value, "utf8");
-  return preserveLineEndings(file.content, originalContent);
+  return preserveLineEndings(file.content, snapshot.originalContent);
 }
 
 export function writeAllFilesSafely(
   boundary: WorkspaceBoundary,
   plan: TransformPlan,
   rewrittenFiles: readonly RewrittenFileOutput[],
-  customWriter: RefactoringFileWriter | undefined,
+  snapshots: ReadonlyMap<WorkspacePath, PreWriteFileSnapshot>,
+  writer: RefactoringFileWriter,
 ): Result<void, RefactoringError> {
-  const writer: RefactoringFileWriter = customWriter ?? {
-    writeFile: (workspacePath, content) =>
-      defaultWorkspaceFileWriter.writeFile(boundary, workspacePath, content),
-  };
-
   const writtenFilesBeforeFailure: WorkspacePath[] = [];
   for (const file of rewrittenFiles) {
     try {
-      const contentToWrite = resolveContentForWrite(boundary, plan, file);
+      const contentToWrite = resolveContentForWrite(plan, file, snapshots);
       const writeResult = writer.writeFile(file.workspacePath, contentToWrite);
       if (!writeResult.ok) {
+        const rollbackWarnings = rollbackWrittenFiles(
+          boundary,
+          writtenFilesBeforeFailure,
+          snapshots,
+          writer,
+        );
         return err({
           code: "FS_WRITE_FAILED",
           message: `Failed to write '${file.workspacePath}': ${writeResult.error.message}`,
@@ -142,11 +161,18 @@ export function writeAllFilesSafely(
             symbolId: plan.symbolId,
             file: file.workspacePath,
             writtenFilesBeforeFailure,
+            ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
           },
         });
       }
       writtenFilesBeforeFailure.push(file.workspacePath);
     } catch (error: unknown) {
+      const rollbackWarnings = rollbackWrittenFiles(
+        boundary,
+        writtenFilesBeforeFailure,
+        snapshots,
+        writer,
+      );
       const detail = error instanceof Error ? error.message : "Unknown write error.";
       return err({
         code: "FS_WRITE_FAILED",
@@ -155,6 +181,7 @@ export function writeAllFilesSafely(
           symbolId: plan.symbolId,
           file: file.workspacePath,
           writtenFilesBeforeFailure,
+          ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
         },
       });
     }
@@ -192,4 +219,46 @@ export function readBackWrittenContents(
     }
   }
   return ok(verifiedInputs);
+}
+
+export function verifyWrittenFilesOrRollback(params: {
+  readonly boundary: WorkspaceBoundary;
+  readonly plan: TransformPlan;
+  readonly rewrittenFiles: readonly RewrittenFileOutput[];
+  readonly snapshots: ReadonlyMap<WorkspacePath, PreWriteFileSnapshot>;
+  readonly writer: RefactoringFileWriter;
+  readonly usedCustomWriter: boolean;
+}): Result<readonly RewrittenFileOutput[], RefactoringError> {
+  const { boundary, plan, rewrittenFiles, snapshots, writer, usedCustomWriter } = params;
+  const writtenPaths = rewrittenFiles.map((file) => file.workspacePath);
+  const readBackResult = readBackWrittenContents(boundary, rewrittenFiles, usedCustomWriter);
+  if (!readBackResult.ok) {
+    const rollbackWarnings = rollbackWrittenFiles(boundary, writtenPaths, snapshots, writer);
+    return err({
+      ...readBackResult.error,
+      evidence: {
+        ...readBackResult.error.evidence,
+        symbolId: plan.symbolId,
+        writtenFilesBeforeFailure: writtenPaths,
+        ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
+      },
+    });
+  }
+
+  const syntaxResult = verifyWrittenTypeScriptSyntax(readBackResult.value);
+  if (!syntaxResult.ok) {
+    const rollbackWarnings = rollbackWrittenFiles(boundary, writtenPaths, snapshots, writer);
+    return err({
+      code: "POST_WRITE_PARSE_FAILED",
+      message: `Post-write TypeScript syntax verification failed with ${syntaxResult.diagnostics.length} diagnostic(s).`,
+      evidence: {
+        symbolId: plan.symbolId,
+        syntaxErrors: syntaxResult.diagnostics,
+        writtenFilesBeforeFailure: writtenPaths,
+        ...(rollbackWarnings.length > 0 ? { localRollbackWarnings: rollbackWarnings } : {}),
+      },
+    });
+  }
+
+  return ok(readBackResult.value);
 }

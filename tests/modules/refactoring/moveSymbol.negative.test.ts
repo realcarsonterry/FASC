@@ -426,4 +426,109 @@ describe("moveSymbol fail-closed rejection matrix", () => {
       expect(drifted.error.code).toBe("STALE_PLAN_FINGERPRINT");
     }
   });
+
+  it("rolls back locally written files on mid-write failure or POST_WRITE_PARSE_FAILED with sanitized rollback warnings", () => {
+    const initialA = "export function alpha(): number {\r\n  return 1;\r\n}\r\n";
+    const workDir = createTsWorkspace({
+      "src/a.ts": initialA,
+    });
+
+    const planRes = planMoveSymbol({
+      workspaceRoot: workDir,
+      symbolId: "sym:v1|src/a.ts|function|alpha",
+      targetPath: "src/sub/b.ts",
+    });
+    expect(planRes.ok).toBe(true);
+    if (!planRes.ok) {
+      return;
+    }
+    const plan = planRes.value;
+
+    // Case 1: Real write succeeds for 1st file, fails on 2nd file -> 1st file restored byte-for-byte
+    let writeCalls = 0;
+    const midFail = applyTransformPlan({
+      workspaceRoot: workDir,
+      plan,
+      fileWriter: {
+        writeFile: (workspacePath, content) => {
+          writeCalls += 1;
+          if (writeCalls === 2) {
+            return err({ code: "ENOSPC", message: "Simulated disk full on second write" });
+          }
+          const abs = path.join(workDir, workspacePath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, content, "utf8");
+          return ok(undefined);
+        },
+      },
+    });
+    expect(midFail.ok).toBe(false);
+    if (!midFail.ok) {
+      expect(midFail.error.code).toBe("FS_WRITE_FAILED");
+      expect(midFail.error.evidence?.writtenFilesBeforeFailure).toEqual(["src/a.ts"]);
+      expect(midFail.error.evidence?.localRollbackWarnings).toBeUndefined();
+    }
+    expect(fs.readFileSync(path.join(workDir, "src/a.ts"), "utf8")).toBe(initialA);
+    expect(fs.existsSync(path.join(workDir, "src/sub/b.ts"))).toBe(false);
+
+    // Case 2: Post-write syntax failure -> modified file restored, created file removed, parent dir kept
+    let corruptInjected = false;
+    const syntaxFail = applyTransformPlan({
+      workspaceRoot: workDir,
+      plan,
+      fileWriter: {
+        writeFile: (workspacePath, content) => {
+          const abs = path.join(workDir, workspacePath);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          if (workspacePath === "src/sub/b.ts" && !corruptInjected) {
+            corruptInjected = true;
+            fs.writeFileSync(abs, "export function broken( { ;;;", "utf8");
+          } else {
+            fs.writeFileSync(abs, content, "utf8");
+          }
+          return ok(undefined);
+        },
+      },
+    });
+    expect(syntaxFail.ok).toBe(false);
+    if (!syntaxFail.ok) {
+      expect(syntaxFail.error.code).toBe("POST_WRITE_PARSE_FAILED");
+      expect(syntaxFail.error.evidence?.localRollbackWarnings).toBeUndefined();
+    }
+    expect(fs.readFileSync(path.join(workDir, "src/a.ts"), "utf8")).toBe(initialA);
+    expect(fs.existsSync(path.join(workDir, "src/sub/b.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(workDir, "src/sub"))).toBe(true);
+
+    // Case 3: Rollback write itself fails with raw host path -> primary error preserved & warning sanitized
+    let attempt = 0;
+    const rollbackWarn = applyTransformPlan({
+      workspaceRoot: workDir,
+      plan,
+      fileWriter: {
+        writeFile: (workspacePath, content) => {
+          attempt += 1;
+          if (attempt === 1) {
+            const abs = path.join(workDir, workspacePath);
+            fs.writeFileSync(abs, content, "utf8");
+            return ok(undefined);
+          }
+          if (attempt === 2) {
+            return err({ code: "ENOSPC", message: "Second write failed" });
+          }
+          return err({
+            code: "EPERM",
+            message: `EPERM: operation not permitted, open '${path.join(workDir, workspacePath)}'`,
+          });
+        },
+      },
+    });
+    expect(rollbackWarn.ok).toBe(false);
+    if (!rollbackWarn.ok) {
+      expect(rollbackWarn.error.code).toBe("FS_WRITE_FAILED");
+      expect(rollbackWarn.error.evidence?.localRollbackWarnings).toEqual([
+        "Local rollback failed to restore 'src/a.ts' [EPERM].",
+      ]);
+      expect(rollbackWarn.error.evidence?.localRollbackWarnings?.[0]).not.toContain(workDir);
+    }
+  });
 });

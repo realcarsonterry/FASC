@@ -43,9 +43,9 @@ src/
 | `src/platform/` | `src/shared/`、`src/platform/`、Node 与基础设施依赖 | `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/` |
 | `src/modules/*/domain/` | `src/shared/`、同模块 `domain/` 纯逻辑 | `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`src/platform/`、`src/adapters/`、`src/composition/` |
 | `src/modules/<A>/` | 同模块内部文件、`src/shared/`、`src/platform/`、登记的单向 `src/modules/<B>/public.ts` | 任何跨模块 deep import（绕过 `public.ts`）、`src/workflows/`、`src/adapters/`、`src/composition/` |
-| `src/workflows/` | `src/shared/`、`src/modules/*/public.ts`（优先依赖窄端口） | `src/modules/*/<internal>`、`src/adapters/`、`src/composition/` |
-| `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/composition/` |
-| `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/composition/` |
+| `src/workflows/` | `src/shared/`、`src/modules/*/public.ts`（优先依赖窄端口；对 `refactoring`/`patching` 仅允许 `type-only` 导入） | `src/modules/*/<internal>`、`src/adapters/`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
+| `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对 `patching` 仅允许 `type-only` 导入） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
+| `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对 `patching` 仅允许 `type-only` 导入） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
 | `src/composition/` | 各层具体实现与 `public.ts`（唯一装配根） | 禁止循环依赖、禁止跨模块 deep import |
 
 ### 已登记的跨模块单向依赖
@@ -222,5 +222,5 @@ flowchart LR
 - 不支持 TypeScript 以外的编程语言；不承诺覆盖任意 TypeScript 语法（不确定场景一律 fail-closed 拒绝）。
 - 不声称子进程或 Git Worktree 构成操作系统级安全沙箱。
 - 不声称有限测试或 Public API 对比可以数学证明“100% 零行为变化”。
-- v1 不包含 Golden Master 独立 Worker、不做文件持久化 Evidence 迁移、不做带指纹的 Cursor 分页（归入 v2）。
+- v1 不包含 Golden Master 独立 Worker、不做跨大版本 Evidence 文件格式自动迁移、不做带指纹的 Cursor 分页（归入 v2）。
 - 未经用户显式授权，不执行目标仓库的 `npm test` / `npm install` / lifecycle scripts，不自动 `git push` 或破坏性清理用户仓库。

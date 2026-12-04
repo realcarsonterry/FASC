@@ -211,6 +211,37 @@ export async function deleteFileInBoundary(
   }
 }
 
+function extractSafeFsErrorCode(error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") {
+    return error.code;
+  }
+  return "FS_ERROR";
+}
+
+export function deleteFileInBoundarySync(
+  boundary: WorkspaceBoundary,
+  relativePath: WorkspacePath,
+): Result<void, AtomicWriteError> {
+  const resolved = boundary.resolveInside(relativePath);
+  if (!resolved.ok) {
+    return err(mapBoundaryError(resolved.error));
+  }
+  const verified = boundary.resolveInside(resolved.value.workspacePath);
+  if (!verified.ok) {
+    return err(mapBoundaryError(verified.error));
+  }
+  try {
+    fs.unlinkSync(verified.value.absolutePath);
+    return ok(undefined);
+  } catch (error: unknown) {
+    const errorCode = extractSafeFsErrorCode(error);
+    return err({
+      code: "FS_WRITE_ERROR",
+      message: `Failed to delete '${relativePath}' [${errorCode}].`,
+    });
+  }
+}
+
 export const defaultWorkspaceFileWriter: WorkspaceFileWriter = {
   writeFile: writeFileAtomicallyInsideBoundary,
 };

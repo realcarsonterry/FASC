@@ -13,7 +13,7 @@
   - 不支持除 TypeScript 以外的语言；不承诺覆盖任意 TypeScript 语法（不确定即 fail-closed 拒绝）。
   - 不声称子进程/Git Worktree 是操作系统级安全沙箱。
   - 不声称有限测试/API 对比能数学证明“100% 零行为变化”。
-  - v1 **不做** Golden Master 独立 Worker、不做文件持久化 Evidence 迁移、不做带指纹的 Cursor 分页（全部归入 v2）。
+  - v1 **不做** Golden Master 独立 Worker、不做跨大版本 Evidence 文件格式自动迁移、不做带指纹的 Cursor 分页（全部归入 v2）。
   - 未经显式授权，绝不运行目标仓库的 `npm test` / `npm install` / lifecycle scripts，绝不自动 `git push` 或破坏性清理用户仓库。
 
 ---
@@ -28,11 +28,13 @@ src/
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
 │   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
 │   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
-│   └── config/             # 客户端配置文件读写与备份
-├── modules/                # 5 个高内聚业务模块（仅允许通过 public.ts 跨模块访问）
+│   ├── config/             # 客户端配置文件读写与备份
+│   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+├── modules/                # 6 个高内聚业务模块（仅允许通过 public.ts 跨模块访问）
 │   ├── workspace/          # 工作区身份、健康检查、revision 指纹
 │   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown
 │   ├── refactoring/        # 支持/拒绝矩阵、Move/Rename 计划生成、AST 应用与回执
+│   ├── patching/           # 通用受控多文件补丁引擎（refactor / lock_behavior 双模式与语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
 │   └── verification/       # 验证策略、Typecheck / Public API / Project Test 门禁与报告
 ├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（消费者，拥有窄端口）
@@ -60,6 +62,7 @@ src/
    - `modules/` 之间优先通过 `workflows/` 协调；如确需依赖 `workspace/public.ts`，必须在 `ARCHITECTURE.md` 登记为单向依赖。
    - `adapters/cli` 与 `adapters/mcp` 严禁互相导入，均只能调用 `workflows/` 公开用例或 `composition/` 注入的应用接口。
    - `composition/` 是唯一允许装配具体基础设施实现的位置；任何业务模块禁止导入 `composition/`。
+   - **写模块防绕过**：除 `composition/` 与写模块自身外，禁止对 `modules/refactoring/` 与 `modules/patching/` 做非 `type-only` 运行期导入，确保落盘能力只能经组合根注入到受 Sandbox 保护的事务工作流中。
 
 ### 3.2 内聚与代码复杂度门禁（`npm run lint` — ESLint `error` 级别）
 > 防止出现“外壳六边形，Adapter 内部塞 1000 行巨石”的盲区：

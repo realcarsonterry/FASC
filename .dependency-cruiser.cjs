@@ -146,6 +146,20 @@ module.exports = {
       },
     },
     {
+      name: "no-direct-write-module-runtime-import",
+      severity: "error",
+      comment:
+        "Runtime (non-type-only) imports of write modules (refactoring/patching) are restricted to composition/ so write operations cannot bypass Sandbox transactions.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/(composition|modules/(refactoring|patching))/",
+      },
+      to: {
+        path: "^src/modules/(refactoring|patching)/",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
       name: "no-import-composition",
       severity: "error",
       comment:

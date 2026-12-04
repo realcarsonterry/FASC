@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   deleteFileInBoundary,
+  deleteFileInBoundarySync,
   detectLineEnding,
   preserveLineEndings,
 } from "../../../src/platform/fs/atomicWrite.js";
@@ -168,6 +169,26 @@ describe("platform/fs/atomicWrite line endings and deleteFileInBoundary", () => 
     expect(missingAgain.ok).toBe(false);
     if (!missingAgain.ok) {
       expect(missingAgain.error.code).toBe("FS_WRITE_ERROR");
+    }
+
+    // Synchronous boundary deletion works inside boundary and redacts host paths on failure
+    const syncFile = path.join(root, "src", "tempSync.ts");
+    fs.writeFileSync(syncFile, "export const y = 2;\n", "utf8");
+    const syncRel = createWorkspacePath("src/tempSync.ts");
+    expect(syncRel.ok).toBe(true);
+    if (!syncRel.ok) {
+      return;
+    }
+    const syncDeleted = deleteFileInBoundarySync(boundary.value, syncRel.value);
+    expect(syncDeleted.ok).toBe(true);
+    expect(fs.existsSync(syncFile)).toBe(false);
+
+    const syncMissing = deleteFileInBoundarySync(boundary.value, syncRel.value);
+    expect(syncMissing.ok).toBe(false);
+    if (!syncMissing.ok) {
+      expect(syncMissing.error.code).toBe("FS_WRITE_ERROR");
+      expect(syncMissing.error.message).toContain("src/tempSync.ts");
+      expect(syncMissing.error.message).not.toContain(root);
     }
   });
 });

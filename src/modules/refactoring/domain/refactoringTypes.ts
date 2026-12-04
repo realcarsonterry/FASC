@@ -79,6 +79,7 @@ export interface RefactoringErrorEvidence {
   readonly conflictingPath?: WorkspacePath;
   readonly syntaxErrors?: readonly RefactoringSyntaxErrorDetail[];
   readonly writtenFilesBeforeFailure?: readonly WorkspacePath[];
+  readonly localRollbackWarnings?: readonly string[];
 }
 
 export interface RefactoringError {

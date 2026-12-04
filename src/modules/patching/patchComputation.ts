@@ -18,6 +18,7 @@ export interface ComputedPatchOperation {
   readonly absolutePath: string;
   readonly action: "create" | "modify" | "delete";
   readonly changedLines: number;
+  readonly beforeContent: string | null;
   readonly beforeFingerprint: string | null;
   readonly afterFingerprint: string | null;
   readonly nextContent: string | null;
@@ -74,6 +75,7 @@ export function computeSinglePatchOperation(
       absolutePath,
       action: "create",
       changedLines: countLogicalLines(op.content),
+      beforeContent: null,
       beforeFingerprint: null,
       afterFingerprint: computeContentFingerprint(op.content),
       nextContent: op.content,
@@ -90,6 +92,7 @@ export function computeSinglePatchOperation(
       absolutePath,
       action: "delete",
       changedLines: countLogicalLines(existing.value.content),
+      beforeContent: existing.value.content,
       beforeFingerprint: existing.value.fingerprint,
       afterFingerprint: null,
       nextContent: null,
@@ -102,6 +105,7 @@ export function computeSinglePatchOperation(
       absolutePath,
       action: "modify",
       changedLines: countChangedLinesBetweenTexts(existing.value.content, nextContent),
+      beforeContent: existing.value.content,
       beforeFingerprint: existing.value.fingerprint,
       afterFingerprint: computeContentFingerprint(nextContent),
       nextContent,
@@ -117,6 +121,7 @@ export function computeSinglePatchOperation(
     absolutePath,
     action: "modify",
     changedLines: hunkApplied.value.changedLines,
+    beforeContent: existing.value.content,
     beforeFingerprint: existing.value.fingerprint,
     afterFingerprint: computeContentFingerprint(hunkApplied.value.content),
     nextContent: hunkApplied.value.content,
