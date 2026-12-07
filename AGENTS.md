@@ -8,13 +8,14 @@
 
 ## 1. 产品定位与诚实边界
 
-- **目标：** 面向 TypeScript 项目的只读架构分析与保守式、可回滚微重构工具，提供 CLI 和 MCP 两种薄入口。
-- **v1 非目标（禁止私自扩 scope）：**
-  - 不支持除 TypeScript 以外的语言；不承诺覆盖任意 TypeScript 语法（不确定即 fail-closed 拒绝）。
+- **目标：** 面向工程项目的只读架构分析与保守式、可回滚微重构控制平面，提供 CLI 和 MCP 两种薄入口。当前 v1 已完整交付 TypeScript 能力；v2 按 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 分波次演进为多语言高内聚控制平面（Wave 1：TypeScript + Python；Wave 2：多项目混合仓 + Go + 语言无关项目理解增强）。
+- **分级执行与诚实边界（禁止私自扩 scope）：**
+  - **L1（Tier 0）零执行静态分析**与 **L2（Tier 1）受控子进程执行**严格分离；仅对声明支持的语言提供控制平面能力（不支持的语言/语法不确定即 fail-closed 拒绝或仅作只读栈盘点，严禁虚报支持）。
   - 不声称子进程/Git Worktree 是操作系统级安全沙箱。
   - 不声称有限测试/API 对比能数学证明“100% 零行为变化”。
-  - v1 **不做** Golden Master 独立 Worker、不做跨大版本 Evidence 文件格式自动迁移、不做带指纹的 Cursor 分页（全部归入 v2）。
-  - 未经显式授权，绝不运行目标仓库的 `npm test` / `npm install` / lifecycle scripts，绝不自动 `git push` 或破坏性清理用户仓库。
+  - 不做 Golden Master 独立 Worker、不做跨大版本 Evidence 文件格式自动迁移、不做带指纹的 Cursor 分页（暂不纳入当前 v2 范围）。
+  - 未经显式授权，绝不运行目标仓库的测试套件、依赖安装或 lifecycle scripts，绝不自动 `git push` 或破坏性清理用户仓库。
+  - 多语言演进的所有端口、DTO 单一真相源、依赖门禁扩展与目录收敛细则以 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 为冻结契约；在对应波次落地前，保持下方第 2 节当前真实目录拓扑与门禁完全同步。
 
 ---
 

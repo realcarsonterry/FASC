@@ -25,6 +25,32 @@
 | M14 | 控制平面核心 #3：外科手术只读切片、工单升级、SOP 闭环与 5 类真实复杂 TS 屎山 E2E 验收 | 已完成 | 207 模块 0 架构违规、224 项测试（+6 项新增单测/集成/5 类复杂 TS 屎山 E2E + 扩展 MCP 10 工具缓存闭环）、零修改 `modules/{refactoring,patching,sandbox,verification}/`、全部新增生产文件 ≤ 228 有效行与 `npm run clean && npm run check` 全绿 |
 | M15 | 生产运维闭环：无共享索引原子持久化 + 跨进程锁 + 自愈恢复与非破坏性回滚 + 跨平台 CI 收口 | 已完成 | 226 模块 0 架构违规、232 项测试（+8 项新增单测/真实子进程/跨重启回滚与自愈 E2E + 扩展 MCP 12 工具闭环）、全部新增/重构生产文件 ≤ 237 有效行、零污染宿主机状态目录、`npm pack --dry-run` 洁净与 `npm run clean && npm run check` 全绿 |
 | M15.1 | 工程硬化：文档同步防漂移 + 写模块防绕过/本地快照逆序回滚 + V8 覆盖率门禁 | 已完成 | 228 模块 0 架构违规、236 项测试（+4 项新增架构守卫/本地回滚测试）、全量 `npm run clean && npm run check` 与 `npm run test:coverage`（全局 81.96% 行 / 四核心目录 82%–90% 行）全绿 |
+| M16 | P0：v2 多语言高内聚架构 RFC 冻结（`ADR-0002`）与宪章第 1 节更新 | 已完成 | 零代码/依赖改动；完成 10 大耦合面源码审计，冻结 5 异步窄端口 + 独立沙箱依赖端口、7 条 depcruise 规则 + `domain-purity` 更新、`resolveEffectiveVerificationPolicy` 真值表、`SymbolId` `Owner.method` 规范、`refactoring/` 收敛与 Wave 1/Wave 2 路线图；`npm run check` 全绿（228 模块 0 违规、54 文件 236 测试通过） |
+
+---
+
+## M16（P0）：v2 多语言高内聚架构 RFC 冻结与宪章更新
+
+### 交付范围
+- **深度只读源码审计与冻结 RFC（新建 `docs/adr/ADR-0002-multilanguage-architecture.md`）**：
+  - 逐文件核实真实行号并记录现有 10 大耦合面（同步 `AnalysisSession`、平行重复 DTO、`aggregateDecision` 死锁、`refactorSliceTypes.tsconfigSummary`、`architectureFitnessDiff` 硬编码枚举与测试正则、`transactionFinalizer`/`patchExecutorAdapter` 硬编码 npm/tsconfig、`projectTestGate` 351 行上限压力、`sandbox` 根级 `node_modules` 假设、`patching` TS 语法与扩展名、`composition` 装配膨胀与 `SymbolId` 扩展边界）；
+  - 冻结目标目录拓扑、对 `domain-purity` 的 `type-only` 最小放行更新、`no-direct-write-module-runtime-import` 扩展覆盖 `src/languages/*/transforms/` 以及 7 条新 `.dependency-cruiser.cjs` 规则精确草案；
+  - 冻结两级模型 `Workspace → ProjectUnit[]`、双路径坐标系 `resolveProjectRoot`、`AMBIGUOUS_PROJECT_UNIT` fail-closed 规则、5 个正交全异步窄端口（含 TS 活跃会话复用 `collectBuiltinTypeDiagnostics` 零二次冷启动）+ 独立 `WorktreeDependencyProviderPort` 解耦沙箱依赖解析；
+  - 冻结单一共享 DTO 真相源（`src/languages/contracts/public.ts`、`SymbolId` 兼容 `sym:v1` 与 `Owner.method` 唯一方法/接收者编码、`StandardEscapeHatchCategory` + `rawKind`、`Diagnostic.code: string | number`、`UnifiedPublicApiSnapshot`、去 TS 化 `RefactorSliceReport` 与 `graphGranularity: "file" | "package"` 预留）；
+  - 冻结 `CapabilityMatrix` 与 `resolveEffectiveVerificationPolicy` 全真值表、`modules/refactoring/` 零空壳收敛与 `vitest.config.ts` 覆盖率阈值原子平移策略、WASM/子进程资源唯一所有权与幂等异步释放规范，以及 Wave 1（P1–P5：TS+Python v2.0 + 实战验货）与 Wave 2（P6–P7：混合仓契约 + Go + 分层缓存 + 3 项语言无关项目理解增强：`StackInventory` / 有界只读 Git 演化信号 / 目录级依赖矩阵与体检摘要）验收矩阵。
+- **审慎更新工程宪章（`AGENTS.md` 第 1 节）**：
+  - 仅更新第 1 节产品定位与分级执行/诚实边界说明并索引 `ADR-0002`，完整保留第 2 节目录树与“6 个高内聚业务模块”字样，确保与当前真实目录及 `tests/architecture/arch-guard.test.ts` 100% 同步。
+- **边界核验**：本阶段严格零修改 `src/`、`tests/`、`package.json`、`.dependency-cruiser.cjs`、`vitest.config.ts`、`ARCHITECTURE.md`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (228 modules, 1241 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 54 files, 236 passed（41.69s，含 `arch-guard.test.ts` 目录同步校验） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run test:coverage` | NOT RUN | 本里程碑纯文档交付，零修改 `src/` 与 `tests/` |
 
 ---
 
