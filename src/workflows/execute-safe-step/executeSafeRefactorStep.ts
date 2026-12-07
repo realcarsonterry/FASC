@@ -54,6 +54,7 @@ function buildCandidateInput(
 }
 
 function buildCommitMeta(
+  ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
   step: PreparedChangeStep,
 ): CommitMetadataInput {
@@ -61,6 +62,9 @@ function buildCommitMeta(
     stagedPaths: step.affectedFiles,
     defaultCommitMessage: step.defaultCommitMessage,
     ...(step.requireTestScript === true ? { requireTestScript: true } : {}),
+    ...(ports.lockBehaviorTestRequirement !== undefined
+      ? { lockBehaviorTestRequirement: ports.lockBehaviorTestRequirement }
+      : {}),
     ...(input.commitMessage !== undefined ? { commitMessage: input.commitMessage } : {}),
     ...(input.authorName !== undefined ? { authorName: input.authorName } : {}),
     ...(input.authorEmail !== undefined ? { authorEmail: input.authorEmail } : {}),
@@ -136,7 +140,7 @@ async function executeCandidateAndFinalize(params: {
   const finalization = await finalizeAfterVerification(
     tx,
     candidate.gateReport,
-    buildCommitMeta(meta.input, execution.step),
+    buildCommitMeta(ports, meta.input, execution.step),
     meta.cleanupDiagnostics,
   );
   return assembleTransactionOutcome(ports, meta, {

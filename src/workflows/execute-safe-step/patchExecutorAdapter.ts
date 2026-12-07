@@ -17,8 +17,8 @@ import type {
 
 type VerifiedPatchRequest = Extract<SafeRefactorTransformRequest, { readonly kind: "verifiedPatch" }>;
 
-const LOCK_BEHAVIOR_TSCONFIG_LIMITATION =
-  "In lock_behavior mode, if newly added test files fall outside tsconfig include patterns, TypeCheckGate may not type-check those test files.";
+const LOCK_BEHAVIOR_SCOPE_LIMITATION =
+  "In lock_behavior mode, newly created test files may fall outside static typecheck scope depending on project configuration.";
 
 function buildLockBehaviorVerificationPolicy(basePolicy?: VerificationPolicy): VerificationPolicy {
   const base = basePolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
@@ -86,16 +86,20 @@ export function buildVerifiedPatchFallbackTarget(transform: VerifiedPatchRequest
   };
 }
 
-function buildPreparedPatchStep(plan: VerifiedPatchPlan, basePolicy?: VerificationPolicy): PreparedChangeStep {
+function buildPreparedPatchStep(
+  plan: VerifiedPatchPlan,
+  tsconfigPath: WorkspacePath,
+  basePolicy?: VerificationPolicy,
+): PreparedChangeStep {
   const isLockBehavior = plan.mode === "lock_behavior";
   const prefix = isLockBehavior ? "test" : "refactor";
   const extraLimitations = isLockBehavior
-    ? [...new Set([...plan.limitations, LOCK_BEHAVIOR_TSCONFIG_LIMITATION])]
+    ? [...new Set([...plan.limitations, LOCK_BEHAVIOR_SCOPE_LIMITATION])]
     : plan.limitations;
 
   return {
     operationKind: "verifiedPatch",
-    tsconfigPath: plan.tsconfigPath,
+    tsconfigPath: plan.tsconfigPath ?? tsconfigPath,
     planFingerprint: plan.planFingerprint,
     affectedFiles: plan.touchedFiles,
     expectedFileFingerprints: plan.expectedFileFingerprints,
@@ -128,15 +132,24 @@ export function prepareVerifiedPatchExecution(
   transform: VerifiedPatchRequest,
   tsconfigPath: WorkspacePath,
 ): Result<PreparedChangeExecution, SafeRefactorFailureDetail> {
-  if (ports.planVerifiedPatch === undefined || ports.applyVerifiedPatch === undefined) {
-    return err({ code: "UNEXPECTED_EXECUTION_ERROR", message: "Verified patch ports are not configured for this safe-step workflow." });
+  if (
+    ports.planVerifiedPatch === undefined ||
+    ports.applyVerifiedPatch === undefined ||
+    ports.syntaxSupport === undefined
+  ) {
+    return err({
+      code: "UNEXPECTED_EXECUTION_ERROR",
+      message: "Verified patch ports are not configured for this safe-step workflow.",
+    });
   }
+  const syntaxSupport = ports.syntaxSupport;
   const planResult = ports.planVerifiedPatch({
     workspaceRoot: input.targetPath,
     tsconfigPath,
     mode: transform.mode,
     intent: transform.intent,
     operations: transform.operations,
+    syntaxSupport,
     ...(transform.policy !== undefined ? { policy: transform.policy } : {}),
   });
   if (!planResult.ok) {
@@ -147,9 +160,14 @@ export function prepareVerifiedPatchExecution(
   const applyPort = ports.applyVerifiedPatch;
   const immutableOperations = transform.operations;
   return ok({
-    step: buildPreparedPatchStep(plan, input.verificationPolicy),
+    step: buildPreparedPatchStep(plan, tsconfigPath, input.verificationPolicy),
     async applyInWorktree(worktreeRoot: string) {
-      const applied = await applyPort({ workspaceRoot: worktreeRoot, plan, operations: immutableOperations });
+      const applied = await applyPort({
+        workspaceRoot: worktreeRoot,
+        plan,
+        operations: immutableOperations,
+        syntaxSupport,
+      });
       if (!applied.ok) {
         return err({ code: applied.error.code, message: applied.error.message });
       }

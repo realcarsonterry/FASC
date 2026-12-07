@@ -361,6 +361,8 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     descriptor: {
       workspaceId: "ws_demo",
       name: "demo-app",
+      projects: [],
+      unmanagedPaths: [],
       tsconfigPath: TSCONFIG_PATH,
       revision: { kind: "git", value: BASE_SHA, dirty: false, gitScope: "repo-root" },
       submodulePaths: [],
@@ -761,6 +763,8 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
           descriptor: {
             workspaceId: "ws_demo",
             name: "demo-app",
+            projects: [],
+            unmanagedPaths: [],
             tsconfigPath: TSCONFIG_PATH,
             revision: { kind: "git", value: BASE_SHA, dirty: true, gitScope: "repo-root" },
             submodulePaths: [],

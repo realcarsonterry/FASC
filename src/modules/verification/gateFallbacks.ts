@@ -1,4 +1,3 @@
-import { createZeroEscapeHatchDeltas } from "./domain/architectureFitnessTypes.js";
 import type {
   GateReasonCode,
   GateStatus,
@@ -38,7 +37,7 @@ export function createFallbackDetails(gateId: VerificationGateId): VerificationG
         baselineCycleCount: null,
         candidateCycleCount: null,
         cycleDelta: null,
-        netEscapeHatchDeltas: createZeroEscapeHatchDeltas(),
+        netEscapeHatchDeltas: {},
         violations: [],
       };
     case "project_tests":

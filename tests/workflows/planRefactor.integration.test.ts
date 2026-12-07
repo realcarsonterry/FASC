@@ -1,6 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApplication } from "../../src/composition/createApplication.js";
+import { createTypeScriptProjectDetector } from "../../src/languages/typescript/public.js";
 import { openAnalysisSession } from "../../src/modules/analysis/public.js";
 import { inspectWorkspace } from "../../src/modules/workspace/public.js";
 import { ok } from "../../src/shared/result.js";
@@ -25,8 +26,9 @@ describe("workflows/plan-refactor integration", () => {
 
   it("disposes analysis session cleanly without masking primary errors", async () => {
     let disposedCount = 0;
+    const tsDetector = createTypeScriptProjectDetector();
     const ports: PlanRefactorPorts = {
-      inspectWorkspace,
+      inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
       openAnalysisSession: (input) => {
         const opened = openAnalysisSession(input);
         if (!opened.ok) {

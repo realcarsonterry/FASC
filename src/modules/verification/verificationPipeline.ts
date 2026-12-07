@@ -1,11 +1,19 @@
+import type {
+  LanguageCapabilityMatrix,
+  RuntimeToolchainAvailability,
+} from "../../languages/contracts/public.js";
+import type { ProjectRootPath } from "../../shared/languageId.js";
 import { buildActionableFeedback } from "./domain/actionableFeedback.js";
 import { aggregateVerificationDecision } from "./domain/aggregateDecision.js";
+import { resolveEffectiveVerificationPolicy } from "./domain/capabilityPolicy.js";
+import type { ResolvePolicyOptions } from "./domain/capabilityPolicy.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   VERIFICATION_LIMITATIONS,
 } from "./domain/verificationTypes.js";
 import type {
   ExecutionAuthorization,
+  GateStatus,
   VerificationGateId,
   VerificationGateReport,
   VerificationPolicy,
@@ -19,6 +27,7 @@ import { runTypeCheckGate } from "./gates/typeCheckGate.js";
 import type {
   ArchitectureFitnessProviderPort,
   ProcessRunnerPort,
+  ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
 } from "./ports.js";
@@ -32,15 +41,67 @@ const GATE_EXECUTION_ORDER: readonly VerificationGateId[] = [
 
 export interface RunVerificationPipelineInput {
   readonly workspacePath: string;
+  readonly projectRootPath?: ProjectRootPath;
   readonly policy?: VerificationPolicy;
+  readonly capabilityMatrix?: LanguageCapabilityMatrix;
+  readonly runtimeToolchainAvailability?: RuntimeToolchainAvailability;
+  readonly policyResolutionOptions?: ResolvePolicyOptions;
   readonly authorization?: ExecutionAuthorization;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly typeDiagnosticsProvider?: TypeDiagnosticsProviderPort;
   readonly publicApiProvider?: PublicApiProviderPort;
   readonly architectureFitnessProvider?: ArchitectureFitnessProviderPort;
+  readonly testCommandResolver?: ProjectTestCommandResolverPort;
   readonly processRunner?: ProcessRunnerPort;
   readonly additionalLimitations?: readonly string[];
+}
+
+interface GateSkipNotice {
+  readonly reasonCode: "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE";
+  readonly message: string;
+}
+
+function resolvePipelinePolicy(input: RunVerificationPipelineInput): {
+  readonly policy: VerificationPolicy;
+  readonly skipNotices: ReadonlyMap<VerificationGateId, GateSkipNotice>;
+  readonly policyLimitations: readonly string[];
+} {
+  const basePolicy = input.policy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  if (input.capabilityMatrix === undefined || input.runtimeToolchainAvailability === undefined) {
+    return { policy: basePolicy, skipNotices: new Map(), policyLimitations: [] };
+  }
+  const resolved = resolveEffectiveVerificationPolicy(
+    basePolicy,
+    input.capabilityMatrix,
+    input.runtimeToolchainAvailability,
+    input.policyResolutionOptions ?? { mode: basePolicy.architectureFitness.mode ?? "refactor" },
+  );
+  const skipNotices = new Map<VerificationGateId, GateSkipNotice>();
+  for (const notice of resolved.degradations) {
+    if (notice.reasonCode === "TOOL_NOT_AVAILABLE" || notice.reasonCode === "UNSUPPORTED_BY_LANGUAGE") {
+      skipNotices.set(notice.gateId, { reasonCode: notice.reasonCode, message: notice.message });
+    }
+  }
+  return { policy: resolved.effectivePolicy, skipNotices, policyLimitations: resolved.limitations };
+}
+
+function missingProviderReport(
+  gateId: VerificationGateId,
+  reasonCode:
+    | "DIAGNOSTICS_UNAVAILABLE"
+    | "PUBLIC_API_UNAVAILABLE"
+    | "ARCHITECTURE_FITNESS_UNAVAILABLE"
+    | "TEST_RUNNER_UNAVAILABLE",
+  providerLabel: string,
+): VerificationGateReport {
+  return buildSyntheticGateReport({
+    gateId,
+    status: "inconclusive",
+    reasonCode,
+    summary: `Gate '${gateId}' is enabled but no ${providerLabel} was provided.`,
+    durationMs: 0,
+  });
 }
 
 async function executeSingleGate(
@@ -49,56 +110,34 @@ async function executeSingleGate(
   input: RunVerificationPipelineInput,
 ): Promise<VerificationGateReport> {
   if (gateId === "typecheck") {
-    if (input.typeDiagnosticsProvider === undefined) {
-      return buildSyntheticGateReport({
-        gateId,
-        status: "inconclusive",
-        reasonCode: "DIAGNOSTICS_UNAVAILABLE",
-        summary: "TypeCheckGate is enabled but no TypeDiagnosticsProviderPort was provided.",
-        durationMs: 0,
-      });
-    }
-    return runTypeCheckGate({
-      provider: input.typeDiagnosticsProvider,
-      policy: policy.typecheck,
-    });
+    return input.typeDiagnosticsProvider !== undefined
+      ? runTypeCheckGate({ provider: input.typeDiagnosticsProvider, policy: policy.typecheck })
+      : missingProviderReport(gateId, "DIAGNOSTICS_UNAVAILABLE", "TypeDiagnosticsProviderPort");
   }
-
   if (gateId === "public_api") {
-    if (input.publicApiProvider === undefined) {
-      return buildSyntheticGateReport({
-        gateId,
-        status: "inconclusive",
-        reasonCode: "PUBLIC_API_UNAVAILABLE",
-        summary: "PublicApiGate is enabled but no PublicApiProviderPort was provided.",
-        durationMs: 0,
-      });
-    }
-    return runPublicApiGate({
-      provider: input.publicApiProvider,
-      policy: policy.publicApi,
-    });
+    return input.publicApiProvider !== undefined
+      ? runPublicApiGate({ provider: input.publicApiProvider, policy: policy.publicApi })
+      : missingProviderReport(gateId, "PUBLIC_API_UNAVAILABLE", "PublicApiProviderPort");
   }
-
   if (gateId === "architecture_fitness") {
-    if (input.architectureFitnessProvider === undefined) {
-      return buildSyntheticGateReport({
-        gateId,
-        status: "inconclusive",
-        reasonCode: "ARCHITECTURE_FITNESS_UNAVAILABLE",
-        summary:
-          "ArchitectureFitnessGate is enabled but no ArchitectureFitnessProviderPort was provided.",
-        durationMs: 0,
-      });
-    }
-    return runArchitectureFitnessGate({
-      provider: input.architectureFitnessProvider,
-      policy: policy.architectureFitness,
-    });
+    return input.architectureFitnessProvider !== undefined
+      ? runArchitectureFitnessGate({
+          provider: input.architectureFitnessProvider,
+          policy: policy.architectureFitness,
+        })
+      : missingProviderReport(
+          gateId,
+          "ARCHITECTURE_FITNESS_UNAVAILABLE",
+          "ArchitectureFitnessProviderPort",
+        );
   }
-
+  if (input.testCommandResolver === undefined) {
+    return missingProviderReport(gateId, "TEST_RUNNER_UNAVAILABLE", "ProjectTestCommandResolverPort");
+  }
   return runProjectTestGate({
     workspacePath: input.workspacePath,
+    ...(input.projectRootPath !== undefined ? { projectRootPath: input.projectRootPath } : {}),
+    testCommandResolver: input.testCommandResolver,
     policy: policy.projectTests,
     ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
     ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
@@ -130,46 +169,30 @@ async function runGateSafely(
 function summarizeGateStatuses(
   gates: readonly VerificationGateReport[],
 ): VerificationReport["summary"] {
-  let passed = 0;
-  let failed = 0;
-  let skipped = 0;
-  let needsApproval = 0;
-  let inconclusive = 0;
-
+  const counts: Record<GateStatus, number> = {
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    needs_approval: 0,
+    inconclusive: 0,
+  };
   for (const gate of gates) {
-    switch (gate.status) {
-      case "passed":
-        passed += 1;
-        break;
-      case "failed":
-        failed += 1;
-        break;
-      case "skipped":
-        skipped += 1;
-        break;
-      case "needs_approval":
-        needsApproval += 1;
-        break;
-      case "inconclusive":
-        inconclusive += 1;
-        break;
-    }
+    counts[gate.status] += 1;
   }
-
   return {
     totalGates: gates.length,
-    passed,
-    failed,
-    skipped,
-    needsApproval,
-    inconclusive,
+    passed: counts.passed,
+    failed: counts.failed,
+    skipped: counts.skipped,
+    needsApproval: counts.needs_approval,
+    inconclusive: counts.inconclusive,
   };
 }
 
 export async function runVerificationPipeline(
   input: RunVerificationPipelineInput,
 ): Promise<VerificationReport> {
-  const policy = input.policy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  const { policy, skipNotices, policyLimitations } = resolvePipelinePolicy(input);
   const reports: VerificationGateReport[] = [];
   let failedGateId: VerificationGateId | null = null;
 
@@ -177,7 +200,6 @@ export async function runVerificationPipeline(
     if (!policy.gates[gateId].enabled) {
       continue;
     }
-
     if (policy.failFast && failedGateId !== null) {
       reports.push(
         buildSyntheticGateReport({
@@ -190,7 +212,19 @@ export async function runVerificationPipeline(
       );
       continue;
     }
-
+    const unavailableNotice = skipNotices.get(gateId);
+    if (unavailableNotice !== undefined) {
+      reports.push(
+        buildSyntheticGateReport({
+          gateId,
+          status: "skipped",
+          reasonCode: unavailableNotice.reasonCode,
+          summary: unavailableNotice.message,
+          durationMs: 0,
+        }),
+      );
+      continue;
+    }
     const report = await runGateSafely(gateId, policy, input);
     reports.push(report);
     if (report.status === "failed" && failedGateId === null) {
@@ -202,6 +236,7 @@ export async function runVerificationPipeline(
   const limitations = [
     ...new Set([
       ...VERIFICATION_LIMITATIONS,
+      ...policyLimitations,
       ...aggregation.optionalCaveats,
       ...(input.additionalLimitations ?? []),
     ]),

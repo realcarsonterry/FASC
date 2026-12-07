@@ -10,18 +10,26 @@ import type {
 export const DEFAULT_MAX_FEEDBACK_ITEMS = 20;
 const MAX_TEST_SNIPPET_CHARS = 320;
 
+function formatDiagnosticCode(code: string | number, source?: string): string {
+  if (typeof code === "number" && (source === undefined || source === "typescript")) {
+    return `TS${String(code)}`;
+  }
+  return String(code);
+}
+
 function extractTypeCheckFeedback(
   details: TypeCheckGateDetails,
   items: VerificationFeedbackItem[],
 ): void {
   for (const diag of details.newErrors) {
+    const formattedCode = formatDiagnosticCode(diag.code, diag.source);
     items.push({
       gateId: "typecheck",
-      code: `TS${String(diag.code)}`,
+      code: formattedCode,
       file: diag.file,
       line: diag.position?.line ?? null,
       message: diag.message,
-      suggestedFix: `Resolve TypeScript error TS${String(diag.code)} without adding 'any' or '@ts-ignore'.`,
+      suggestedFix: `Resolve type check error '${formattedCode}' cleanly without introducing escape hatches or suppressions.`,
     });
   }
 }

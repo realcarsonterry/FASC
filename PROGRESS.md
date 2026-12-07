@@ -27,6 +27,45 @@
 | M15.1 | 工程硬化：文档同步防漂移 + 写模块防绕过/本地快照逆序回滚 + V8 覆盖率门禁 | 已完成 | 228 模块 0 架构违规、236 项测试（+4 项新增架构守卫/本地回滚测试）、全量 `npm run clean && npm run check` 与 `npm run test:coverage`（全局 81.96% 行 / 四核心目录 82%–90% 行）全绿 |
 | M16 | P0：v2 多语言高内聚架构 RFC 冻结（`ADR-0002`）与宪章第 1 节更新 | 已完成 | 零代码/依赖改动；完成 10 大耦合面源码审计，冻结 5 异步窄端口 + 独立沙箱依赖端口、7 条 depcruise 规则 + `domain-purity` 更新、`resolveEffectiveVerificationPolicy` 真值表、`SymbolId` `Owner.method` 规范、`refactoring/` 收敛与 Wave 1/Wave 2 路线图；`npm run check` 全绿（228 模块 0 违规、54 文件 236 测试通过） |
 | M17A | P1：多语言纯增量底座（`shared/` 泛化 + 唯一契约真相源 `languages/{contracts,registry}/` + 架构守卫） | 已完成 | 237 模块 0 架构违规、251 项测试（+15 项新增单测与架构沙箱测试，既有 236 项零改动全绿）、零修改 `modules/`/`workflows/`/`adapters/`/`composition/`、所有新增生产文件 ≤ 235 有效行、`languages/registry` 100% 覆盖率、`npm run clean && npm run check && npm run test:coverage` 全绿 |
+| M17B | P2：零过渡债切净 Core 4 模块 + 建立 `src/languages/typescript/` 基础 4 端口 | 已完成 | 243 模块 0 架构违规、262 项测试（+11 项新增跨语言/双路径/能力策略测试，既有全部用例零削弱全绿）、`projectTestGate.ts` 329 → 225 有效行、`verificationTypes.ts` → 241 有效行、`patchApplier.ts` 279 → 251 有效行、全部新建/改造生产文件 ≤ 258 有效行、`modules/patching` 零依赖 `platform/ts-project`、`npm run clean && npm run check && npm run test:coverage`（全局 82.23% 行 / `capabilityPolicy.ts` 97.36% 行）全绿 |
+
+---
+
+## M17B（P2）：零过渡债切净 Core 4 模块 + `src/languages/typescript/` 基础 4 端口
+
+### 交付范围
+- **切片 1：新建 `src/languages/typescript/` 基础 4 端口（严守 `no-language-subdomain-mesh`，零 `ts-morph` 类型泄漏）**：
+  - `src/languages/typescript/detector/tsProjectDetector.ts`（146 有效行）：实现 `ProjectDetectorPort`，识别 `tsconfig.json` 与显式 `explicitConfigPath` 边界校验，生成确定性 `ProjectUnitDescriptor`（`ecosystem: "node"`、`graphGranularity: "file"`、自动探测 `package.json`）；
+  - `src/languages/typescript/patchSupport/tsPatchSupport.ts`（70 有效行）：实现异步 `SyntaxAndPatchSupportPort`，封装 `.ts/.tsx/.mts/.cts` 源码与 TS 测试路径判定，委托 `platform/ts-project/syntaxVerifier.ts` 做写后语法校验；
+  - `src/languages/typescript/verification/tsVerificationSupport.ts`（246 有效行）：迁入原 `modules/verification/gates/projectTestScriptInspector.ts` 的 `package.json#scripts.test` 探测与无 shell `npm-cli.js` 解析，实现 `VerificationProviderPort`（显式标注 `projectTestsTier: "tier1_exec"`，支持工厂可选参数 `resolveNpmCommand` 覆盖）；
+  - `src/languages/typescript/public.ts`（77 有效行）：最小化唯一出口，导出 `TYPESCRIPT_LANGUAGE_ID`、`TYPESCRIPT_CAPABILITY_MATRIX` 及 3 个基础端口工厂（零 `export *`）。
+- **切片 2：双路径坐标系与 `workspace` / `sandbox` 升级（零隐式 TS 回退）**：
+  - `src/platform/fs/projectRootResolver.ts`（64 有效行）：对齐 ADR-0002 §4.2，在 `platform/fs` 提供共享边界校验函数 `resolveProjectRoot(workspaceRootAbs, projectRootPath)`，防路径穿越、绝对路径越界、符号链接逃逸与非目录路径，供 `sandbox`/`verification` 与后续语言包统一复用；
+  - `src/modules/workspace/`（`types.ts` 57 有效行、`inspectWorkspace.ts` 222 有效行）：`WorkspaceDescriptor` 新增 `projects` 与 `unmanagedPaths`（保留 `tsconfigPath` 为纯投影）；彻底删除 `probeTsConfig`，`projectDetectors` 未传或为空时严格返回 `projects: []`，有 ≥1 个有效 `ProjectUnit` 即不为 `unhealthy`；
+  - `src/modules/sandbox/`（`dependencyStrategy.ts` 120 有效行、`worktreeDependencyResolver.ts` 185 有效行、`transactionTypes.ts` 251 有效行、`sandboxManager.ts` 190 有效行）：泛化 `ecosystem` 与 `projectRootPath`；`node-path-readonly` 按 `projectRoot/node_modules -> repoRoot/node_modules -> monorepo 祖先` 优先级收集，不动 11 态事务状态机。
+- **切片 3：`src/modules/patching/` 彻底移除 `platform/ts-project` 与 TS 正则硬编码**：
+  - `patchTypes.ts`（188 有效行）、`patchPolicy.ts`（217 有效行）、`patchPlanner.ts`（167 有效行）、`patchApplier.ts`（279 → **251** 有效行）、`public.ts`（28 有效行）：接收 `projectId` / `projectRootPath` 与必需窄端口 `syntaxSupport: SyntaxAndPatchSupportPort`，全异步 `await syntaxSupport.verifyWrittenSyntax(...)` 校验失败触发逆序本地回滚，彻底清零 `modules/patching -> platform/ts-project` 依赖。
+- **切片 4：`src/modules/verification/` 彻底瘦身、消灭平行 DTO 与能力感知策略**：
+  - 消灭平行 DTO：`architectureFitnessTypes.ts`（69 有效行）与 `verificationTypes.ts`（**241** 有效行）改为 `type-only` 引用 `src/languages/contracts/public.ts` 唯一规范 DTO，删除 TS 7 键 `createZeroEscapeHatchDeltas()` 与写死 `LOCK_BEHAVIOR_FORBIDDEN_HATCHES`，`architectureFitnessDiff.ts`（239 有效行）改为按 `StandardEscapeHatchCategory`（`lock_behavior` 禁 `checker_suppression`/`linter_suppression`）与 `category:rawKind` 净增比对；
+  - 新建 `src/modules/verification/domain/capabilityPolicy.ts`（171 有效行）：纯函数 `resolveEffectiveVerificationPolicy` 实现 ADR-0002 §7.2 真值表，补充 `TOOL_NOT_AVAILABLE` / `UNSUPPORTED_BY_LANGUAGE` / `NO_TEST_RUNNER` / `DEFAULT_PLACEHOLDER` / `INVALID_PROJECT_MANIFEST` 原因码；
+  - 删除 `src/modules/verification/gates/projectTestScriptInspector.ts`；`projectTestGate.ts` 从 329 有效行瘦身至 **225 有效行**，改为经 `resolveProjectRoot` + `testCommandResolver` 在子项目 `cwd` 安全执行；`typeCheckGate.ts`（162 有效行）与 `publicApiGate.ts`（179 有效行）去 TS 文案硬编码；
+  - 最小接线点：`workflows/execute-safe-step/{analysisSnapshotAdapter.ts(98 有效行),patchExecutorAdapter,transactionFinalizer,candidateRunner,ports,executeSafeRefactorStep}.ts`、`workflows/verify-workspace/{ports,verifyWorkspace}.ts` 与 `composition/createApplication.ts`（258 有效行）去除 `LOCK_BEHAVIOR_TSCONFIG_LIMITATION` 与 `"package.json#scripts.test"` 硬编码并由组合根统一注入 TS 基础端口。
+- **新增测试矩阵（+11 项，4 个新测试文件）**：
+  - `tests/modules/verification/capabilityPolicy.test.ts`（3 项）：`requires_toolchain` 工具缺失默认降级为 `optional` + 写入 `limitations`（诚实 `skipped(TOOL_NOT_AVAILABLE)` 绝非 `passed`、`safe_to_commit`）vs `requireFullToolchain: true` 严格 `inconclusive` 阻断、`lock_behavior` 永不降级 `project_tests` 与 `unsupported` 处理；
+  - `tests/modules/patching/multilanguagePatching.test.ts`（2 项）：注入 Python 风格异步 `SyntaxAndPatchSupportPort` 验证 `lock_behavior` 放行 `tests/test_x.py`、拦截 `app.py`，以及异步语法校验失败触发逆序本地回滚；
+  - `tests/modules/verification/multilanguageFitnessAndTestGate.test.ts`（2 项）：验证 `py_type_ignore` / `py_noqa` 在 `refactor` 与 `lock_behavior` 触发 `ANTI_CHEAT_ESCAPE_HATCH_ADDED`，以及自定义 `projectRootPath` + `testCommandResolver` 在子项目 `cwd` 下安全执行并阻断越界路径；
+  - `tests/modules/sandbox/projectRootResolver.test.ts`（4 项）：验证 `resolveProjectRoot` 正常解析与穿越/缺失/非目录/符号链接逃逸拦截、子项目 `node_modules` 优先收集与 `inspectWorkspace` 零检测器返 `projects: []`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (243 modules, 1348 dependencies)；`modules/patching` 零依赖 `platform/ts-project`；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（所有新建/改造生产文件 ≤ 258 有效行，`projectTestGate.ts` 225 行、`verificationTypes.ts` 241 行、`patchApplier.ts` 251 行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 60 files, 262 passed（+11 项新增测试，既有 251 项零削弱全绿，39.31s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 60 files, 262 passed（74.01s）；全局 82.23% 行 / 82.02% 语句 / 70.04% 分支 / 89.31% 函数；`modules/patching` 87.44% 行、`modules/sandbox` 81.28% 行、`modules/verification` 98.18% 行、`capabilityPolicy.ts` 97.36% 行、`workflows/execute-safe-step` 84.81% 行、`platform/fs/projectRootResolver.ts` 84.00% 行，全目录阈值均达标 |
 
 ---
 

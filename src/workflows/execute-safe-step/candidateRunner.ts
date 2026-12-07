@@ -11,6 +11,11 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
+import {
+  toUnifiedDiagnosticsSnapshot,
+  toUnifiedFitnessSnapshot,
+  toUnifiedPublicApiSnapshot,
+} from "./analysisSnapshotAdapter.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import type { PreparedChangeExecution, SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import type {
@@ -108,12 +113,21 @@ async function runWorktreeDependencyInstall(
   return ok(undefined);
 }
 
-function buildEffectiveVerificationPolicy(input: RunCandidateInput): VerificationPolicy {
+function buildEffectiveVerificationPolicy(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+): VerificationPolicy {
   const basePolicy =
     input.execution.step.verificationPolicyOverride ??
     input.policy ??
     DEFAULT_REFACTOR_VERIFICATION_POLICY;
   const fitnessContext = input.execution.step.fitnessContext;
+  const syntaxSupport = ports.syntaxSupport;
+  const isTestFilePath =
+    basePolicy.architectureFitness.isTestFilePath ??
+    (syntaxSupport !== undefined
+      ? (filePath: WorkspacePath) => syntaxSupport.isTestFilePath(filePath, ".")
+      : undefined);
   return {
     ...basePolicy,
     architectureFitness: {
@@ -122,6 +136,7 @@ function buildEffectiveVerificationPolicy(input: RunCandidateInput): Verificatio
       requireCycleReduction:
         basePolicy.architectureFitness.requireCycleReduction ||
         fitnessContext?.patchIntent === "break_cycle",
+      ...(isTestFilePath !== undefined ? { isTestFilePath } : {}),
       ...(fitnessContext?.mode !== undefined ? { mode: fitnessContext.mode } : {}),
       ...(fitnessContext?.patchIntent !== undefined
         ? { patchIntent: fitnessContext.patchIntent }
@@ -138,24 +153,32 @@ async function verifyWithCandidateSession(
 ): Promise<VerificationReport> {
   try {
     const typeDiagnosticsProvider: TypeDiagnosticsProviderPort = {
-      collectBaseline: () => ok(input.baseline.diagnostics),
-      collectCandidate: () => ok(candidateSession.collectTypeDiagnostics()),
+      collectBaseline: () => ok(toUnifiedDiagnosticsSnapshot(input.baseline.diagnostics)),
+      collectCandidate: () =>
+        ok(toUnifiedDiagnosticsSnapshot(candidateSession.collectTypeDiagnostics())),
     };
 
     const publicApiProvider: PublicApiProviderPort = {
-      captureBaseline: () => input.baseline.publicApi,
-      captureCandidate: () =>
-        input.publicApiEntryFiles !== undefined
-          ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
-          : candidateSession.capturePublicApi(),
+      captureBaseline: () =>
+        input.baseline.publicApi.ok
+          ? ok(toUnifiedPublicApiSnapshot(input.baseline.publicApi.value))
+          : input.baseline.publicApi,
+      captureCandidate: () => {
+        const res =
+          input.publicApiEntryFiles !== undefined
+            ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
+            : candidateSession.capturePublicApi();
+        return res.ok ? ok(toUnifiedPublicApiSnapshot(res.value)) : res;
+      },
     };
 
     const architectureFitnessProvider: ArchitectureFitnessProviderPort = {
-      captureBaseline: () => ok(input.baseline.architectureFitness),
-      captureCandidate: () => ok(candidateSession.captureArchitectureFitness()),
+      captureBaseline: () => ok(toUnifiedFitnessSnapshot(input.baseline.architectureFitness)),
+      captureCandidate: () =>
+        ok(toUnifiedFitnessSnapshot(candidateSession.captureArchitectureFitness())),
     };
 
-    const effectivePolicy = buildEffectiveVerificationPolicy(input);
+    const effectivePolicy = buildEffectiveVerificationPolicy(ports, input);
     const additionalLimitations = [
       ...input.transaction.dependencyContext.limitations,
       ...(input.execution.step.extraLimitations ?? []),
@@ -169,6 +192,9 @@ async function verifyWithCandidateSession(
       architectureFitnessProvider,
       envOverrides: input.transaction.dependencyContext.envOverrides,
       additionalLimitations,
+      ...(ports.testCommandResolver !== undefined
+        ? { testCommandResolver: ports.testCommandResolver }
+        : {}),
       ...(input.executionAuthorization !== undefined
         ? { authorization: input.executionAuthorization }
         : {}),

@@ -81,14 +81,16 @@ function evaluatePublicApiDiff(
   if (!diff.comparable && diff.compilerMismatch !== null) {
     const m = diff.compilerMismatch;
     const optNote =
-      m.changedCompilerOptions.length > 0
-        ? ` Changed options: ${m.changedCompilerOptions.join(", ")}.`
+      m.changedConfigOptions.length > 0
+        ? ` Changed options: ${m.changedConfigOptions.join(", ")}.`
         : "";
     return {
       status: "inconclusive",
       reasonCode: "COMPILER_FINGERPRINT_MISMATCH",
-      summary: `Public API comparison is inconclusive: TypeScript version (${m.baselineTypeScriptVersion} vs ${m.candidateTypeScriptVersion}) or compilerOptions fingerprint mismatch.${optNote}`,
-      warnings: ["Refusing to claim Public API equivalence across mismatched compiler configurations."],
+      summary: `Public API comparison is inconclusive: analyzer (${m.baselineAnalyzer.name}@${m.baselineAnalyzer.version} vs ${m.candidateAnalyzer.name}@${m.candidateAnalyzer.version}) or configuration fingerprint mismatch.${optNote}`,
+      warnings: [
+        "Refusing to claim Public API equivalence across mismatched analyzer configurations.",
+      ],
     };
   }
 

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApplication } from "../../../src/composition/createApplication.js";
+import { createTypeScriptProjectDetector } from "../../../src/languages/typescript/public.js";
 import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 import {
   applyTransformPlan,
@@ -281,9 +282,10 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
     // 3. Introducing a real TS2345 type error in node-path-readonly worktree is caught and rolled back cleanly
     const headBeforeBad = await runGit(repoDir, ["rev-parse", "HEAD"]);
     const evidenceStore = createInMemoryEvidenceStore();
+    const tsDetector = createTypeScriptProjectDetector();
     const rolledBack = await executeSafeRefactorStep(
       {
-        inspectWorkspace,
+        inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
         openAnalysisSession,
         planMoveSymbol,
         planRenameSymbol,

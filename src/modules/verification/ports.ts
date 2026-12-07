@@ -1,3 +1,4 @@
+import type { ProjectTestCommandResolution } from "../../languages/contracts/public.js";
 import type { Result } from "../../shared/result.js";
 import type {
   VerificationArchitectureFitnessSnapshot,
@@ -30,6 +31,15 @@ export interface ArchitectureFitnessProviderPort {
     Result<VerificationArchitectureFitnessSnapshot, GateProviderError>
   >;
 }
+
+export interface ProjectTestCommandResolverInput {
+  readonly workspaceRootAbs: string;
+  readonly projectRootAbs: string;
+}
+
+export type ProjectTestCommandResolverPort = (
+  input: ProjectTestCommandResolverInput,
+) => MaybePromise<ProjectTestCommandResolution>;
 
 export interface ControlledProcessRequest {
   readonly command: string;

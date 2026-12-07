@@ -1,9 +1,15 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
+import type {
+  LanguagePortError,
+  ProjectDetectionHints,
+  ProjectDetectorPort,
+  ProjectUnitDescriptor,
+} from "../../languages/contracts/public.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { FsBoundaryError, WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import { createGitClient } from "../../platform/git-cli/gitClient.js";
+import { compareLanguageIds, compareProjectUnitIds } from "../../shared/languageId.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { compareWorkspacePaths } from "../../shared/workspacePath.js";
@@ -17,8 +23,6 @@ import type {
   WorkspaceHealthStatus,
   WorkspaceRevision,
 } from "./types.js";
-
-const DEFAULT_TSCONFIG_FILENAME = "tsconfig.json";
 
 function mapBoundaryError(error: FsBoundaryError): WorkspaceError {
   switch (error.code) {
@@ -36,6 +40,25 @@ function mapBoundaryError(error: FsBoundaryError): WorkspaceError {
   }
 }
 
+function mapDetectorError(error: LanguagePortError): WorkspaceError {
+  switch (error.causeCode) {
+    case "SYMLINK_ESCAPE":
+      return { code: "SYMLINK_ESCAPE", message: error.message };
+    case "PATH_OUTSIDE_WORKSPACE":
+    case "INVALID_WORKSPACE_PATH":
+      return { code: "INVALID_TSCONFIG_PATH", message: error.message };
+    case "WORKSPACE_ROOT_NOT_FOUND":
+      return { code: "WORKSPACE_ROOT_NOT_FOUND", message: error.message };
+    case "WORKSPACE_ROOT_NOT_DIRECTORY":
+      return { code: "WORKSPACE_ROOT_NOT_DIRECTORY", message: error.message };
+    default:
+      return {
+        code: error.code === "INVALID_INPUT" ? "INVALID_TSCONFIG_PATH" : "WORKSPACE_IO_ERROR",
+        message: error.message,
+      };
+  }
+}
+
 function deriveWorkspaceId(canonicalRoot: string): string {
   const normalizedKey =
     process.platform === "win32" ? canonicalRoot.toLowerCase() : canonicalRoot;
@@ -43,66 +66,64 @@ function deriveWorkspaceId(canonicalRoot: string): string {
   return `ws_${digest.slice(0, 16)}`;
 }
 
-interface TsConfigProbeResult {
-  readonly tsconfigPath: WorkspacePath | null;
-  readonly check: WorkspaceHealthCheck;
+async function detectWorkspaceProjects(
+  boundary: WorkspaceBoundary,
+  detectors: readonly ProjectDetectorPort[],
+  explicitConfigPath: WorkspacePath | undefined,
+): Promise<Result<readonly ProjectUnitDescriptor[], WorkspaceError>> {
+  if (detectors.length === 0) {
+    return ok([]);
+  }
+
+  const orderedDetectors = [...detectors].sort((left, right) =>
+    compareLanguageIds(left.languageId, right.languageId),
+  );
+  const hints: ProjectDetectionHints | undefined =
+    explicitConfigPath !== undefined ? { explicitConfigPath } : undefined;
+  const byId = new Map<string, ProjectUnitDescriptor>();
+
+  for (const detector of orderedDetectors) {
+    const detected = await detector.detectProjects({
+      workspaceRootAbs: boundary.canonicalRoot,
+      ...(hints !== undefined ? { hints } : {}),
+    });
+    if (!detected.ok) {
+      return err(mapDetectorError(detected.error));
+    }
+    for (const project of detected.value) {
+      byId.set(project.projectId, project);
+    }
+  }
+
+  const projects = [...byId.values()].sort((left, right) =>
+    compareProjectUnitIds(left.projectId, right.projectId),
+  );
+  return ok(projects);
 }
 
-function probeTsConfig(
-  boundary: WorkspaceBoundary,
-  explicitTsConfigPath: string | undefined,
-): Result<TsConfigProbeResult, WorkspaceError> {
-  const candidate = explicitTsConfigPath ?? DEFAULT_TSCONFIG_FILENAME;
-  const resolved = boundary.resolveInside(candidate);
-  if (!resolved.ok) {
-    return err(mapBoundaryError(resolved.error));
-  }
+function projectTransitionalTsconfigPath(
+  projects: readonly ProjectUnitDescriptor[],
+): WorkspacePath | null {
+  const tsProject = projects.find((project) => project.language === "typescript");
+  return tsProject?.configFiles[0] ?? null;
+}
 
-  const { absolutePath, workspacePath } = resolved.value;
-  if (!fs.existsSync(absolutePath)) {
-    return ok({
-      tsconfigPath: null,
-      check: {
-        id: "tsconfig",
-        status: "fail",
-        message: `TypeScript configuration '${workspacePath}' was not found.`,
-      },
-    });
+function buildProjectsHealthCheck(
+  projects: readonly ProjectUnitDescriptor[],
+): WorkspaceHealthCheck {
+  if (projects.length === 0) {
+    return {
+      id: "projects",
+      status: "fail",
+      message: "No supported project units were detected in workspace.",
+    };
   }
-
-  let stats: fs.Stats;
-  try {
-    stats = fs.statSync(absolutePath);
-    if (!stats.isFile()) {
-      return ok({
-        tsconfigPath: null,
-        check: {
-          id: "tsconfig",
-          status: "fail",
-          message: `TypeScript configuration '${workspacePath}' is not a regular file.`,
-        },
-      });
-    }
-    fs.accessSync(absolutePath, fs.constants.R_OK);
-  } catch {
-    return ok({
-      tsconfigPath: null,
-      check: {
-        id: "tsconfig",
-        status: "fail",
-        message: `TypeScript configuration '${workspacePath}' is not readable.`,
-      },
-    });
-  }
-
-  return ok({
-    tsconfigPath: workspacePath,
-    check: {
-      id: "tsconfig",
-      status: "pass",
-      message: `Found readable TypeScript configuration at '${workspacePath}'.`,
-    },
-  });
+  const summary = projects.map((project) => project.projectId).join(", ");
+  return {
+    id: "projects",
+    status: "pass",
+    message: `Detected ${String(projects.length)} supported project unit(s): ${summary}.`,
+  };
 }
 
 function buildGitHealthCheck(revision: WorkspaceRevision): WorkspaceHealthCheck {
@@ -163,10 +184,24 @@ export async function inspectWorkspace(
   }
   const boundary = boundaryResult.value;
 
-  const tsconfigProbe = probeTsConfig(boundary, input.tsconfigPath);
-  if (!tsconfigProbe.ok) {
-    return tsconfigProbe;
+  let explicitConfigPath: WorkspacePath | undefined;
+  if (input.tsconfigPath !== undefined) {
+    const resolvedHint = boundary.resolveInside(input.tsconfigPath);
+    if (!resolvedHint.ok) {
+      return err(mapBoundaryError(resolvedHint.error));
+    }
+    explicitConfigPath = resolvedHint.value.workspacePath;
   }
+
+  const projectsResult = await detectWorkspaceProjects(
+    boundary,
+    input.projectDetectors ?? [],
+    explicitConfigPath,
+  );
+  if (!projectsResult.ok) {
+    return projectsResult;
+  }
+  const projects = projectsResult.value;
 
   let revision: WorkspaceRevision;
   try {
@@ -179,14 +214,13 @@ export async function inspectWorkspace(
   }
 
   const submodulePaths = await discoverSubmodulePaths(boundary, revision);
-
   const checks: readonly WorkspaceHealthCheck[] = [
     {
       id: "workspace_root",
       status: "pass",
       message: `Workspace '${boundary.rootName}' is accessible.`,
     },
-    tsconfigProbe.value.check,
+    buildProjectsHealthCheck(projects),
     buildGitHealthCheck(revision),
   ];
 
@@ -194,7 +228,9 @@ export async function inspectWorkspace(
     descriptor: {
       workspaceId: deriveWorkspaceId(boundary.canonicalRoot),
       name: boundary.rootName,
-      tsconfigPath: tsconfigProbe.value.tsconfigPath,
+      projects,
+      unmanagedPaths: [],
+      tsconfigPath: projectTransitionalTsconfigPath(projects),
       revision,
       submodulePaths,
     },

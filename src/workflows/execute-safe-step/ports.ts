@@ -1,3 +1,4 @@
+import type { SyntaxAndPatchSupportPort } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
@@ -33,6 +34,7 @@ import type {
 } from "../../modules/sandbox/public.js";
 import type {
   ProcessRunnerPort,
+  ProjectTestCommandResolverPort,
   RunVerificationPipelineInput,
   VerificationPolicy,
   VerificationReport,
@@ -151,6 +153,9 @@ export interface ExecuteSafeRefactorPorts {
   applyVerifiedPatch?(
     input: ApplyVerifiedPatchInput,
   ): Promise<Result<VerifiedPatchReceipt, PatchingError>>;
+  readonly syntaxSupport?: SyntaxAndPatchSupportPort;
+  readonly testCommandResolver?: ProjectTestCommandResolverPort;
+  readonly lockBehaviorTestRequirement?: string;
   readonly sandboxManager: SafeRefactorSandboxPort;
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;
   readonly evidenceStore: EvidenceStorePort;

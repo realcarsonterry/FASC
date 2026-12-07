@@ -1,3 +1,10 @@
+import type { ProjectUnitDescriptor } from "../languages/contracts/public.js";
+import {
+  TYPESCRIPT_LANGUAGE_ID,
+  createTypeScriptPatchSupport,
+  createTypeScriptProjectDetector,
+  createTypeScriptVerificationSupport,
+} from "../languages/typescript/public.js";
 import { openAnalysisSession } from "../modules/analysis/public.js";
 import { applyVerifiedPatch, planVerifiedPatch } from "../modules/patching/public.js";
 import {
@@ -8,11 +15,13 @@ import {
 import { createSandboxManager } from "../modules/sandbox/public.js";
 import type { SandboxManagerOptions } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
+import type { ProjectTestCommandResolverPort } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import { createFileClientConfigStore } from "../platform/config/index.js";
 import type { ClientPathEnvironment } from "../platform/config/index.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
+import { formatProjectUnitId } from "../shared/languageId.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
@@ -146,37 +155,97 @@ export interface Application {
   setupClient(input: SetupClientInput): SetupClientReport;
 }
 
+function createDefaultTypeScriptUnit(): ProjectUnitDescriptor {
+  const projectIdResult = formatProjectUnitId({
+    languageId: TYPESCRIPT_LANGUAGE_ID,
+    rootPath: ".",
+  });
+  if (!projectIdResult.ok) {
+    throw new Error(projectIdResult.error.message);
+  }
+  return {
+    projectId: projectIdResult.value,
+    language: TYPESCRIPT_LANGUAGE_ID,
+    ecosystem: "node",
+    displayName: "TypeScript (root)",
+    rootPath: ".",
+    configFiles: [],
+    sourceRoots: ["."],
+    manifestPath: null,
+    graphGranularity: "file",
+  };
+}
+
+function createTypeScriptBasePorts() {
+  const projectDetectors = [createTypeScriptProjectDetector()];
+  const syntaxSupport = createTypeScriptPatchSupport();
+  const verificationSupport = createTypeScriptVerificationSupport();
+  const defaultUnit = createDefaultTypeScriptUnit();
+  const testCommandResolver: ProjectTestCommandResolverPort = ({
+    workspaceRootAbs,
+    projectRootAbs,
+  }) =>
+    verificationSupport.resolveTestCommand({
+      workspaceRootAbs,
+      projectRootAbs,
+      projectUnit: defaultUnit,
+    });
+  const lockBehaviorTestRequirement =
+    verificationSupport.describeLockBehaviorTestRequirement(defaultUnit);
+  const inspectWorkspaceWithDetectors = (input: Parameters<typeof inspectWorkspace>[0]) =>
+    inspectWorkspace({ ...input, projectDetectors: input.projectDetectors ?? projectDetectors });
+  return {
+    syntaxSupport,
+    testCommandResolver,
+    lockBehaviorTestRequirement,
+    inspectWorkspaceWithDetectors,
+  };
+}
+
 export function createApplication(options?: CreateApplicationOptions): Application {
   const { evidenceStore, repoWriteLock } = createStorageBackends(options);
-  const sandboxManager = createSandboxManager({
-    ...options?.sandboxOptions,
-    repoWriteLock,
-  });
+  const sandboxManager = createSandboxManager({ ...options?.sandboxOptions, repoWriteLock });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
+  const tsPorts = createTypeScriptBasePorts();
+  const inspectWs = tsPorts.inspectWorkspaceWithDetectors;
 
-  const analyzePorts: AnalyzeWorkspacePorts = { inspectWorkspace, openAnalysisSession };
-  const inspectSymbolsPorts: InspectSymbolsPorts = { inspectWorkspace, openAnalysisSession };
-  const planPorts: PlanRefactorPorts = { inspectWorkspace, openAnalysisSession };
+  const analyzePorts: AnalyzeWorkspacePorts = { inspectWorkspace: inspectWs, openAnalysisSession };
+  const inspectSymbolsPorts: InspectSymbolsPorts = {
+    inspectWorkspace: inspectWs,
+    openAnalysisSession,
+  };
+  const planPorts: PlanRefactorPorts = { inspectWorkspace: inspectWs, openAnalysisSession };
   const verifyPorts: VerifyWorkspacePorts = {
-    inspectWorkspace,
+    inspectWorkspace: inspectWs,
     openAnalysisSession,
     runVerificationPipeline,
+    testCommandResolver: tsPorts.testCommandResolver,
   };
   const safeRefactorPorts: ExecuteSafeRefactorPorts = {
-    inspectWorkspace,
+    inspectWorkspace: inspectWs,
     openAnalysisSession,
     planMoveSymbol,
     planRenameSymbol,
     applyTransformPlan,
     planVerifiedPatch,
     applyVerifiedPatch,
+    syntaxSupport: tsPorts.syntaxSupport,
+    testCommandResolver: tsPorts.testCommandResolver,
+    lockBehaviorTestRequirement: tsPorts.lockBehaviorTestRequirement,
     sandboxManager,
     runVerificationPipeline,
     evidenceStore,
     processRunner: { run: (request) => runControlledPackageOrProcess(request) },
   };
-  const maintenancePorts: SandboxMaintenancePorts = { inspectWorkspace, sandboxManager };
-  const rollbackPorts: SafeRollbackPorts = { inspectWorkspace, sandboxManager, evidenceStore };
+  const maintenancePorts: SandboxMaintenancePorts = {
+    inspectWorkspace: inspectWs,
+    sandboxManager,
+  };
+  const rollbackPorts: SafeRollbackPorts = {
+    inspectWorkspace: inspectWs,
+    sandboxManager,
+    evidenceStore,
+  };
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),

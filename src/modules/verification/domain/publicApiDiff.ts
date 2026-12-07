@@ -14,14 +14,15 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function detectChangedCompilerOptions(
-  baselineOptions: object,
-  candidateOptions: object,
+function detectChangedConfigOptions(
+  baselineOptions: Readonly<Record<string, unknown>>,
+  candidateOptions: Readonly<Record<string, unknown>>,
 ): readonly string[] {
   const baselineEntries = new Map(Object.entries(baselineOptions));
   const candidateEntries = new Map(Object.entries(candidateOptions));
-  const keys = [...new Set([...baselineEntries.keys(), ...candidateEntries.keys()])]
-    .sort(compareStrings);
+  const keys = [...new Set([...baselineEntries.keys(), ...candidateEntries.keys()])].sort(
+    compareStrings,
+  );
   const changed: string[] = [];
   for (const key of keys) {
     if (JSON.stringify(baselineEntries.get(key)) !== JSON.stringify(candidateEntries.get(key))) {
@@ -31,25 +32,29 @@ function detectChangedCompilerOptions(
   return changed;
 }
 
-function checkCompilerCompatibility(
+function checkAnalyzerCompatibility(
   baseline: VerificationPublicApiSnapshot,
   candidate: VerificationPublicApiSnapshot,
 ): CompilerMismatchInfo | null {
-  const versionDiffers = baseline.typeScriptVersion !== candidate.typeScriptVersion;
-  const hashDiffers =
-    baseline.compilerOptionsFingerprint.hash !== candidate.compilerOptionsFingerprint.hash;
-  if (!versionDiffers && !hashDiffers) {
+  const languageDiffers = baseline.languageId !== candidate.languageId;
+  const analyzerDiffers =
+    baseline.analyzer.name !== candidate.analyzer.name ||
+    baseline.analyzer.version !== candidate.analyzer.version;
+  const hashDiffers = baseline.configFingerprint.hash !== candidate.configFingerprint.hash;
+  if (!languageDiffers && !analyzerDiffers && !hashDiffers) {
     return null;
   }
 
   return {
-    baselineTypeScriptVersion: baseline.typeScriptVersion,
-    candidateTypeScriptVersion: candidate.typeScriptVersion,
-    baselineFingerprintHash: baseline.compilerOptionsFingerprint.hash,
-    candidateFingerprintHash: candidate.compilerOptionsFingerprint.hash,
-    changedCompilerOptions: detectChangedCompilerOptions(
-      baseline.compilerOptionsFingerprint.options,
-      candidate.compilerOptionsFingerprint.options,
+    baselineLanguageId: baseline.languageId,
+    candidateLanguageId: candidate.languageId,
+    baselineAnalyzer: baseline.analyzer,
+    candidateAnalyzer: candidate.analyzer,
+    baselineFingerprintHash: baseline.configFingerprint.hash,
+    candidateFingerprintHash: candidate.configFingerprint.hash,
+    changedConfigOptions: detectChangedConfigOptions(
+      baseline.configFingerprint.options,
+      candidate.configFingerprint.options,
     ),
   };
 }
@@ -76,7 +81,7 @@ export function diffPublicApiSnapshots(
   baseline: VerificationPublicApiSnapshot,
   candidate: VerificationPublicApiSnapshot,
 ): PublicApiDiffResult {
-  const mismatch = checkCompilerCompatibility(baseline, candidate);
+  const mismatch = checkAnalyzerCompatibility(baseline, candidate);
   if (mismatch !== null) {
     return {
       comparable: false,

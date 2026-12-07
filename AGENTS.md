@@ -31,9 +31,10 @@ src/
 │   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
 │   ├── config/             # 客户端配置文件读写与备份
 │   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
-├── languages/              # 多语言契约真相源与显式注册表（后续按波次接入具体语言包，仅经 public.ts 访问）
+├── languages/              # 多语言契约真相源、显式注册表与语言包（仅经 public.ts 访问）
 │   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实与 5+1 异步窄端口（仅依赖 shared/）
-│   └── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
+│   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
+│   └── typescript/         # TypeScript 语言包（P2 基础 4 端口：detector/patchSupport/verification + 能力矩阵；P3 收编分析与变换）
 ├── modules/                # 6 个高内聚业务模块（仅允许通过 public.ts 跨模块访问）
 │   ├── workspace/          # 工作区身份、健康检查、revision 指纹
 │   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown

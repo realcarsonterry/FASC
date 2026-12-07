@@ -21,6 +21,7 @@ export interface CommitMetadataInput {
   readonly authorEmail?: string;
   readonly signal?: AbortSignal;
   readonly requireTestScript?: boolean;
+  readonly lockBehaviorTestRequirement?: string;
 }
 
 export type TransactionFinalizationResult =
@@ -170,22 +171,26 @@ async function handleCommitOutcome(
   );
 }
 
+const DEFAULT_LOCK_BEHAVIOR_TEST_REQUIREMENT =
+  "Mode 'lock_behavior' requires an executable project test runner; configure a test runner before locking behavior.";
+
 function resolveVerificationFailure(
   gateReport: VerificationReport,
   requireTestScript: boolean | undefined,
+  lockBehaviorTestRequirement: string | undefined,
 ): SafeRefactorFailureDetail {
   if (requireTestScript === true) {
     const testGate = gateReport.gates.find((gate) => gate.gateId === "project_tests");
     if (
       testGate !== undefined &&
       testGate.status === "skipped" &&
-      (testGate.reasonCode === "NO_TEST_SCRIPT" ||
-        testGate.reasonCode === "DEFAULT_NPM_PLACEHOLDER")
+      (testGate.reasonCode === "NO_TEST_RUNNER" ||
+        testGate.reasonCode === "DEFAULT_PLACEHOLDER" ||
+        testGate.reasonCode === "TOOL_NOT_AVAILABLE")
     ) {
       return {
         code: "LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT",
-        message:
-          "Mode 'lock_behavior' requires an executable package.json#scripts.test script; configure scripts.test before locking behavior.",
+        message: lockBehaviorTestRequirement ?? DEFAULT_LOCK_BEHAVIOR_TEST_REQUIREMENT,
       };
     }
   }
@@ -204,7 +209,11 @@ export async function finalizeAfterVerification(
   if (gateReport.decision !== "safe_to_commit") {
     return rollbackPreservingPrimaryError(
       tx,
-      resolveVerificationFailure(gateReport, commitMeta.requireTestScript),
+      resolveVerificationFailure(
+        gateReport,
+        commitMeta.requireTestScript,
+        commitMeta.lockBehaviorTestRequirement,
+      ),
       cleanupDiagnostics,
     );
   }

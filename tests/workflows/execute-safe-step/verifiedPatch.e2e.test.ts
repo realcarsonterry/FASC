@@ -292,7 +292,7 @@ describe("M12 verifiedPatch E2E (lock_behavior + refactor + MCP + CLI)", () => {
     expect(locked.status).toBe("committed");
     if (locked.status === "committed") {
       expect(locked.mergedCommitSha).not.toBe(initialSha);
-      expect(locked.limitations.some((line) => line.includes("tsconfig include"))).toBe(true);
+      expect(locked.limitations.some((line) => line.includes("static typecheck scope"))).toBe(true);
     }
     expect(fs.existsSync(path.join(repoDir, "tests/characterization.test.ts"))).toBe(true);
     expect(runGit(repoDir, ["rev-list", "--count", "HEAD"])).toBe("2");

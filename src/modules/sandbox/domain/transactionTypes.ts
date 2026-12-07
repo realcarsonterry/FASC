@@ -1,3 +1,5 @@
+import type { ProjectEcosystemKind } from "../../../languages/contracts/public.js";
+import type { ProjectRootPath } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
 export type SandboxTransactionStatus =
@@ -87,24 +89,35 @@ export interface ExecutionAuthorization {
 export type SupportedPackageManager = "npm" | "pnpm" | "yarn";
 
 export type WorktreeDependencyStrategy =
-  | { readonly kind: "none" }
+  | {
+      readonly kind: "none";
+      readonly ecosystem?: ProjectEcosystemKind;
+      readonly projectRootPath?: ProjectRootPath;
+    }
   | {
       readonly kind: "node-path-readonly";
       readonly includeTypeRoots?: boolean;
+      readonly ecosystem?: ProjectEcosystemKind;
+      readonly projectRootPath?: ProjectRootPath;
     }
   | {
       readonly kind: "explicit-install";
       readonly authorization?: ExecutionAuthorization;
       readonly packageManager: SupportedPackageManager;
+      readonly ecosystem?: ProjectEcosystemKind;
+      readonly projectRootPath?: ProjectRootPath;
     };
 
 export interface DependencyInstallCommand {
-  readonly command: SupportedPackageManager;
+  readonly command: string;
   readonly args: readonly string[];
+  readonly cwdRelative?: ProjectRootPath;
 }
 
 export interface WorktreeDependencyContext {
   readonly strategyKind: WorktreeDependencyStrategy["kind"];
+  readonly ecosystem?: ProjectEcosystemKind;
+  readonly projectRootPath?: ProjectRootPath;
   readonly envOverrides: Readonly<Record<string, string>>;
   readonly tsTypeRoots: readonly string[];
   readonly readonlyDependencyLookupRoots: readonly string[];
@@ -153,6 +166,8 @@ export type SandboxError =
 export interface BeginTransactionInput {
   readonly workspacePath: string;
   readonly dependencyStrategy?: WorktreeDependencyStrategy;
+  readonly ecosystem?: ProjectEcosystemKind;
+  readonly projectRootPath?: ProjectRootPath;
   readonly signal?: AbortSignal;
 }
 

@@ -195,6 +195,8 @@ describe("analyzeWorkspace integration", () => {
           descriptor: {
             workspaceId: "ws_0000000000000000",
             name: "mock",
+            projects: [],
+            unmanagedPaths: [],
             tsconfigPath: tsconfig.value,
             revision: {
               kind: "content-hash",

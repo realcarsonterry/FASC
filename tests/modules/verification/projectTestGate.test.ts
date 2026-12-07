@@ -2,6 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProjectUnitDescriptor } from "../../../src/languages/contracts/public.js";
+import {
+  TYPESCRIPT_LANGUAGE_ID,
+  createTypeScriptVerificationSupport,
+} from "../../../src/languages/typescript/public.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   runProjectTestGate,
@@ -9,9 +14,38 @@ import {
 import type {
   ExecutionAuthorization,
   ProcessRunnerPort,
+  ProjectTestCommandResolverPort,
 } from "../../../src/modules/verification/public.js";
+import { formatProjectUnitId } from "../../../src/shared/languageId.js";
 
 const tempDirs: string[] = [];
+
+function createDefaultTsUnit(): ProjectUnitDescriptor {
+  const id = formatProjectUnitId({ languageId: TYPESCRIPT_LANGUAGE_ID, rootPath: "." });
+  if (!id.ok) {
+    throw new Error(id.error.message);
+  }
+  return {
+    projectId: id.value,
+    language: TYPESCRIPT_LANGUAGE_ID,
+    ecosystem: "node",
+    displayName: "TypeScript (root)",
+    rootPath: ".",
+    configFiles: [],
+    sourceRoots: ["."],
+    manifestPath: null,
+    graphGranularity: "file",
+  };
+}
+
+const DEFAULT_TS_UNIT = createDefaultTsUnit();
+const defaultTsVerification = createTypeScriptVerificationSupport();
+const defaultTsResolver: ProjectTestCommandResolverPort = ({ workspaceRootAbs, projectRootAbs }) =>
+  defaultTsVerification.resolveTestCommand({
+    workspaceRootAbs,
+    projectRootAbs,
+    projectUnit: DEFAULT_TS_UNIT,
+  });
 
 function createTempWorkspace(pkgJsonContent?: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-verify-gate-"));
@@ -43,20 +77,22 @@ describe("verification/gates/projectTestGate", () => {
     const noPkgDir = createTempWorkspace();
     const noPkgReport = await runProjectTestGate({
       workspacePath: noPkgDir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
     });
     expect(noPkgReport.status).toBe("skipped");
-    expect(noPkgReport.reasonCode).toBe("NO_TEST_SCRIPT");
+    expect(noPkgReport.reasonCode).toBe("NO_TEST_RUNNER");
 
     const noScriptDir = createTempWorkspace(JSON.stringify({ name: "empty", scripts: {} }));
     const noScriptReport = await runProjectTestGate({
       workspacePath: noScriptDir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
     });
     expect(noScriptReport.status).toBe("skipped");
-    expect(noScriptReport.reasonCode).toBe("NO_TEST_SCRIPT");
+    expect(noScriptReport.reasonCode).toBe("NO_TEST_RUNNER");
 
     const placeholderDir = createTempWorkspace(
       JSON.stringify({
@@ -66,27 +102,29 @@ describe("verification/gates/projectTestGate", () => {
     );
     const placeholderReport = await runProjectTestGate({
       workspacePath: placeholderDir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
     });
     expect(placeholderReport.status).toBe("skipped");
-    expect(placeholderReport.reasonCode).toBe("DEFAULT_NPM_PLACEHOLDER");
+    expect(placeholderReport.reasonCode).toBe("DEFAULT_PLACEHOLDER");
   });
 
   it("returns inconclusive on malformed package.json", async () => {
     const dir = createTempWorkspace("{ not valid json");
     const report = await runProjectTestGate({
       workspacePath: dir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
     });
     expect(report.status).toBe("inconclusive");
-    expect(report.reasonCode).toBe("INVALID_PACKAGE_JSON");
+    expect(report.reasonCode).toBe("INVALID_PROJECT_MANIFEST");
   });
 
   it("returns needs_approval without executing any subprocess when authorization is missing or invalid", async () => {
     const dir = createTempWorkspace(
-      JSON.stringify({ name: "guarded", scripts: { test: "node -e \"process.exit(0)\"" } }),
+      JSON.stringify({ name: "guarded", scripts: { test: 'node -e "process.exit(0)"' } }),
     );
     const runnerSpy: ProcessRunnerPort = {
       run: vi.fn(),
@@ -94,6 +132,7 @@ describe("verification/gates/projectTestGate", () => {
 
     const unauthReport = await runProjectTestGate({
       workspacePath: dir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       processRunner: runnerSpy,
     });
@@ -104,6 +143,7 @@ describe("verification/gates/projectTestGate", () => {
 
     const emptyGrantorReport = await runProjectTestGate({
       workspacePath: dir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: {
         granted: true,
@@ -126,6 +166,7 @@ describe("verification/gates/projectTestGate", () => {
 
     const passReport = await runProjectTestGate({
       workspacePath: passDir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
       envOverrides: { CUSTOM_FLAG: "enabled-123" },
@@ -152,6 +193,7 @@ describe("verification/gates/projectTestGate", () => {
 
     const failReport = await runProjectTestGate({
       workspacePath: failDir,
+      testCommandResolver: defaultTsResolver,
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
     });
@@ -168,12 +210,13 @@ describe("verification/gates/projectTestGate", () => {
     const timeoutDir = createTempWorkspace(
       JSON.stringify({
         name: "timeout-pkg",
-        scripts: { test: "node -e \"setInterval(() => {}, 1000)\"" },
+        scripts: { test: 'node -e "setInterval(() => {}, 1000)"' },
       }),
     );
 
     const report = await runProjectTestGate({
       workspacePath: timeoutDir,
+      testCommandResolver: defaultTsResolver,
       policy: {
         ...DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
         timeoutMs: 1_500,
@@ -208,6 +251,7 @@ describe("verification/gates/projectTestGate", () => {
     try {
       const report = await runProjectTestGate({
         workspacePath: noisyDir,
+        testCommandResolver: defaultTsResolver,
         policy: {
           timeoutMs: 15_000,
           maxStdoutBytes: 8 * 1024,
@@ -234,11 +278,19 @@ describe("verification/gates/projectTestGate", () => {
     const dir = createTempWorkspace(
       JSON.stringify({ name: "no-npm", scripts: { test: "node --test" } }),
     );
+    const unavailableSupport = createTypeScriptVerificationSupport({
+      resolveNpmCommand: () => null,
+    });
     const report = await runProjectTestGate({
       workspacePath: dir,
+      testCommandResolver: ({ workspaceRootAbs, projectRootAbs }) =>
+        unavailableSupport.resolveTestCommand({
+          workspaceRootAbs,
+          projectRootAbs,
+          projectUnit: DEFAULT_TS_UNIT,
+        }),
       policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.projectTests,
       authorization: VALID_AUTH,
-      resolveNpmCommand: () => null,
     });
     expect(report.status).toBe("inconclusive");
     expect(report.reasonCode).toBe("TEST_RUNNER_UNAVAILABLE");

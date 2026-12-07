@@ -1,3 +1,5 @@
+import type { SyntaxAndPatchSupportPort } from "../../../languages/contracts/public.js";
+import type { ProjectRootPath, ProjectUnitId } from "../../../shared/languageId.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
@@ -101,7 +103,9 @@ export interface VerifiedPatchOperationSummary {
 export interface VerifiedPatchPlan {
   readonly schemaVersion: "1.0";
   readonly operation: "verifiedPatch";
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectId?: ProjectUnitId;
+  readonly projectRootPath?: ProjectRootPath;
+  readonly tsconfigPath?: WorkspacePath;
   readonly mode: PatchExecutionMode;
   readonly intent: PatchIntent;
   readonly effectivePolicy: PatchBlastRadiusPolicy;
@@ -185,17 +189,21 @@ export interface PatchFileDeleter {
 
 export interface PlanVerifiedPatchInput {
   readonly workspaceRoot: string;
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectId?: ProjectUnitId;
+  readonly projectRootPath?: ProjectRootPath;
+  readonly tsconfigPath?: WorkspacePath;
   readonly mode: PatchExecutionMode;
   readonly intent: PatchIntent;
   readonly operations: readonly PatchFileOperationInput[];
   readonly policy?: Partial<PatchBlastRadiusPolicy>;
+  readonly syntaxSupport: SyntaxAndPatchSupportPort;
 }
 
 export interface ApplyVerifiedPatchInput {
   readonly workspaceRoot: string;
   readonly plan: VerifiedPatchPlan;
   readonly operations: readonly PatchFileOperationInput[];
+  readonly syntaxSupport: SyntaxAndPatchSupportPort;
   readonly fileWriter?: PatchFileWriter;
   readonly fileDeleter?: PatchFileDeleter;
 }

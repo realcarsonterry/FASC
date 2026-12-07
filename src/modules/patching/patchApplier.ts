@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import type {
+  SyntaxAndPatchSupportPort,
+  SyntaxCheckFileInput,
+} from "../../languages/contracts/public.js";
 import {
   deleteFileInBoundary,
   writeFileAtomicallyInsideBoundary,
 } from "../../platform/fs/atomicWrite.js";
 import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
-import { verifyWrittenTypeScriptSyntax } from "../../platform/ts-project/syntaxVerifier.js";
-import type { SyntaxCheckFileInput } from "../../platform/ts-project/syntaxVerifier.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
@@ -22,13 +24,12 @@ import { rollbackAppliedPatchOperations } from "./patchLocalRollback.js";
 import { preparePatchComputations } from "./patchPlanner.js";
 import type { ComputedPatchOperation } from "./patchPlanner.js";
 
-const TS_SOURCE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts)$/i;
-const IGNORED_SCAN_DIRS = new Set([".git", "node_modules"]);
-
 function countUntouchedWorkspaceFiles(
   boundary: WorkspaceBoundary,
   touchedPaths: ReadonlySet<WorkspacePath>,
+  syntaxSupport: SyntaxAndPatchSupportPort,
 ): number {
+  const ignoredDirs = new Set(syntaxSupport.getIgnoredScanDirs());
   let count = 0;
   const stack: { readonly absDir: string; readonly relPrefix: string }[] = [
     { absDir: boundary.canonicalRoot, relPrefix: "" },
@@ -45,30 +46,24 @@ function countUntouchedWorkspaceFiles(
     } catch {
       continue;
     }
-
     for (const entry of entries) {
       if (entry.isSymbolicLink()) {
         continue;
       }
+      const nextRel = current.relPrefix ? `${current.relPrefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (!IGNORED_SCAN_DIRS.has(entry.name)) {
-          const nextPrefix = current.relPrefix ? `${current.relPrefix}/${entry.name}` : entry.name;
-          stack.push({ absDir: path.join(current.absDir, entry.name), relPrefix: nextPrefix });
+        if (!ignoredDirs.has(entry.name)) {
+          stack.push({ absDir: path.join(current.absDir, entry.name), relPrefix: nextRel });
         }
         continue;
       }
-      if (!entry.isFile() || !TS_SOURCE_EXTENSION_PATTERN.test(entry.name)) {
-        continue;
-      }
-      const relPath = (
-        current.relPrefix ? `${current.relPrefix}/${entry.name}` : entry.name
-      ) as WorkspacePath;
-      if (!touchedPaths.has(relPath)) {
-        count += 1;
+      if (entry.isFile() && syntaxSupport.isManagedSourceFile(nextRel as WorkspacePath)) {
+        if (!touchedPaths.has(nextRel as WorkspacePath)) {
+          count += 1;
+        }
       }
     }
   }
-
   return count;
 }
 
@@ -76,16 +71,15 @@ async function failAndRollbackPatchWrite(
   boundary: WorkspaceBoundary,
   appliedItems: readonly ComputedPatchOperation[],
   writtenFiles: readonly WorkspacePath[],
-  fileWriter: PatchFileWriter,
-  fileDeleter: PatchFileDeleter,
+  io: { readonly fileWriter: PatchFileWriter; readonly fileDeleter: PatchFileDeleter },
   filePath: WorkspacePath,
   message: string,
 ): Promise<Result<readonly WorkspacePath[], PatchingError>> {
   const rollbackWarnings = await rollbackAppliedPatchOperations(
     boundary,
     appliedItems,
-    fileWriter,
-    fileDeleter,
+    io.fileWriter,
+    io.fileDeleter,
   );
   return err({
     code: "FS_WRITE_FAILED",
@@ -99,85 +93,44 @@ async function failAndRollbackPatchWrite(
 async function applyComputedOperations(
   boundary: WorkspaceBoundary,
   computed: readonly ComputedPatchOperation[],
-  fileWriter: PatchFileWriter,
-  fileDeleter: PatchFileDeleter,
+  io: { readonly fileWriter: PatchFileWriter; readonly fileDeleter: PatchFileDeleter },
 ): Promise<Result<readonly WorkspacePath[], PatchingError>> {
   const appliedItems: ComputedPatchOperation[] = [];
   const writtenFiles: WorkspacePath[] = [];
 
   for (const item of computed) {
-    if (item.action === "delete") {
-      try {
-        const deleted = await fileDeleter.deleteFile(item.operation.path);
-        if (!deleted.ok) {
-          return failAndRollbackPatchWrite(
-            boundary,
-            appliedItems,
-            writtenFiles,
-            fileWriter,
-            fileDeleter,
-            item.operation.path,
-            `Failed to delete '${item.operation.path}' [${deleted.error.code}]: ${deleted.error.message}`,
-          );
-        }
-      } catch (error: unknown) {
-        const detail = error instanceof Error ? error.message : "Unknown delete failure.";
-        return failAndRollbackPatchWrite(
-          boundary,
-          appliedItems,
-          writtenFiles,
-          fileWriter,
-          fileDeleter,
-          item.operation.path,
-          `Unexpected delete failure for '${item.operation.path}': ${detail}`,
-        );
-      }
-      appliedItems.push(item);
-      writtenFiles.push(item.operation.path);
-      continue;
-    }
-
+    const opPath = item.operation.path;
+    const isDelete = item.action === "delete";
+    const verb = isDelete ? "delete" : "write";
     try {
-      const written = fileWriter.writeFile(item.operation.path, item.nextContent ?? "");
-      if (!written.ok) {
-        return failAndRollbackPatchWrite(
-          boundary,
-          appliedItems,
-          writtenFiles,
-          fileWriter,
-          fileDeleter,
-          item.operation.path,
-          `Failed to write '${item.operation.path}' [${written.error.code}]: ${written.error.message}`,
-        );
+      const outcome = isDelete
+        ? await io.fileDeleter.deleteFile(opPath)
+        : io.fileWriter.writeFile(opPath, item.nextContent ?? "");
+      if (!outcome.ok) {
+        const msg = `Failed to ${verb} '${opPath}' [${outcome.error.code}]: ${outcome.error.message}`;
+        return failAndRollbackPatchWrite(boundary, appliedItems, writtenFiles, io, opPath, msg);
       }
     } catch (error: unknown) {
-      const detail = error instanceof Error ? error.message : "Unknown write failure.";
-      return failAndRollbackPatchWrite(
-        boundary,
-        appliedItems,
-        writtenFiles,
-        fileWriter,
-        fileDeleter,
-        item.operation.path,
-        `Unexpected write failure for '${item.operation.path}': ${detail}`,
-      );
+      const detail = error instanceof Error ? error.message : `Unknown ${verb} failure.`;
+      const msg = `Unexpected ${verb} failure for '${opPath}': ${detail}`;
+      return failAndRollbackPatchWrite(boundary, appliedItems, writtenFiles, io, opPath, msg);
     }
     appliedItems.push(item);
-    writtenFiles.push(item.operation.path);
+    writtenFiles.push(opPath);
   }
-
   return ok(writtenFiles);
 }
 
-function readBackAndVerifySyntax(
+async function readBackAndVerifySyntax(
   boundary: WorkspaceBoundary,
   computed: readonly ComputedPatchOperation[],
   writtenFiles: readonly WorkspacePath[],
-): Result<boolean, PatchingError> {
+  syntaxSupport: SyntaxAndPatchSupportPort,
+): Promise<Result<boolean, PatchingError>> {
   const filesToCheck: SyntaxCheckFileInput[] = [];
 
   for (const item of computed) {
-    if (item.action === "delete" || !TS_SOURCE_EXTENSION_PATTERN.test(item.operation.path)) {
+    if (item.action === "delete" || !syntaxSupport.isManagedSourceFile(item.operation.path)) {
       continue;
     }
     const resolved = boundary.toAbsolutePath(item.operation.path);
@@ -189,9 +142,11 @@ function readBackAndVerifySyntax(
         writtenFilesBeforeFailure: writtenFiles,
       });
     }
-    let diskContent: string;
     try {
-      diskContent = fs.readFileSync(resolved.value, "utf8");
+      filesToCheck.push({
+        file: item.operation.path,
+        content: fs.readFileSync(resolved.value, "utf8"),
+      });
     } catch (error: unknown) {
       const detail = error instanceof Error ? error.message : "Unknown read-back error.";
       return err({
@@ -201,30 +156,58 @@ function readBackAndVerifySyntax(
         writtenFilesBeforeFailure: writtenFiles,
       });
     }
-    filesToCheck.push({ workspacePath: item.operation.path, content: diskContent });
   }
 
   if (filesToCheck.length === 0) {
     return ok(true);
   }
-
-  const verification = verifyWrittenTypeScriptSyntax(filesToCheck);
+  const verification = await syntaxSupport.verifyWrittenSyntax(filesToCheck);
   if (!verification.ok) {
     const first = verification.diagnostics[0];
     const summary =
       first !== undefined
         ? `${first.file}:${String(first.line)}:${String(first.column)} ${first.message}`
-        : "TypeScript syntax error detected after writing patch.";
+        : "Syntax error detected after writing patch.";
     return err({
       code: "POST_WRITE_PARSE_FAILED",
-      message: `Post-write TypeScript syntax verification failed: ${summary}`,
+      message: `Post-write syntax verification failed: ${summary}`,
       ...(first !== undefined ? { file: first.file } : {}),
       writtenFilesBeforeFailure: writtenFiles,
       syntaxDiagnostics: verification.diagnostics,
     });
   }
-
   return ok(true);
+}
+
+function buildVerifiedPatchReceipt(
+  boundary: WorkspaceBoundary,
+  plan: ApplyVerifiedPatchInput["plan"],
+  computed: readonly ComputedPatchOperation[],
+  syntaxVerified: boolean,
+  syntaxSupport: SyntaxAndPatchSupportPort,
+): VerifiedPatchReceipt {
+  const appliedFiles: AppliedPatchFileRecord[] = computed.map((item) => ({
+    path: item.operation.path,
+    action: item.action,
+    changedLines: item.changedLines,
+    beforeFingerprint: item.beforeFingerprint,
+    afterFingerprint: item.afterFingerprint,
+  }));
+  return {
+    schemaVersion: "1.0",
+    operation: "verifiedPatch",
+    mode: plan.mode,
+    intent: plan.intent,
+    planFingerprint: plan.planFingerprint,
+    appliedFiles,
+    totalChangedLines: plan.blastRadiusSummary.totalChangedLines,
+    syntaxVerified,
+    untouchedFilesCount: countUntouchedWorkspaceFiles(
+      boundary,
+      new Set<WorkspacePath>(plan.touchedFiles),
+      syntaxSupport,
+    ),
+  };
 }
 
 export async function applyVerifiedPatch(
@@ -232,11 +215,14 @@ export async function applyVerifiedPatch(
 ): Promise<Result<VerifiedPatchReceipt, PatchingError>> {
   const prepared = preparePatchComputations({
     workspaceRoot: input.workspaceRoot,
-    tsconfigPath: input.plan.tsconfigPath,
+    ...(input.plan.projectId !== undefined ? { projectId: input.plan.projectId } : {}),
+    ...(input.plan.projectRootPath !== undefined ? { projectRootPath: input.plan.projectRootPath } : {}),
+    ...(input.plan.tsconfigPath !== undefined ? { tsconfigPath: input.plan.tsconfigPath } : {}),
     mode: input.plan.mode,
     intent: input.plan.intent,
     operations: input.operations,
     policy: input.plan.effectivePolicy,
+    syntaxSupport: input.syntaxSupport,
   });
   if (!prepared.ok) {
     return prepared;
@@ -251,26 +237,33 @@ export async function applyVerifiedPatch(
     });
   }
 
-  const fileWriter: PatchFileWriter = input.fileWriter ?? {
-    writeFile: (filePath, content) =>
-      writeFileAtomicallyInsideBoundary(boundary, filePath, content),
-  };
-  const fileDeleter: PatchFileDeleter = input.fileDeleter ?? {
-    deleteFile: (filePath) => deleteFileInBoundary(boundary, filePath),
+  const io = {
+    fileWriter: input.fileWriter ?? {
+      writeFile: (filePath, content) =>
+        writeFileAtomicallyInsideBoundary(boundary, filePath, content),
+    },
+    fileDeleter: input.fileDeleter ?? {
+      deleteFile: (filePath) => deleteFileInBoundary(boundary, filePath),
+    },
   };
 
-  const applied = await applyComputedOperations(boundary, computed, fileWriter, fileDeleter);
+  const applied = await applyComputedOperations(boundary, computed, io);
   if (!applied.ok) {
     return applied;
   }
 
-  const syntaxResult = readBackAndVerifySyntax(boundary, computed, applied.value);
+  const syntaxResult = await readBackAndVerifySyntax(
+    boundary,
+    computed,
+    applied.value,
+    input.syntaxSupport,
+  );
   if (!syntaxResult.ok) {
     const rollbackWarnings = await rollbackAppliedPatchOperations(
       boundary,
       computed,
-      fileWriter,
-      fileDeleter,
+      io.fileWriter,
+      io.fileDeleter,
     );
     return err({
       ...syntaxResult.error,
@@ -278,24 +271,5 @@ export async function applyVerifiedPatch(
     });
   }
 
-  const appliedFiles: AppliedPatchFileRecord[] = computed.map((item) => ({
-    path: item.operation.path,
-    action: item.action,
-    changedLines: item.changedLines,
-    beforeFingerprint: item.beforeFingerprint,
-    afterFingerprint: item.afterFingerprint,
-  }));
-
-  const touchedSet = new Set<WorkspacePath>(plan.touchedFiles);
-  return ok({
-    schemaVersion: "1.0",
-    operation: "verifiedPatch",
-    mode: plan.mode,
-    intent: plan.intent,
-    planFingerprint: plan.planFingerprint,
-    appliedFiles,
-    totalChangedLines: plan.blastRadiusSummary.totalChangedLines,
-    syntaxVerified: syntaxResult.value,
-    untouchedFilesCount: countUntouchedWorkspaceFiles(boundary, touchedSet),
-  });
+  return ok(buildVerifiedPatchReceipt(boundary, plan, computed, syntaxResult.value, input.syntaxSupport));
 }

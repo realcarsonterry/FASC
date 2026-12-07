@@ -1,6 +1,7 @@
 import { computeContentFingerprint } from "../../platform/fs/atomicWrite.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
+import type { ProjectRootPath } from "../../shared/languageId.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { compareWorkspacePaths } from "../../shared/workspacePath.js";
@@ -24,6 +25,9 @@ import type { ComputedPatchOperation } from "./patchComputation.js";
 import { resolvePatchOperationsInsideBoundary } from "./patchPathResolver.js";
 
 export type { ComputedPatchOperation } from "./patchComputation.js";
+
+const LOCK_BEHAVIOR_TYPECHECK_SCOPE_LIMITATION =
+  "In lock_behavior mode, newly created test files may fall outside static typecheck scope depending on project configuration.";
 
 export interface PreparedPatchComputation {
   readonly boundary: WorkspaceBoundary;
@@ -73,7 +77,8 @@ function assembleVerifiedPatchPlan(
 
   const planFingerprint = computeContentFingerprint(
     serializePatchPlanForFingerprint({
-      tsconfigPath: input.tsconfigPath,
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
       mode: input.mode,
       intent: input.intent,
       effectivePolicy,
@@ -84,7 +89,9 @@ function assembleVerifiedPatchPlan(
   return {
     schemaVersion: "1.0",
     operation: "verifiedPatch",
-    tsconfigPath: input.tsconfigPath,
+    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+    ...(input.projectRootPath !== undefined ? { projectRootPath: input.projectRootPath } : {}),
+    ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
     mode: input.mode,
     intent: input.intent,
     effectivePolicy,
@@ -93,12 +100,7 @@ function assembleVerifiedPatchPlan(
     expectedFileFingerprints,
     blastRadiusSummary,
     operations,
-    limitations:
-      input.mode === "lock_behavior"
-        ? [
-            "If newly created test files fall outside tsconfig include patterns, TypeCheckGate may not type-check those test files.",
-          ]
-        : [],
+    limitations: input.mode === "lock_behavior" ? [LOCK_BEHAVIOR_TYPECHECK_SCOPE_LIMITATION] : [],
   };
 }
 
@@ -122,9 +124,13 @@ export function preparePatchComputations(
     return resolvedOps;
   }
 
+  const projectRootPath: ProjectRootPath = input.projectRootPath ?? ".";
+  const isTestFilePath = (filePath: WorkspacePath): boolean =>
+    input.syntaxSupport.isTestFilePath(filePath, projectRootPath);
+
   const normalizedOps = resolvedOps.value.map((entry) => entry.op);
   const preCheck = validatePatchPolicyAndBlastRadius(
-    { mode: input.mode, intent: input.intent, operations: normalizedOps },
+    { mode: input.mode, intent: input.intent, operations: normalizedOps, isTestFilePath },
     policyResult.value,
   );
   if (!preCheck.ok) {
@@ -146,6 +152,7 @@ export function preparePatchComputations(
       mode: input.mode,
       intent: input.intent,
       operations: normalizedOps,
+      isTestFilePath,
       totalChangedLines: blastRadiusSummary.totalChangedLines,
     },
     policyResult.value,

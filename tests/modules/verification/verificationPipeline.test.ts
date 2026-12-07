@@ -1,5 +1,6 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   runVerificationPipeline,
@@ -8,10 +9,19 @@ import type {
   VerificationDiagnosticsSnapshot,
   VerificationPublicApiSnapshot,
 } from "../../../src/modules/verification/public.js";
+import { formatProjectUnitId } from "../../../src/shared/languageId.js";
 import { ok } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 
 const FIXTURE_DIR = path.resolve(process.cwd(), "fixtures/messy-monolith");
+
+const DEFAULT_PROJECT_ID = (() => {
+  const res = formatProjectUnitId({ languageId: TYPESCRIPT_LANGUAGE_ID, rootPath: "." });
+  if (!res.ok) {
+    throw new Error(res.error.message);
+  }
+  return res.value;
+})();
 
 function wsPath(raw: string) {
   const parsed = createWorkspacePath(raw);
@@ -22,11 +32,17 @@ function wsPath(raw: string) {
 }
 
 const CLEAN_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
+  languageId: TYPESCRIPT_LANGUAGE_ID,
+  projectId: DEFAULT_PROJECT_ID,
+  analyzer: { name: "typescript", version: "6.0.3" },
   summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
   diagnostics: [],
 };
 
 const FAILING_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
+  languageId: TYPESCRIPT_LANGUAGE_ID,
+  projectId: DEFAULT_PROJECT_ID,
+  analyzer: { name: "typescript", version: "6.0.3" },
   summary: { total: 1, errorCount: 1, warningCount: 0, suggestionCount: 0, messageCount: 0 },
   diagnostics: [
     {
@@ -35,15 +51,17 @@ const FAILING_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
       message: "Type 'string' is not assignable to type 'number'.",
       file: wsPath("src/index.ts"),
       position: { line: 1, column: 1 },
+      source: "typescript",
     },
   ],
 };
 
 const SAMPLE_API: VerificationPublicApiSnapshot = {
   schemaVersion: "1.0",
+  languageId: TYPESCRIPT_LANGUAGE_ID,
   entryFiles: [wsPath("src/index.ts")],
-  typeScriptVersion: "6.0.3",
-  compilerOptionsFingerprint: { hash: "same", options: { strict: true } },
+  analyzer: { name: "typescript", version: "6.0.3" },
+  configFingerprint: { hash: "same", options: { strict: true } },
   exportCount: 1,
   exports: [
     {
@@ -51,6 +69,7 @@ const SAMPLE_API: VerificationPublicApiSnapshot = {
       name: "hello",
       category: "value",
       signature: "() => string",
+      reExportSource: null,
     },
   ],
 };

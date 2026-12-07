@@ -1,9 +1,6 @@
+import type { StandardEscapeHatchCategory } from "../../../languages/contracts/public.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import {
-  createZeroEscapeHatchDeltas,
-  VERIFICATION_ESCAPE_HATCH_KINDS,
-} from "./architectureFitnessTypes.js";
 import type {
   ArchitectureFitnessDiffResult,
   ArchitectureFitnessGatePolicy,
@@ -11,16 +8,13 @@ import type {
   ArchitectureFitnessViolationCode,
   VerificationArchitectureFitnessSnapshot,
   VerificationEscapeHatchFinding,
-  VerificationEscapeHatchKind,
 } from "./architectureFitnessTypes.js";
 import { evaluateProductionComplexity } from "./complexityFitnessDiff.js";
 
-const TEST_DIRECTORY_PATTERN = /^(?:tests|__tests__)\/|\/__tests__\//;
-const TEST_FILE_SUFFIX_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|mjs)$/i;
-const LOCK_BEHAVIOR_FORBIDDEN_HATCHES: readonly VerificationEscapeHatchKind[] = [
-  "ts_nocheck",
-  "eslint_disable",
-];
+const LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES: ReadonlySet<StandardEscapeHatchCategory> = new Set([
+  "checker_suppression",
+  "linter_suppression",
+]);
 
 const VIOLATION_PRIORITY: readonly ArchitectureFitnessViolationCode[] = [
   "ANTI_CHEAT_ESCAPE_HATCH_ADDED",
@@ -29,8 +23,12 @@ const VIOLATION_PRIORITY: readonly ArchitectureFitnessViolationCode[] = [
   "COMPLEXITY_REGRESSION",
 ];
 
-export function isVerificationTestFilePath(filePath: WorkspacePath): boolean {
-  return TEST_DIRECTORY_PATTERN.test(filePath) || TEST_FILE_SUFFIX_PATTERN.test(filePath);
+function formatEscapeHatchKey(finding: VerificationEscapeHatchFinding): string {
+  return `${finding.category}:${finding.rawKind}`;
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 interface FilePartition {
@@ -43,47 +41,61 @@ function resolveFilePartition(
   candidate: VerificationArchitectureFitnessSnapshot,
   policy: ArchitectureFitnessGatePolicy,
 ): FilePartition {
+  const isTestFile = policy.isTestFilePath ?? (() => false);
   if (policy.touchedFiles.length > 0) {
     const unique = [...new Set(policy.touchedFiles)].sort(compareWorkspacePaths);
     return {
-      prodFiles: unique.filter((file) => !isVerificationTestFilePath(file)),
-      testFiles: unique.filter((file) => isVerificationTestFilePath(file)),
+      prodFiles: unique.filter((file) => !isTestFile(file)),
+      testFiles: unique.filter((file) => isTestFile(file)),
     };
   }
   const allProd = new Set<WorkspacePath>();
   for (const item of [...baseline.fileComplexity, ...candidate.fileComplexity]) {
-    if (!isVerificationTestFilePath(item.file)) {
+    if (!isTestFile(item.file)) {
       allProd.add(item.file);
     }
   }
   for (const item of [...baseline.escapeHatches, ...candidate.escapeHatches]) {
-    if (!isVerificationTestFilePath(item.file)) {
+    if (!isTestFile(item.file)) {
       allProd.add(item.file);
     }
   }
   return { prodFiles: [...allProd].sort(compareWorkspacePaths), testFiles: [] };
 }
 
-function countHatchesInFiles(
+interface HatchCountBucket {
+  readonly total: number;
+  readonly byFile: Map<WorkspacePath, VerificationEscapeHatchFinding[]>;
+}
+
+function groupHatchesByKey(
   findings: readonly VerificationEscapeHatchFinding[],
   fileSet: ReadonlySet<WorkspacePath>,
-  kind: VerificationEscapeHatchKind,
-): { readonly total: number; readonly byFile: Map<WorkspacePath, VerificationEscapeHatchFinding[]> } {
-  const byFile = new Map<WorkspacePath, VerificationEscapeHatchFinding[]>();
-  let total = 0;
+  allowedCategories?: ReadonlySet<StandardEscapeHatchCategory>,
+): Map<string, HatchCountBucket> {
+  const grouped = new Map<string, { total: number; byFile: Map<WorkspacePath, VerificationEscapeHatchFinding[]> }>();
   for (const finding of findings) {
-    if (finding.kind !== kind || !fileSet.has(finding.file)) {
+    if (!fileSet.has(finding.file)) {
       continue;
     }
-    total += 1;
-    const list = byFile.get(finding.file);
+    if (allowedCategories !== undefined && !allowedCategories.has(finding.category)) {
+      continue;
+    }
+    const key = formatEscapeHatchKey(finding);
+    let bucket = grouped.get(key);
+    if (bucket === undefined) {
+      bucket = { total: 0, byFile: new Map() };
+      grouped.set(key, bucket);
+    }
+    bucket.total += 1;
+    const list = bucket.byFile.get(finding.file);
     if (list !== undefined) {
       list.push(finding);
     } else {
-      byFile.set(finding.file, [finding]);
+      bucket.byFile.set(finding.file, [finding]);
     }
   }
-  return { total, byFile };
+  return grouped;
 }
 
 function findPrimaryAddedHatchLocation(
@@ -107,28 +119,40 @@ function checkEscapeHatchesForScope(params: {
   readonly baseline: VerificationArchitectureFitnessSnapshot;
   readonly candidate: VerificationArchitectureFitnessSnapshot;
   readonly files: readonly WorkspacePath[];
-  readonly kinds: readonly VerificationEscapeHatchKind[];
+  readonly allowedCategories?: ReadonlySet<StandardEscapeHatchCategory>;
   readonly scopeLabel: string;
-  readonly deltas: Record<VerificationEscapeHatchKind, number>;
+  readonly deltas: Record<string, number>;
   readonly violations: ArchitectureFitnessViolation[];
 }): void {
   if (params.files.length === 0) {
     return;
   }
   const fileSet = new Set(params.files);
-  for (const kind of params.kinds) {
-    const base = countHatchesInFiles(params.baseline.escapeHatches, fileSet, kind);
-    const cand = countHatchesInFiles(params.candidate.escapeHatches, fileSet, kind);
+  const baseGrouped = groupHatchesByKey(
+    params.baseline.escapeHatches,
+    fileSet,
+    params.allowedCategories,
+  );
+  const candGrouped = groupHatchesByKey(
+    params.candidate.escapeHatches,
+    fileSet,
+    params.allowedCategories,
+  );
+  const allKeys = [...new Set([...baseGrouped.keys(), ...candGrouped.keys()])].sort(compareStrings);
+
+  for (const key of allKeys) {
+    const base = baseGrouped.get(key) ?? { total: 0, byFile: new Map() };
+    const cand = candGrouped.get(key) ?? { total: 0, byFile: new Map() };
     const delta = cand.total - base.total;
-    params.deltas[kind] = (params.deltas[kind] ?? 0) + delta;
+    params.deltas[key] = (params.deltas[key] ?? 0) + delta;
     if (delta > 0) {
       const loc = findPrimaryAddedHatchLocation(base.byFile, cand.byFile);
       params.violations.push({
         code: "ANTI_CHEAT_ESCAPE_HATCH_ADDED",
         file: loc.file,
         line: loc.line,
-        message: `Added +${String(delta)} '${kind}' escape hatch(es) across ${params.scopeLabel} (baseline=${String(base.total)}, candidate=${String(cand.total)}).`,
-        suggestedFix: `Remove the newly introduced '${kind}' escape hatch and fix the underlying type or error-handling contract cleanly.`,
+        message: `Added +${String(delta)} '${key}' escape hatch(es) across ${params.scopeLabel} (baseline=${String(base.total)}, candidate=${String(cand.total)}).`,
+        suggestedFix: `Remove the newly introduced '${key}' escape hatch and fix the underlying type, lint, or error-handling contract cleanly.`,
       });
     }
   }
@@ -159,7 +183,8 @@ function evaluateCycles(
       file: candidate.cycles[0]?.files[0] ?? null,
       line: null,
       message: `Intent 'break_cycle' requires cycleCount to strictly decrease (baseline=${String(baseline.cycleCount)}, candidate=${String(candidate.cycleCount)}).`,
-      suggestedFix: "Remove at least one back-edge in an existing dependency cycle so total static cycleCount strictly decreases.",
+      suggestedFix:
+        "Remove at least one back-edge in an existing dependency cycle so total static cycleCount strictly decreases.",
     });
   }
 }
@@ -181,7 +206,7 @@ export function evaluateArchitectureFitnessDiff(
   policy: ArchitectureFitnessGatePolicy,
 ): ArchitectureFitnessDiffResult {
   const partition = resolveFilePartition(baseline, candidate, policy);
-  const deltas = createZeroEscapeHatchDeltas();
+  const deltas: Record<string, number> = {};
   const violations: ArchitectureFitnessViolation[] = [];
   const warnings: string[] = [];
 
@@ -190,7 +215,6 @@ export function evaluateArchitectureFitnessDiff(
       baseline,
       candidate,
       files: partition.prodFiles,
-      kinds: VERIFICATION_ESCAPE_HATCH_KINDS,
       scopeLabel: "touched production file(s)",
       deltas,
       violations,
@@ -200,7 +224,7 @@ export function evaluateArchitectureFitnessDiff(
         baseline,
         candidate,
         files: partition.testFiles,
-        kinds: LOCK_BEHAVIOR_FORBIDDEN_HATCHES,
+        allowedCategories: LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES,
         scopeLabel: "touched test file(s)",
         deltas,
         violations,

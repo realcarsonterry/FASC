@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   runPublicApiGate,
@@ -19,7 +20,7 @@ function wsPath(raw: string) {
 }
 
 function makeSnapshot(overrides?: {
-  readonly typeScriptVersion?: string;
+  readonly analyzerVersion?: string;
   readonly fingerprintHash?: string;
   readonly compilerOptions?: Record<string, unknown>;
   readonly exports?: readonly VerificationPublicApiExportEntry[];
@@ -30,13 +31,15 @@ function makeSnapshot(overrides?: {
       name: "calculateTotal",
       category: "value",
       signature: "(amount: number) => number",
+      reExportSource: null,
     },
   ];
   return {
     schemaVersion: "1.0",
+    languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [wsPath("src/index.ts")],
-    typeScriptVersion: overrides?.typeScriptVersion ?? "6.0.3",
-    compilerOptionsFingerprint: {
+    analyzer: { name: "typescript", version: overrides?.analyzerVersion ?? "6.0.3" },
+    configFingerprint: {
       hash: overrides?.fingerprintHash ?? "fp-hash-1",
       options: overrides?.compilerOptions ?? { strict: true, target: "ES2022" },
     },
@@ -54,12 +57,14 @@ describe("verification/gates/publicApiGate", () => {
           name: "calculateTotal",
           category: "value",
           signature: "(amount: number) => number",
+          reExportSource: null,
         },
         {
           entryFile: wsPath("src/index.ts"),
           name: "legacyHelper",
           category: "value",
           signature: "() => void",
+          reExportSource: null,
         },
       ],
     });
@@ -70,6 +75,7 @@ describe("verification/gates/publicApiGate", () => {
           name: "calculateTotal",
           category: "value",
           signature: "(amount: number, currency: string) => number",
+          reExportSource: null,
         },
       ],
     });
@@ -103,6 +109,7 @@ describe("verification/gates/publicApiGate", () => {
           name: "newFormatter",
           category: "value",
           signature: "(value: string) => string",
+          reExportSource: null,
         },
       ],
     });
@@ -132,14 +139,14 @@ describe("verification/gates/publicApiGate", () => {
     expect(strictReport.reasonCode).toBe("PUBLIC_API_ADDED_EXPORTS");
   });
 
-  it("returns inconclusive when TypeScript version or compilerOptions fingerprint differs", async () => {
+  it("returns inconclusive when analyzer version or configuration fingerprint differs", async () => {
     const baseline = makeSnapshot({
-      typeScriptVersion: "5.9.0",
+      analyzerVersion: "5.9.0",
       fingerprintHash: "fp-a",
       compilerOptions: { strict: true, exactOptionalPropertyTypes: false },
     });
     const candidate = makeSnapshot({
-      typeScriptVersion: "6.0.3",
+      analyzerVersion: "6.0.3",
       fingerprintHash: "fp-b",
       compilerOptions: { strict: true, exactOptionalPropertyTypes: true },
     });
@@ -155,9 +162,9 @@ describe("verification/gates/publicApiGate", () => {
     expect(report.status).toBe("inconclusive");
     expect(report.reasonCode).toBe("COMPILER_FINGERPRINT_MISMATCH");
     if (report.details.kind === "public_api") {
-      expect(report.details.compilerMismatch?.baselineTypeScriptVersion).toBe("5.9.0");
-      expect(report.details.compilerMismatch?.candidateTypeScriptVersion).toBe("6.0.3");
-      expect(report.details.compilerMismatch?.changedCompilerOptions).toEqual([
+      expect(report.details.compilerMismatch?.baselineAnalyzer.version).toBe("5.9.0");
+      expect(report.details.compilerMismatch?.candidateAnalyzer.version).toBe("6.0.3");
+      expect(report.details.compilerMismatch?.changedConfigOptions).toEqual([
         "exactOptionalPropertyTypes",
       ]);
     }

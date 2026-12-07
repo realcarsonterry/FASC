@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveProjectRoot } from "../../platform/fs/projectRootResolver.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
+import type { ProjectRootPath } from "../../shared/languageId.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import {
@@ -20,6 +22,8 @@ const MONOREPO_ANCESTOR_MARKERS: readonly string[] = [
   ".git",
 ];
 
+const MAX_MONOREPO_ANCESTOR_DEPTH = 6;
+
 function isReadableDirectory(dirPath: string): boolean {
   try {
     const stats = fs.statSync(dirPath);
@@ -36,8 +40,6 @@ function isReadableDirectory(dirPath: string): boolean {
 function hasMonorepoMarker(dirPath: string): boolean {
   return MONOREPO_ANCESTOR_MARKERS.some((marker) => fs.existsSync(path.join(dirPath, marker)));
 }
-
-const MAX_MONOREPO_ANCESTOR_DEPTH = 6;
 
 function collectAncestorMonorepoNodeModules(canonicalRepoRoot: string): readonly string[] {
   const roots: string[] = [];
@@ -76,27 +78,53 @@ function dedupeLookupRoots(rawRoots: readonly string[]): readonly string[] {
   return ordered;
 }
 
-function resolveReadonlyNodeModules(
-  canonicalRepoRoot: string,
-  includeTypeRoots: boolean,
-): Result<WorktreeDependencyContext, SandboxError> {
-  const boundaryResult = createWorkspaceBoundary(canonicalRepoRoot);
+function collectBoundaryNodeModules(rootDir: string): Result<string | null, SandboxError> {
+  const boundaryResult = createWorkspaceBoundary(rootDir);
   if (!boundaryResult.ok) {
     return err({ code: "INVALID_WORKSPACE", message: boundaryResult.error.message });
   }
-
   const nodeModulesBoundary = boundaryResult.value.resolveInside("node_modules");
   if (!nodeModulesBoundary.ok) {
     return err({
       code: "DEPENDENCY_RESOLUTION_UNAVAILABLE",
       message:
-        "Main repository 'node_modules' path failed boundary validation for 'node-path-readonly' strategy.",
+        "Repository 'node_modules' path failed boundary validation for 'node-path-readonly' strategy.",
     });
   }
+  return ok(
+    isReadableDirectory(nodeModulesBoundary.value.absolutePath)
+      ? nodeModulesBoundary.value.absolutePath
+      : null,
+  );
+}
 
+function resolveReadonlyNodeModules(
+  canonicalRepoRoot: string,
+  projectRootPath: ProjectRootPath,
+  includeTypeRoots: boolean,
+): Result<WorktreeDependencyContext, SandboxError> {
   const collected: string[] = [];
-  if (isReadableDirectory(nodeModulesBoundary.value.absolutePath)) {
-    collected.push(nodeModulesBoundary.value.absolutePath);
+
+  if (projectRootPath !== ".") {
+    const projectRootResult = resolveProjectRoot(canonicalRepoRoot, projectRootPath);
+    if (!projectRootResult.ok) {
+      return err({ code: "INVALID_WORKSPACE", message: projectRootResult.error.message });
+    }
+    const projectNodeModules = collectBoundaryNodeModules(projectRootResult.value);
+    if (!projectNodeModules.ok) {
+      return projectNodeModules;
+    }
+    if (projectNodeModules.value !== null) {
+      collected.push(projectNodeModules.value);
+    }
+  }
+
+  const repoNodeModules = collectBoundaryNodeModules(canonicalRepoRoot);
+  if (!repoNodeModules.ok) {
+    return repoNodeModules;
+  }
+  if (repoNodeModules.value !== null) {
+    collected.push(repoNodeModules.value);
   }
   collected.push(...collectAncestorMonorepoNodeModules(canonicalRepoRoot));
 
@@ -121,6 +149,8 @@ function resolveReadonlyNodeModules(
 
   return ok({
     strategyKind: "node-path-readonly",
+    ecosystem: "node",
+    projectRootPath,
     envOverrides: {
       NODE_PATH: lookupRoots.join(path.delimiter),
     },
@@ -135,9 +165,14 @@ export function resolveWorktreeDependencyContext(
   plan: ValidatedDependencyPlan,
   canonicalRepoRoot: string,
 ): Result<WorktreeDependencyContext, SandboxError> {
+  const ecosystem = plan.ecosystem ?? "node";
+  const projectRootPath: ProjectRootPath = plan.projectRootPath ?? ".";
+
   if (plan.kind === "none") {
     return ok({
       strategyKind: "none",
+      ecosystem,
+      projectRootPath,
       envOverrides: {},
       tsTypeRoots: [],
       readonlyDependencyLookupRoots: [],
@@ -147,11 +182,19 @@ export function resolveWorktreeDependencyContext(
   }
 
   if (plan.kind === "node-path-readonly") {
-    return resolveReadonlyNodeModules(canonicalRepoRoot, plan.includeTypeRoots);
+    if (ecosystem !== "node") {
+      return err({
+        code: "DEPENDENCY_RESOLUTION_UNAVAILABLE",
+        message: `Readonly dependency resolution for ecosystem '${ecosystem}' requires a language dependency provider.`,
+      });
+    }
+    return resolveReadonlyNodeModules(canonicalRepoRoot, projectRootPath, plan.includeTypeRoots);
   }
 
   return ok({
     strategyKind: "explicit-install",
+    ecosystem,
+    projectRootPath,
     envOverrides: {},
     tsTypeRoots: [],
     readonlyDependencyLookupRoots: [],

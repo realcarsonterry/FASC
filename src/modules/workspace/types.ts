@@ -1,3 +1,7 @@
+import type {
+  ProjectDetectorPort,
+  ProjectUnitDescriptor,
+} from "../../languages/contracts/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 
 export type WorkspaceErrorCode =
@@ -35,12 +39,14 @@ export type WorkspaceRevision =
 export interface WorkspaceDescriptor {
   readonly workspaceId: string;
   readonly name: string;
+  readonly projects: readonly ProjectUnitDescriptor[];
+  readonly unmanagedPaths: readonly WorkspacePath[];
   readonly tsconfigPath: WorkspacePath | null;
   readonly revision: WorkspaceRevision;
   readonly submodulePaths: readonly WorkspacePath[];
 }
 
-export type WorkspaceHealthCheckId = "workspace_root" | "tsconfig" | "git_repository";
+export type WorkspaceHealthCheckId = "workspace_root" | "projects" | "tsconfig" | "git_repository";
 
 export interface WorkspaceHealthCheck {
   readonly id: WorkspaceHealthCheckId;
@@ -57,4 +63,5 @@ export interface WorkspaceDoctorReport {
 export interface InspectWorkspaceInput {
   readonly targetPath: string;
   readonly tsconfigPath?: string;
+  readonly projectDetectors?: readonly ProjectDetectorPort[];
 }

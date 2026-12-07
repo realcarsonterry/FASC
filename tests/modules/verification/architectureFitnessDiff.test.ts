@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import type { StandardEscapeHatchCategory } from "../../../src/languages/contracts/public.js";
+import { createTypeScriptPatchSupport } from "../../../src/languages/typescript/public.js";
 import {
   buildActionableFeedback,
   DEFAULT_ARCHITECTURE_FITNESS_POLICY,
@@ -8,13 +10,16 @@ import {
 import type {
   ArchitectureFitnessGatePolicy,
   VerificationArchitectureFitnessSnapshot,
-  VerificationEscapeHatchKind,
+  VerificationEscapeHatchFinding,
   VerificationFileComplexityMetrics,
   VerificationGateReport,
 } from "../../../src/modules/verification/public.js";
 import { ok } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
+
+const tsPatchSupport = createTypeScriptPatchSupport();
+const isTsTestFile = (file: WorkspacePath): boolean => tsPatchSupport.isTestFilePath(file, ".");
 
 function ws(raw: string): WorkspacePath {
   const res = createWorkspacePath(raw);
@@ -42,12 +47,18 @@ function makeMetrics(
   };
 }
 
-function makeHatch(file: string, kind: VerificationEscapeHatchKind, line = 1) {
+function makeHatch(
+  file: string,
+  category: StandardEscapeHatchCategory,
+  rawKind: string,
+  line = 1,
+): VerificationEscapeHatchFinding {
   return {
-    kind,
+    category,
+    rawKind,
     file: ws(file),
     position: { line, column: 1 },
-    detail: `detected ${kind}`,
+    detail: `detected ${rawKind}`,
   };
 }
 
@@ -56,6 +67,7 @@ function makePolicy(
 ): ArchitectureFitnessGatePolicy {
   return {
     ...DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+    isTestFilePath: isTsTestFile,
     ...overrides,
   };
 }
@@ -72,10 +84,10 @@ describe("verification/domain/architectureFitnessDiff", () => {
       cycleCount: 0,
       cycles: [],
       escapeHatches: [
-        makeHatch("src/service.ts", "explicit_any", 12),
-        makeHatch("src/service.ts", "double_cast_unknown", 15),
-        makeHatch("src/service.ts", "ts_ignore", 20),
-        makeHatch("src/service.ts", "empty_catch", 25),
+        makeHatch("src/service.ts", "type_bypass", "explicit_any", 12),
+        makeHatch("src/service.ts", "unsafe_cast", "double_cast_unknown", 15),
+        makeHatch("src/service.ts", "checker_suppression", "ts_ignore", 20),
+        makeHatch("src/service.ts", "swallowed_error", "empty_catch", 25),
       ],
       fileComplexity: [makeMetrics("src/service.ts", 105)],
     };
@@ -87,10 +99,10 @@ describe("verification/domain/architectureFitnessDiff", () => {
     );
     expect(diff.passed).toBe(false);
     expect(diff.primaryReasonCode).toBe("ANTI_CHEAT_ESCAPE_HATCH_ADDED");
-    expect(diff.netEscapeHatchDeltas.explicit_any).toBe(1);
-    expect(diff.netEscapeHatchDeltas.double_cast_unknown).toBe(1);
-    expect(diff.netEscapeHatchDeltas.ts_ignore).toBe(1);
-    expect(diff.netEscapeHatchDeltas.empty_catch).toBe(1);
+    expect(diff.netEscapeHatchDeltas["type_bypass:explicit_any"]).toBe(1);
+    expect(diff.netEscapeHatchDeltas["unsafe_cast:double_cast_unknown"]).toBe(1);
+    expect(diff.netEscapeHatchDeltas["checker_suppression:ts_ignore"]).toBe(1);
+    expect(diff.netEscapeHatchDeltas["swallowed_error:empty_catch"]).toBe(1);
     expect(diff.violations).toHaveLength(4);
   });
 
@@ -99,8 +111,8 @@ describe("verification/domain/architectureFitnessDiff", () => {
       cycleCount: 0,
       cycles: [],
       escapeHatches: [
-        makeHatch("src/legacy.ts", "explicit_any", 10),
-        makeHatch("src/unrelated.ts", "explicit_any", 5),
+        makeHatch("src/legacy.ts", "type_bypass", "explicit_any", 10),
+        makeHatch("src/unrelated.ts", "type_bypass", "explicit_any", 5),
       ],
       fileComplexity: [makeMetrics("src/legacy.ts", 200), makeMetrics("src/unrelated.ts", 50)],
     };
@@ -109,8 +121,8 @@ describe("verification/domain/architectureFitnessDiff", () => {
       cycleCount: 0,
       cycles: [],
       escapeHatches: [
-        makeHatch("src/extracted.ts", "explicit_any", 8),
-        makeHatch("src/unrelated.ts", "explicit_any", 5),
+        makeHatch("src/extracted.ts", "type_bypass", "explicit_any", 8),
+        makeHatch("src/unrelated.ts", "type_bypass", "explicit_any", 5),
       ],
       fileComplexity: [
         makeMetrics("src/legacy.ts", 140),
@@ -125,15 +137,14 @@ describe("verification/domain/architectureFitnessDiff", () => {
       makePolicy({ touchedFiles: [ws("src/legacy.ts"), ws("src/extracted.ts")] }),
     );
     expect(migrated.passed).toBe(true);
-    expect(migrated.netEscapeHatchDeltas.explicit_any).toBe(0);
+    expect(migrated.netEscapeHatchDeltas["type_bypass:explicit_any"]).toBe(0);
 
-    // Deleting an `any` in untouched `src/unrelated.ts` cannot offset adding a new `any` in `src/legacy.ts`
     const cheatCandidate: VerificationArchitectureFitnessSnapshot = {
       cycleCount: 0,
       cycles: [],
       escapeHatches: [
-        makeHatch("src/legacy.ts", "explicit_any", 10),
-        makeHatch("src/legacy.ts", "explicit_any", 30),
+        makeHatch("src/legacy.ts", "type_bypass", "explicit_any", 10),
+        makeHatch("src/legacy.ts", "type_bypass", "explicit_any", 30),
       ],
       fileComplexity: [makeMetrics("src/legacy.ts", 200), makeMetrics("src/unrelated.ts", 50)],
     };
@@ -145,10 +156,10 @@ describe("verification/domain/architectureFitnessDiff", () => {
     );
     expect(cheated.passed).toBe(false);
     expect(cheated.primaryReasonCode).toBe("ANTI_CHEAT_ESCAPE_HATCH_ADDED");
-    expect(cheated.netEscapeHatchDeltas.explicit_any).toBe(1);
+    expect(cheated.netEscapeHatchDeltas["type_bypass:explicit_any"]).toBe(1);
   });
 
-  it("handles lock_behavior test files smoothly (even outside tsconfig) while blocking ts_nocheck/eslint_disable in included test files", () => {
+  it("handles lock_behavior test files smoothly (even outside tsconfig) while blocking suppression hatches in included test files", () => {
     const baseline: VerificationArchitectureFitnessSnapshot = {
       cycleCount: 0,
       cycles: [],
@@ -156,11 +167,10 @@ describe("verification/domain/architectureFitnessDiff", () => {
       fileComplexity: [makeMetrics("src/app.ts", 120)],
     };
 
-    // Test file outside tsconfig (absent from candidate snapshot) + test file with any/complexity -> passes
     const validLockCandidate: VerificationArchitectureFitnessSnapshot = {
       cycleCount: 0,
       cycles: [],
-      escapeHatches: [makeHatch("tests/included.test.ts", "explicit_any", 4)],
+      escapeHatches: [makeHatch("tests/included.test.ts", "type_bypass", "explicit_any", 4)],
       fileComplexity: [
         makeMetrics("src/app.ts", 120),
         makeMetrics("tests/included.test.ts", 500, 120, 20),
@@ -177,13 +187,12 @@ describe("verification/domain/architectureFitnessDiff", () => {
     );
     expect(validDiff.passed).toBe(true);
 
-    // Included test file adding @ts-nocheck or eslint-disable -> blocked
     const cheatingLockCandidate: VerificationArchitectureFitnessSnapshot = {
       cycleCount: 0,
       cycles: [],
       escapeHatches: [
-        makeHatch("tests/included.test.ts", "ts_nocheck", 1),
-        makeHatch("tests/included.test.ts", "eslint_disable", 2),
+        makeHatch("tests/included.test.ts", "checker_suppression", "ts_nocheck", 1),
+        makeHatch("tests/included.test.ts", "linter_suppression", "eslint_disable", 2),
       ],
       fileComplexity: [makeMetrics("src/app.ts", 120), makeMetrics("tests/included.test.ts", 30)],
     };
@@ -271,7 +280,6 @@ describe("verification/domain/architectureFitnessDiff", () => {
     expect(blocked.passed).toBe(false);
     expect(blocked.primaryReasonCode).toBe("COMPLEXITY_REGRESSION");
 
-    // 900-line monolith split into 480 + 420 (420 < 900 * 0.75 = 675, max lines & max fn lines non-increasing)
     const monolithBaseline: VerificationArchitectureFitnessSnapshot = {
       cycleCount: 0,
       cycles: [],
@@ -362,6 +370,7 @@ describe("verification/domain/architectureFitnessDiff", () => {
               name: "run",
               category: "value",
               signature: "() => void",
+              reExportSource: null,
             },
           ],
           changed: [],
@@ -382,20 +391,14 @@ describe("verification/domain/architectureFitnessDiff", () => {
           candidateCycleCount: 0,
           cycleDelta: 0,
           netEscapeHatchDeltas: {
-            explicit_any: 1,
-            ts_ignore: 0,
-            ts_nocheck: 0,
-            ts_expect_error: 0,
-            eslint_disable: 0,
-            double_cast_unknown: 0,
-            empty_catch: 0,
+            "type_bypass:explicit_any": 1,
           },
           violations: [
             {
               code: "ANTI_CHEAT_ESCAPE_HATCH_ADDED",
               file: ws("src/a.ts"),
               line: 2,
-              message: "Added +1 explicit_any",
+              message: "Added +1 type_bypass:explicit_any",
               suggestedFix: "Remove explicit_any",
             },
           ],

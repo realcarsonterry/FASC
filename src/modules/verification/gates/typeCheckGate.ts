@@ -8,7 +8,7 @@ import type {
   VerificationGateReport,
   VerificationPolicy,
 } from "../domain/verificationTypes.js";
-import type { TypeDiagnosticsProviderPort } from "../ports.js";
+import type { GateProviderError, TypeDiagnosticsProviderPort } from "../ports.js";
 
 export interface TypeCheckGateInput {
   readonly provider: TypeDiagnosticsProviderPort;
@@ -17,9 +17,11 @@ export interface TypeCheckGateInput {
 
 function buildUnavailableReport(
   mode: "diff" | "standalone",
-  message: string,
+  error: GateProviderError,
+  side: "Baseline" | "Candidate",
   durationMs: number,
 ): VerificationGateReport {
+  const isToolMissing = error.code === "TOOL_NOT_AVAILABLE" || error.code === "TOOLCHAIN_UNAVAILABLE";
   const details: TypeCheckGateDetails = {
     kind: "typecheck",
     mode,
@@ -33,9 +35,9 @@ function buildUnavailableReport(
   };
   return {
     gateId: "typecheck",
-    status: "inconclusive",
-    reasonCode: "DIAGNOSTICS_UNAVAILABLE",
-    summary: message,
+    status: isToolMissing ? "skipped" : "inconclusive",
+    reasonCode: isToolMissing ? "TOOL_NOT_AVAILABLE" : "DIAGNOSTICS_UNAVAILABLE",
+    summary: `${side} type check diagnostics unavailable [${error.code}]: ${error.message}`,
     durationMs,
     warnings: [],
     details,
@@ -50,12 +52,19 @@ interface TypeCheckOutcome {
   readonly baselineDisclosed: boolean;
 }
 
-function evaluateStandaloneOutcome(diff: TypeCheckDiffResult): TypeCheckOutcome {
+function formatCheckLabel(analyzerName: string): string {
+  return analyzerName.trim().length > 0 ? `Type check (${analyzerName})` : "Type check";
+}
+
+function evaluateStandaloneOutcome(
+  diff: TypeCheckDiffResult,
+  label: string,
+): TypeCheckOutcome {
   if (diff.candidateErrorCount > 0) {
     return {
       status: "failed",
       reasonCode: "STANDALONE_TYPE_ERRORS",
-      summary: `TypeScript check failed with ${String(diff.candidateErrorCount)} error(s) in workspace.`,
+      summary: `${label} failed with ${String(diff.candidateErrorCount)} error(s) in workspace.`,
       warnings: [],
       baselineDisclosed: false,
     };
@@ -63,7 +72,7 @@ function evaluateStandaloneOutcome(diff: TypeCheckDiffResult): TypeCheckOutcome 
   return {
     status: "passed",
     reasonCode: "PASSED",
-    summary: "TypeScript check passed with 0 errors.",
+    summary: `${label} passed with 0 errors.`,
     warnings: [],
     baselineDisclosed: false,
   };
@@ -72,16 +81,17 @@ function evaluateStandaloneOutcome(diff: TypeCheckDiffResult): TypeCheckOutcome 
 function evaluateDiffOutcome(
   diff: TypeCheckDiffResult,
   policy: VerificationPolicy["typecheck"],
+  label: string,
 ): TypeCheckOutcome {
   if (diff.mode === "standalone") {
-    return evaluateStandaloneOutcome(diff);
+    return evaluateStandaloneOutcome(diff, label);
   }
 
   const baselineCount = diff.baselineErrorCount ?? 0;
   const baselineDisclosed = baselineCount > 0;
   const warnings = baselineDisclosed
     ? [
-        `Baseline already contained ${String(baselineCount)} TypeScript error(s) (${String(diff.preExistingErrors.length)} still present, ${String(diff.resolvedErrors.length)} resolved).`,
+        `Baseline already contained ${String(baselineCount)} type check error(s) (${String(diff.preExistingErrors.length)} still present, ${String(diff.resolvedErrors.length)} resolved).`,
       ]
     : [];
 
@@ -92,7 +102,7 @@ function evaluateDiffOutcome(
     return {
       status: "failed",
       reasonCode: "NEW_TYPE_ERRORS",
-      summary: `TypeScript check failed: introduced ${String(diff.newErrors.length)} new error(s)${baselineNote}.`,
+      summary: `${label} failed: introduced ${String(diff.newErrors.length)} new error(s)${baselineNote}.`,
       warnings,
       baselineDisclosed,
     };
@@ -103,8 +113,8 @@ function evaluateDiffOutcome(
       status: policy.failOnBaselineErrors ? "failed" : "passed",
       reasonCode: "BASELINE_ERRORS_DISCLOSED",
       summary: policy.failOnBaselineErrors
-        ? `TypeScript check blocked by policy: baseline contained ${String(baselineCount)} pre-existing error(s) and 0 new errors.`
-        : `TypeScript check passed with 0 new errors (disclosed ${String(baselineCount)} pre-existing baseline error(s)).`,
+        ? `${label} blocked by policy: baseline contained ${String(baselineCount)} pre-existing error(s) and 0 new errors.`
+        : `${label} passed with 0 new errors (disclosed ${String(baselineCount)} pre-existing baseline error(s)).`,
       warnings,
       baselineDisclosed: true,
     };
@@ -113,7 +123,7 @@ function evaluateDiffOutcome(
   return {
     status: "passed",
     reasonCode: "PASSED",
-    summary: "TypeScript check passed with 0 baseline errors and 0 new errors.",
+    summary: `${label} passed with 0 baseline errors and 0 new errors.`,
     warnings: [],
     baselineDisclosed: false,
   };
@@ -130,26 +140,19 @@ export async function runTypeCheckGate(
   if (input.provider.collectBaseline !== undefined) {
     const baselineResult = await input.provider.collectBaseline();
     if (!baselineResult.ok) {
-      return buildUnavailableReport(
-        mode,
-        `Baseline TypeScript diagnostics unavailable [${baselineResult.error.code}]: ${baselineResult.error.message}`,
-        Date.now() - startedAt,
-      );
+      return buildUnavailableReport(mode, baselineResult.error, "Baseline", Date.now() - startedAt);
     }
     baselineSnapshot = baselineResult.value;
   }
 
   const candidateResult = await input.provider.collectCandidate();
   if (!candidateResult.ok) {
-    return buildUnavailableReport(
-      mode,
-      `Candidate TypeScript diagnostics unavailable [${candidateResult.error.code}]: ${candidateResult.error.message}`,
-      Date.now() - startedAt,
-    );
+    return buildUnavailableReport(mode, candidateResult.error, "Candidate", Date.now() - startedAt);
   }
 
   const diff = diffTypeDiagnostics(candidateResult.value, baselineSnapshot);
-  const outcome = evaluateDiffOutcome(diff, input.policy);
+  const label = formatCheckLabel(candidateResult.value.analyzer.name);
+  const outcome = evaluateDiffOutcome(diff, input.policy, label);
 
   const details: TypeCheckGateDetails = {
     kind: "typecheck",

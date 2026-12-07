@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   runTypeCheckGate,
@@ -7,8 +8,17 @@ import type {
   VerificationDiagnosticsSnapshot,
   VerificationTypeDiagnostic,
 } from "../../../src/modules/verification/public.js";
+import { formatProjectUnitId } from "../../../src/shared/languageId.js";
 import { err, ok } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
+
+const DEFAULT_PROJECT_ID = (() => {
+  const res = formatProjectUnitId({ languageId: TYPESCRIPT_LANGUAGE_ID, rootPath: "." });
+  if (!res.ok) {
+    throw new Error(res.error.message);
+  }
+  return res.value;
+})();
 
 function wsPath(raw: string) {
   const parsed = createWorkspacePath(raw);
@@ -24,6 +34,9 @@ function makeSnapshot(
   const errorCount = diagnostics.filter((d) => d.category === "error").length;
   const warningCount = diagnostics.filter((d) => d.category === "warning").length;
   return {
+    languageId: TYPESCRIPT_LANGUAGE_ID,
+    projectId: DEFAULT_PROJECT_ID,
+    analyzer: { name: "typescript", version: "6.0.3" },
     summary: {
       total: diagnostics.length,
       errorCount,
@@ -80,7 +93,7 @@ describe("verification/gates/typeCheckGate", () => {
 
     expect(report.status).toBe("passed");
     expect(report.reasonCode).toBe("BASELINE_ERRORS_DISCLOSED");
-    expect(report.warnings.some((w) => w.includes("2 TypeScript error(s)"))).toBe(true);
+    expect(report.warnings.some((w) => w.includes("2 type check error(s)"))).toBe(true);
     expect(report.details.kind).toBe("typecheck");
     if (report.details.kind === "typecheck") {
       expect(report.details.baselineErrorCount).toBe(2);

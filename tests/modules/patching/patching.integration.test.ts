@@ -2,12 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createTypeScriptPatchSupport } from "../../../src/languages/typescript/public.js";
 import { applyVerifiedPatch, planVerifiedPatch } from "../../../src/modules/patching/public.js";
 import type { PatchFileOperationInput } from "../../../src/modules/patching/public.js";
 import { computeContentFingerprint } from "../../../src/platform/fs/atomicWrite.js";
 import { err } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 
+const tsSyntaxSupport = createTypeScriptPatchSupport();
 const tempDirs: string[] = [];
 
 function createTempWorkspace(): string {
@@ -72,6 +74,7 @@ describe("modules/patching integration", () => {
     const planRes = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "split_module",
       operations,
@@ -93,6 +96,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: planRes.value,
       operations,
+      syntaxSupport: tsSyntaxSupport,
     });
     expect(applyRes.ok).toBe(true);
     if (!applyRes.ok) {
@@ -118,6 +122,7 @@ describe("modules/patching integration", () => {
     const outside = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: [{ kind: "create", path: "../escape.ts", content: "export const bad = 1;\n" }],
@@ -130,6 +135,7 @@ describe("modules/patching integration", () => {
     const caseConflict = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: [{ kind: "create", path: "src/service.ts", content: "export const dup = 1;\n" }],
@@ -148,6 +154,7 @@ describe("modules/patching integration", () => {
     const createExisting = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: [{ kind: "create", path: "src/a.ts", content: "export const a = 2;\n" }],
@@ -160,6 +167,7 @@ describe("modules/patching integration", () => {
     const missing = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: [
@@ -179,6 +187,7 @@ describe("modules/patching integration", () => {
     const staleFile = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: [
@@ -207,6 +216,7 @@ describe("modules/patching integration", () => {
     const planRes = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: validOps,
@@ -229,6 +239,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: planRes.value,
       operations: tamperedOps,
+      syntaxSupport: tsSyntaxSupport,
     });
     expect(tamperedRes.ok).toBe(false);
     if (!tamperedRes.ok) {
@@ -245,6 +256,7 @@ describe("modules/patching integration", () => {
     const brokenPlan = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: brokenOps,
@@ -257,6 +269,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: brokenPlan.value,
       operations: brokenOps,
+      syntaxSupport: tsSyntaxSupport,
     });
     expect(brokenApply.ok).toBe(false);
     if (!brokenApply.ok) {
@@ -271,6 +284,7 @@ describe("modules/patching integration", () => {
     const okPlan = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "general_refactor",
       operations: okOps,
@@ -283,6 +297,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: okPlan.value,
       operations: okOps,
+      syntaxSupport: tsSyntaxSupport,
       fileWriter: {
         writeFile: () => err({ code: "EACCES", message: "Simulated disk failure" }),
       },
@@ -325,6 +340,7 @@ describe("modules/patching integration", () => {
     const brokenPlan = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "split_module",
       operations: brokenMixedOps,
@@ -338,6 +354,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: brokenPlan.value,
       operations: brokenMixedOps,
+      syntaxSupport: tsSyntaxSupport,
     });
     expect(syntaxRollback.ok).toBe(false);
     if (!syntaxRollback.ok) {
@@ -371,6 +388,7 @@ describe("modules/patching integration", () => {
     const validPlan = planVerifiedPatch({
       workspaceRoot: root,
       tsconfigPath: wp("tsconfig.json"),
+      syntaxSupport: tsSyntaxSupport,
       mode: "refactor",
       intent: "split_module",
       operations: validMixedOps,
@@ -384,6 +402,7 @@ describe("modules/patching integration", () => {
       workspaceRoot: root,
       plan: validPlan.value,
       operations: validMixedOps,
+      syntaxSupport: tsSyntaxSupport,
       fileDeleter: {
         deleteFile: async (filePath) =>
           err({

@@ -1,44 +1,11 @@
+import type {
+  UnifiedEscapeHatchFinding,
+  UnifiedFileComplexityMetrics,
+} from "../../../languages/contracts/public.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
-export type VerificationEscapeHatchKind =
-  | "explicit_any"
-  | "ts_ignore"
-  | "ts_nocheck"
-  | "ts_expect_error"
-  | "eslint_disable"
-  | "double_cast_unknown"
-  | "empty_catch";
-
-export const VERIFICATION_ESCAPE_HATCH_KINDS: readonly VerificationEscapeHatchKind[] = [
-  "explicit_any",
-  "ts_ignore",
-  "ts_nocheck",
-  "ts_expect_error",
-  "eslint_disable",
-  "double_cast_unknown",
-  "empty_catch",
-];
-
-export interface VerificationEscapeHatchFinding {
-  readonly kind: VerificationEscapeHatchKind;
-  readonly file: WorkspacePath;
-  readonly position: {
-    readonly line: number;
-    readonly column: number;
-  };
-  readonly detail: string;
-}
-
-export interface VerificationFileComplexityMetrics {
-  readonly file: WorkspacePath;
-  readonly effectiveLines: number;
-  readonly maxFunctionLines: number;
-  readonly maxFunctionLinesName: string | null;
-  readonly maxFunctionLinesLine: number | null;
-  readonly maxCyclomaticComplexity: number;
-  readonly maxComplexityFunctionName: string | null;
-  readonly maxComplexityFunctionLine: number | null;
-}
+export type VerificationEscapeHatchFinding = UnifiedEscapeHatchFinding;
+export type VerificationFileComplexityMetrics = UnifiedFileComplexityMetrics;
 
 export interface VerificationDependencyCycle {
   readonly id: string;
@@ -56,6 +23,7 @@ export interface ArchitectureFitnessGatePolicy {
   readonly touchedFiles: readonly WorkspacePath[];
   readonly mode?: "refactor" | "lock_behavior";
   readonly patchIntent?: string;
+  readonly isTestFilePath?: (filePath: WorkspacePath) => boolean;
   readonly forbidNewCycles: boolean;
   readonly forbidNewEscapeHatches: boolean;
   readonly requireCycleReduction: boolean;
@@ -94,7 +62,7 @@ export interface ArchitectureFitnessDiffResult {
   readonly baselineCycleCount: number;
   readonly candidateCycleCount: number;
   readonly cycleDelta: number;
-  readonly netEscapeHatchDeltas: Readonly<Record<VerificationEscapeHatchKind, number>>;
+  readonly netEscapeHatchDeltas: Readonly<Record<string, number>>;
   readonly violations: readonly ArchitectureFitnessViolation[];
   readonly warnings: readonly string[];
 }
@@ -105,18 +73,6 @@ export interface ArchitectureFitnessGateDetails {
   readonly baselineCycleCount: number | null;
   readonly candidateCycleCount: number | null;
   readonly cycleDelta: number | null;
-  readonly netEscapeHatchDeltas: Readonly<Record<VerificationEscapeHatchKind, number>>;
+  readonly netEscapeHatchDeltas: Readonly<Record<string, number>>;
   readonly violations: readonly ArchitectureFitnessViolation[];
-}
-
-export function createZeroEscapeHatchDeltas(): Record<VerificationEscapeHatchKind, number> {
-  return {
-    explicit_any: 0,
-    ts_ignore: 0,
-    ts_nocheck: 0,
-    ts_expect_error: 0,
-    eslint_disable: 0,
-    double_cast_unknown: 0,
-    empty_catch: 0,
-  };
 }

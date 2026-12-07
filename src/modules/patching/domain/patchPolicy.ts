@@ -1,3 +1,4 @@
+import type { ProjectUnitId } from "../../../shared/languageId.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
@@ -16,26 +17,23 @@ import type {
   PatchingError,
 } from "./patchTypes.js";
 
-const TEST_DIRECTORY_PATTERN = /^(?:tests|__tests__)\/|\/__tests__\//;
-const TEST_FILE_SUFFIX_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|mjs)$/i;
+export type PatchTestPathPredicate = (filePath: WorkspacePath) => boolean;
 
 export interface PatchPolicyValidationInput {
   readonly mode: PatchExecutionMode;
   readonly intent: PatchIntent;
   readonly operations: readonly PatchFileOperation[];
+  readonly isTestFilePath: PatchTestPathPredicate;
   readonly totalChangedLines?: number;
 }
 
 export interface PatchPlanFingerprintPayload {
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectId?: ProjectUnitId;
+  readonly tsconfigPath?: WorkspacePath;
   readonly mode: PatchExecutionMode;
   readonly intent: PatchIntent;
   readonly effectivePolicy: PatchBlastRadiusPolicy;
   readonly operations: readonly PatchFileOperation[];
-}
-
-export function isTestFilePath(filePath: WorkspacePath): boolean {
-  return TEST_DIRECTORY_PATTERN.test(filePath) || TEST_FILE_SUFFIX_PATTERN.test(filePath);
 }
 
 function isValidPositiveBound(value: number, max: number): boolean {
@@ -105,6 +103,7 @@ function validateSingleOperationPolicy(
   mode: PatchExecutionMode,
   op: PatchFileOperation,
   policy: PatchBlastRadiusPolicy,
+  isTestFilePath: PatchTestPathPredicate,
 ): PatchingError | null {
   if (op.kind === "delete" && !policy.allowDeleteFiles) {
     return {
@@ -165,7 +164,7 @@ export function validatePatchPolicyAndBlastRadius(
   }
 
   for (const op of input.operations) {
-    const opError = validateSingleOperationPolicy(input.mode, op, policy);
+    const opError = validateSingleOperationPolicy(input.mode, op, policy, input.isTestFilePath);
     if (opError !== null) {
       return err(opError);
     }
@@ -225,7 +224,8 @@ export function serializePatchPlanForFingerprint(payload: PatchPlanFingerprintPa
   return JSON.stringify({
     schemaVersion: "1.0",
     operation: "verifiedPatch",
-    tsconfigPath: payload.tsconfigPath,
+    ...(payload.projectId !== undefined ? { projectId: payload.projectId } : {}),
+    ...(payload.tsconfigPath !== undefined ? { tsconfigPath: payload.tsconfigPath } : {}),
     mode: payload.mode,
     intent: payload.intent,
     effectivePolicy: {

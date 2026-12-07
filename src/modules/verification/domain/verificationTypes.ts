@@ -1,3 +1,16 @@
+import type {
+  UnifiedAnalyzerConfigFingerprint,
+  UnifiedAnalyzerInfo,
+  UnifiedDiagnostic,
+  UnifiedDiagnosticCategory,
+  UnifiedDiagnosticsSnapshot,
+  UnifiedDiagnosticsSummary,
+  UnifiedPublicApiExportEntry,
+  UnifiedPublicApiSnapshot,
+  UnifiedPublicExportCategory,
+  UnifiedSourcePosition,
+} from "../../../languages/contracts/public.js";
+import type { LanguageId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import { DEFAULT_ARCHITECTURE_FITNESS_POLICY } from "./architectureFitnessTypes.js";
 import type {
@@ -14,13 +27,19 @@ export type {
   VerificationArchitectureFitnessSnapshot,
   VerificationDependencyCycle,
   VerificationEscapeHatchFinding,
-  VerificationEscapeHatchKind,
   VerificationFileComplexityMetrics,
 } from "./architectureFitnessTypes.js";
-export {
-  DEFAULT_ARCHITECTURE_FITNESS_POLICY,
-  VERIFICATION_ESCAPE_HATCH_KINDS,
-} from "./architectureFitnessTypes.js";
+export { DEFAULT_ARCHITECTURE_FITNESS_POLICY } from "./architectureFitnessTypes.js";
+
+export type VerificationSourcePosition = UnifiedSourcePosition;
+export type VerificationDiagnosticCategory = UnifiedDiagnosticCategory;
+export type VerificationTypeDiagnostic = UnifiedDiagnostic;
+export type VerificationDiagnosticsSummary = UnifiedDiagnosticsSummary;
+export type VerificationDiagnosticsSnapshot = UnifiedDiagnosticsSnapshot;
+export type VerificationExportCategory = UnifiedPublicExportCategory;
+export type VerificationPublicApiExportEntry = UnifiedPublicApiExportEntry;
+export type VerificationCompilerFingerprint = UnifiedAnalyzerConfigFingerprint;
+export type VerificationPublicApiSnapshot = UnifiedPublicApiSnapshot;
 
 export type VerificationGateId =
   | "typecheck"
@@ -28,13 +47,7 @@ export type VerificationGateId =
   | "architecture_fitness"
   | "project_tests";
 
-export type GateStatus =
-  | "passed"
-  | "failed"
-  | "skipped"
-  | "needs_approval"
-  | "inconclusive";
-
+export type GateStatus = "passed" | "failed" | "skipped" | "needs_approval" | "inconclusive";
 export type VerificationDecision =
   | "safe_to_commit"
   | "blocked"
@@ -43,32 +56,15 @@ export type VerificationDecision =
 
 export type GateReasonCode =
   | "PASSED"
-  | "BASELINE_ERRORS_DISCLOSED"
-  | "NEW_TYPE_ERRORS"
-  | "STANDALONE_TYPE_ERRORS"
-  | "DIAGNOSTICS_UNAVAILABLE"
-  | "NO_BASELINE_SNAPSHOT"
-  | "PUBLIC_API_ENTRY_NOT_FOUND"
-  | "PUBLIC_API_UNAVAILABLE"
-  | "COMPILER_FINGERPRINT_MISMATCH"
-  | "BREAKING_PUBLIC_API_CHANGE"
-  | "PUBLIC_API_ADDED_EXPORTS"
-  | "ANTI_CHEAT_ESCAPE_HATCH_ADDED"
-  | "CYCLE_REGRESSION"
-  | "CYCLE_NOT_REDUCED"
-  | "COMPLEXITY_REGRESSION"
-  | "ARCHITECTURE_FITNESS_UNAVAILABLE"
-  | "NO_TEST_SCRIPT"
-  | "DEFAULT_NPM_PLACEHOLDER"
-  | "INVALID_PACKAGE_JSON"
-  | "EXECUTION_AUTHORIZATION_REQUIRED"
-  | "TEST_EXIT_NON_ZERO"
-  | "TEST_TIMEOUT"
-  | "TEST_ABORTED"
-  | "TEST_RUNNER_UNAVAILABLE"
-  | "WORKSPACE_BOUNDARY_ERROR"
-  | "SHORT_CIRCUITED"
-  | "GATE_UNEXPECTED_ERROR";
+  | "BASELINE_ERRORS_DISCLOSED" | "NEW_TYPE_ERRORS" | "STANDALONE_TYPE_ERRORS" | "DIAGNOSTICS_UNAVAILABLE"
+  | "NO_BASELINE_SNAPSHOT" | "PUBLIC_API_ENTRY_NOT_FOUND" | "PUBLIC_API_UNAVAILABLE"
+  | "COMPILER_FINGERPRINT_MISMATCH" | "BREAKING_PUBLIC_API_CHANGE" | "PUBLIC_API_ADDED_EXPORTS"
+  | "ANTI_CHEAT_ESCAPE_HATCH_ADDED" | "CYCLE_REGRESSION" | "CYCLE_NOT_REDUCED"
+  | "COMPLEXITY_REGRESSION" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
+  | "NO_TEST_RUNNER" | "DEFAULT_PLACEHOLDER" | "INVALID_PROJECT_MANIFEST"
+  | "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE" | "EXECUTION_AUTHORIZATION_REQUIRED"
+  | "TEST_EXIT_NON_ZERO" | "TEST_TIMEOUT" | "TEST_ABORTED" | "TEST_RUNNER_UNAVAILABLE"
+  | "WORKSPACE_BOUNDARY_ERROR" | "SHORT_CIRCUITED" | "GATE_UNEXPECTED_ERROR";
 
 export interface ExecutionAuthorization {
   readonly granted: true;
@@ -83,19 +79,10 @@ export interface GatePolicyRule {
 }
 
 export interface VerificationPolicy {
-  readonly gates: {
-    readonly typecheck: GatePolicyRule;
-    readonly public_api: GatePolicyRule;
-    readonly architecture_fitness: GatePolicyRule;
-    readonly project_tests: GatePolicyRule;
-  };
+  readonly gates: Readonly<Record<VerificationGateId, GatePolicyRule>>;
   readonly failFast: boolean;
-  readonly typecheck: {
-    readonly failOnBaselineErrors: boolean;
-  };
-  readonly publicApi: {
-    readonly failOnAddedExports: boolean;
-  };
+  readonly typecheck: { readonly failOnBaselineErrors: boolean };
+  readonly publicApi: { readonly failOnAddedExports: boolean };
   readonly architectureFitness: ArchitectureFitnessGatePolicy;
   readonly projectTests: {
     readonly timeoutMs: number;
@@ -113,12 +100,8 @@ export const DEFAULT_REFACTOR_VERIFICATION_POLICY: VerificationPolicy = {
     project_tests: { enabled: true, required: true },
   },
   failFast: false,
-  typecheck: {
-    failOnBaselineErrors: false,
-  },
-  publicApi: {
-    failOnAddedExports: false,
-  },
+  typecheck: { failOnBaselineErrors: false },
+  publicApi: { failOnAddedExports: false },
   architectureFitness: DEFAULT_ARCHITECTURE_FITNESS_POLICY,
   projectTests: {
     timeoutMs: 60_000,
@@ -143,61 +126,6 @@ export const VERIFICATION_LIMITATIONS: readonly string[] = [
   "Subprocess execution isolates environment variables and bounds output/time, but is not an OS-level security sandbox.",
 ];
 
-export interface VerificationSourcePosition {
-  readonly line: number;
-  readonly column: number;
-}
-
-export type VerificationDiagnosticCategory =
-  | "error"
-  | "warning"
-  | "suggestion"
-  | "message";
-
-export interface VerificationTypeDiagnostic {
-  readonly code: number;
-  readonly category: VerificationDiagnosticCategory;
-  readonly message: string;
-  readonly file: WorkspacePath | null;
-  readonly position: VerificationSourcePosition | null;
-}
-
-export interface VerificationDiagnosticsSummary {
-  readonly total: number;
-  readonly errorCount: number;
-  readonly warningCount: number;
-  readonly suggestionCount: number;
-  readonly messageCount: number;
-}
-
-export interface VerificationDiagnosticsSnapshot {
-  readonly summary: VerificationDiagnosticsSummary;
-  readonly diagnostics: readonly VerificationTypeDiagnostic[];
-}
-
-export type VerificationExportCategory = "value" | "type" | "value-and-type";
-
-export interface VerificationPublicApiExportEntry {
-  readonly entryFile: WorkspacePath;
-  readonly name: string;
-  readonly category: VerificationExportCategory;
-  readonly signature: string;
-}
-
-export interface VerificationCompilerFingerprint {
-  readonly hash: string;
-  readonly options: object;
-}
-
-export interface VerificationPublicApiSnapshot {
-  readonly schemaVersion: "1.0";
-  readonly entryFiles: readonly WorkspacePath[];
-  readonly typeScriptVersion: string;
-  readonly compilerOptionsFingerprint: VerificationCompilerFingerprint;
-  readonly exportCount: number;
-  readonly exports: readonly VerificationPublicApiExportEntry[];
-}
-
 export interface TypeCheckDiffResult {
   readonly mode: "diff" | "standalone";
   readonly baselineErrorCount: number | null;
@@ -218,11 +146,13 @@ export interface PublicApiExportChange {
 }
 
 export interface CompilerMismatchInfo {
-  readonly baselineTypeScriptVersion: string;
-  readonly candidateTypeScriptVersion: string;
+  readonly baselineLanguageId: LanguageId;
+  readonly candidateLanguageId: LanguageId;
+  readonly baselineAnalyzer: UnifiedAnalyzerInfo;
+  readonly candidateAnalyzer: UnifiedAnalyzerInfo;
   readonly baselineFingerprintHash: string;
   readonly candidateFingerprintHash: string;
-  readonly changedCompilerOptions: readonly string[];
+  readonly changedConfigOptions: readonly string[];
 }
 
 export interface PublicApiDiffResult {
@@ -315,20 +245,22 @@ export interface DecisionAggregationResult {
   readonly optionalCaveats: readonly string[];
 }
 
+export interface VerificationReportSummary {
+  readonly totalGates: number;
+  readonly passed: number;
+  readonly failed: number;
+  readonly skipped: number;
+  readonly needsApproval: number;
+  readonly inconclusive: number;
+}
+
 export interface VerificationReport {
   readonly schemaVersion: "1.0";
   readonly decision: VerificationDecision;
   readonly decisionReason: string;
   readonly policy: VerificationPolicy;
   readonly gates: readonly VerificationGateReport[];
-  readonly summary: {
-    readonly totalGates: number;
-    readonly passed: number;
-    readonly failed: number;
-    readonly skipped: number;
-    readonly needsApproval: number;
-    readonly inconclusive: number;
-  };
+  readonly summary: VerificationReportSummary;
   readonly actionableFeedback: readonly VerificationFeedbackItem[];
   readonly limitations: readonly string[];
 }

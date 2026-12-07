@@ -236,6 +236,8 @@ function createFakeWorkflow(opts: {
     descriptor: {
       workspaceId: "ws_m11",
       name: "demo",
+      projects: [],
+      unmanagedPaths: [],
       tsconfigPath: TSCONFIG,
       revision: { kind: "git", value: BASE_SHA, dirty: false, gitScope: "repo-root" },
       submodulePaths: opts.submodulePaths ?? [],

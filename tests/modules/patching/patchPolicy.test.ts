@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createTypeScriptPatchSupport } from "../../../src/languages/typescript/public.js";
 import {
-  isTestFilePath,
   resolveEffectiveBlastRadiusPolicy,
   serializePatchPlanForFingerprint,
   validatePatchPolicyAndBlastRadius,
@@ -12,6 +12,11 @@ import {
 } from "../../../src/modules/patching/domain/patchTypes.js";
 import type { PatchFileOperation } from "../../../src/modules/patching/domain/patchTypes.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
+import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
+
+const tsPatchSupport = createTypeScriptPatchSupport();
+const isTsTestFile = (filePath: WorkspacePath): boolean =>
+  tsPatchSupport.isTestFilePath(filePath, ".");
 
 function wp(raw: string) {
   const result = createWorkspacePath(raw);
@@ -22,17 +27,17 @@ function wp(raw: string) {
 }
 
 describe("patchPolicy", () => {
-  it("classifies test file paths deterministically", () => {
-    expect(isTestFilePath(wp("tests/unit/a.ts"))).toBe(true);
-    expect(isTestFilePath(wp("__tests__/a.ts"))).toBe(true);
-    expect(isTestFilePath(wp("src/__tests__/a.ts"))).toBe(true);
-    expect(isTestFilePath(wp("src/foo.test.ts"))).toBe(true);
-    expect(isTestFilePath(wp("src/foo.spec.tsx"))).toBe(true);
-    expect(isTestFilePath(wp("src/foo.test.mjs"))).toBe(true);
-    expect(isTestFilePath(wp("src/foo.spec.cts"))).toBe(true);
-    expect(isTestFilePath(wp("src/service.ts"))).toBe(false);
-    expect(isTestFilePath(wp("src/testingHelper.ts"))).toBe(false);
-    expect(isTestFilePath(wp("src/testData.json"))).toBe(false);
+  it("classifies TypeScript test file paths deterministically via injected syntax support", () => {
+    expect(isTsTestFile(wp("tests/unit/a.ts"))).toBe(true);
+    expect(isTsTestFile(wp("__tests__/a.ts"))).toBe(true);
+    expect(isTsTestFile(wp("src/__tests__/a.ts"))).toBe(true);
+    expect(isTsTestFile(wp("src/foo.test.ts"))).toBe(true);
+    expect(isTsTestFile(wp("src/foo.spec.tsx"))).toBe(true);
+    expect(isTsTestFile(wp("src/foo.test.mjs"))).toBe(true);
+    expect(isTsTestFile(wp("src/foo.spec.cts"))).toBe(true);
+    expect(isTsTestFile(wp("src/service.ts"))).toBe(false);
+    expect(isTsTestFile(wp("src/testingHelper.ts"))).toBe(false);
+    expect(isTsTestFile(wp("src/testData.json"))).toBe(false);
   });
 
   it("enforces blast radius caps (maxFiles, maxTotalChangedLines, and absolute hard ceilings)", () => {
@@ -51,7 +56,12 @@ describe("patchPolicy", () => {
       content: "export const x = 1;\n",
     }));
     const filesResult = validatePatchPolicyAndBlastRadius(
-      { mode: "refactor", intent: "split_module", operations: tooManyFiles },
+      {
+        mode: "refactor",
+        intent: "split_module",
+        operations: tooManyFiles,
+        isTestFilePath: isTsTestFile,
+      },
       DEFAULT_PATCH_BLAST_RADIUS_POLICY,
     );
     expect(filesResult.ok).toBe(false);
@@ -64,6 +74,7 @@ describe("patchPolicy", () => {
         mode: "refactor",
         intent: "general_refactor",
         operations: [{ kind: "create", path: wp("src/a.ts"), content: "export const a = 1;\n" }],
+        isTestFilePath: isTsTestFile,
         totalChangedLines: DEFAULT_PATCH_BLAST_RADIUS_POLICY.maxTotalChangedLines + 1,
       },
       DEFAULT_PATCH_BLAST_RADIUS_POLICY,
@@ -89,6 +100,7 @@ describe("patchPolicy", () => {
         mode: "lock_behavior",
         intent: "add_characterization_tests",
         operations: [{ kind: "create", path: wp("src/service.ts"), content: "export const x = 1;\n" }],
+        isTestFilePath: isTsTestFile,
       },
       policyRes.value,
     );
@@ -104,6 +116,7 @@ describe("patchPolicy", () => {
         operations: [
           { kind: "create", path: wp("tests/lock.test.ts"), content: "export const t = 1;\n" },
         ],
+        isTestFilePath: isTsTestFile,
       },
       policyRes.value,
     );
@@ -119,6 +132,7 @@ describe("patchPolicy", () => {
         mode: "refactor",
         intent: "general_refactor",
         operations: [{ kind: "create", path: wp("tests/foo.test.ts"), content: "" }],
+        isTestFilePath: isTsTestFile,
       },
       DEFAULT_PATCH_BLAST_RADIUS_POLICY,
     );
@@ -132,6 +146,7 @@ describe("patchPolicy", () => {
         mode: "refactor",
         intent: "split_module",
         operations: [{ kind: "delete", path: wp("src/old.ts"), expectedBeforeFingerprint: "abc" }],
+        isTestFilePath: isTsTestFile,
       },
       DEFAULT_PATCH_BLAST_RADIUS_POLICY,
     );
@@ -150,6 +165,7 @@ describe("patchPolicy", () => {
           { kind: "create", path: wp("src/Service.ts"), content: "export const a = 1;\n" },
           { kind: "create", path: wp("src/service.ts"), content: "export const b = 2;\n" },
         ],
+        isTestFilePath: isTsTestFile,
       },
       DEFAULT_PATCH_BLAST_RADIUS_POLICY,
     );

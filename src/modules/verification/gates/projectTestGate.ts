@@ -1,6 +1,10 @@
+import path from "node:path";
+import type { ProjectTestCommandSpec } from "../../../languages/contracts/public.js";
+import { resolveProjectRoot } from "../../../platform/fs/projectRootResolver.js";
 import { createWorkspaceBoundary } from "../../../platform/fs/workspaceBoundary.js";
 import { getMinimalAllowedEnvKeys } from "../../../platform/process/envSanitizer.js";
 import { runProcess } from "../../../platform/process/runProcess.js";
+import type { ProjectRootPath } from "../../../shared/languageId.js";
 import { isValidExecutionAuthorization } from "../domain/aggregateDecision.js";
 import type {
   ExecutionAuthorization,
@@ -11,77 +15,56 @@ import type {
   VerificationGateReport,
   VerificationPolicy,
 } from "../domain/verificationTypes.js";
+import { createFallbackDetails } from "../gateFallbacks.js";
 import type {
   ControlledProcessError,
   ControlledProcessResult,
   ProcessRunnerPort,
+  ProjectTestCommandResolverPort,
 } from "../ports.js";
-import {
-  inspectPackageTestScript,
-  resolveDefaultNpmCommand,
-  sanitizeWorkspaceOutput,
-} from "./projectTestScriptInspector.js";
-import type { NpmCommandSpec } from "./projectTestScriptInspector.js";
-
-export type { NpmCommandSpec } from "./projectTestScriptInspector.js";
-export { resolveDefaultNpmCommand } from "./projectTestScriptInspector.js";
 
 export interface ProjectTestGateInput {
   readonly workspacePath: string;
+  readonly projectRootPath?: ProjectRootPath;
+  readonly testCommandResolver: ProjectTestCommandResolverPort;
   readonly policy: VerificationPolicy["projectTests"];
   readonly authorization?: ExecutionAuthorization;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly processRunner?: ProcessRunnerPort;
-  readonly resolveNpmCommand?: () => NpmCommandSpec | null;
 }
 
-const DEFAULT_PROCESS_RUNNER: ProcessRunnerPort = {
-  run: (options) => runProcess(options),
-};
+const DEFAULT_PROCESS_RUNNER: ProcessRunnerPort = { run: (options) => runProcess(options) };
 
-function buildStaticReport(params: {
-  readonly status: GateStatus;
-  readonly reasonCode: GateReasonCode;
-  readonly summary: string;
-  readonly scriptPresent: boolean;
-  readonly testScript: string | null;
-  readonly authorized: boolean;
-  readonly durationMs: number;
-  readonly warnings?: readonly string[];
-}): VerificationGateReport {
-  const details: ProjectTestGateDetails = {
-    kind: "project_tests",
-    scriptPresent: params.scriptPresent,
-    testScript: params.testScript,
-    authorized: params.authorized,
-    commandDisplay: null,
-    exitCode: null,
-    signal: null,
-    terminationReason: null,
-    timedOut: false,
-    durationMs: null,
-    stdoutTruncated: false,
-    stderrTruncated: false,
-    stdoutSummary: "",
-    stderrSummary: "",
-    environmentFingerprint: null,
-  };
-  return {
-    gateId: "project_tests",
-    status: params.status,
-    reasonCode: params.reasonCode,
-    summary: params.summary,
-    durationMs: params.durationMs,
-    warnings: params.warnings ?? [],
-    details,
-  };
+function sanitizeOutputRoots(text: string, roots: readonly string[], maxChars: number): string {
+  let sanitized = text;
+  for (const root of roots) {
+    if (root.length === 0) continue;
+    const posixRoot = root.split(path.sep).join("/");
+    sanitized = sanitized.split(root).join("<workspace>");
+    if (posixRoot !== root) sanitized = sanitized.split(posixRoot).join("<workspace>");
+  }
+  const limit = Math.max(0, maxChars);
+  return sanitized.length <= limit ? sanitized : `${sanitized.slice(0, limit)}\n...[truncated]`;
+}
+
+function makeDetails(overrides: Partial<ProjectTestGateDetails>): ProjectTestGateDetails {
+  return { ...(createFallbackDetails("project_tests") as ProjectTestGateDetails), ...overrides };
+}
+
+function buildStaticReport(
+  status: GateStatus,
+  reasonCode: GateReasonCode,
+  summary: string,
+  durationMs: number,
+  detailOverrides: Partial<ProjectTestGateDetails> = {},
+): VerificationGateReport {
+  return { gateId: "project_tests", status, reasonCode, summary, durationMs, warnings: [], details: makeDetails(detailOverrides) };
 }
 
 function mapProcessErrorReport(
   error: ControlledProcessError,
-  testScript: string,
-  commandDisplay: string,
+  spec: ProjectTestCommandSpec,
   envFingerprint: ProjectTestEnvironmentFingerprint,
   durationMs: number,
 ): VerificationGateReport {
@@ -91,32 +74,21 @@ function mapProcessErrorReport(
       : error.code === "INVALID_ENV_OVERRIDE"
         ? "GATE_UNEXPECTED_ERROR"
         : "TEST_RUNNER_UNAVAILABLE";
-
-  return {
-    gateId: "project_tests",
-    status: "inconclusive",
+  return buildStaticReport(
+    "inconclusive",
     reasonCode,
-    summary: `Project tests could not be executed [${error.code}]: ${error.message}`,
+    `Project tests could not be executed [${error.code}]: ${error.message}`,
     durationMs,
-    warnings: [],
-    details: {
-      kind: "project_tests",
+    {
       scriptPresent: true,
-      testScript,
+      testScript: spec.runnerLabel,
       authorized: true,
-      commandDisplay,
-      exitCode: null,
-      signal: null,
+      commandDisplay: spec.display,
       terminationReason: error.code === "ALREADY_ABORTED" ? "aborted" : null,
-      timedOut: false,
       durationMs,
-      stdoutTruncated: false,
-      stderrTruncated: false,
-      stdoutSummary: "",
-      stderrSummary: "",
       environmentFingerprint: envFingerprint,
     },
-  };
+  );
 }
 
 function classifyProcessOutcome(output: ControlledProcessResult): {
@@ -124,62 +96,74 @@ function classifyProcessOutcome(output: ControlledProcessResult): {
   readonly reasonCode: GateReasonCode;
   readonly summary: string;
 } {
+  const ms = `${String(output.durationMs)}ms`;
   if (output.timedOut) {
-    return {
-      status: "failed",
-      reasonCode: "TEST_TIMEOUT",
-      summary: `Project tests timed out after ${String(output.durationMs)}ms and the process tree was terminated.`,
-    };
+    return { status: "failed", reasonCode: "TEST_TIMEOUT", summary: `Project tests timed out after ${ms} and the process tree was terminated.` };
   }
   if (output.aborted) {
-    return {
-      status: "inconclusive",
-      reasonCode: "TEST_ABORTED",
-      summary: `Project tests were aborted after ${String(output.durationMs)}ms.`,
-    };
+    return { status: "inconclusive", reasonCode: "TEST_ABORTED", summary: `Project tests were aborted after ${ms}.` };
   }
   if (output.exitCode === 0) {
-    return {
-      status: "passed",
-      reasonCode: "PASSED",
-      summary: `Project tests passed (exit code 0 in ${String(output.durationMs)}ms).`,
-    };
+    return { status: "passed", reasonCode: "PASSED", summary: `Project tests passed (exit code 0 in ${ms}).` };
   }
-  return {
-    status: "failed",
-    reasonCode: "TEST_EXIT_NON_ZERO",
-    summary: `Project tests failed with exit code ${String(output.exitCode ?? "null")} in ${String(output.durationMs)}ms.`,
-  };
+  return { status: "failed", reasonCode: "TEST_EXIT_NON_ZERO", summary: `Project tests failed with exit code ${String(output.exitCode ?? "null")} in ${ms}.` };
 }
 
-function mapProcessOutputReport(params: {
-  readonly output: ControlledProcessResult;
-  readonly testScript: string;
-  readonly commandDisplay: string;
-  readonly canonicalRoot: string;
-  readonly summaryMaxChars: number;
-  readonly envFingerprint: ProjectTestEnvironmentFingerprint;
-  readonly totalDurationMs: number;
-}): VerificationGateReport {
-  const { output } = params;
-  const outcome = classifyProcessOutcome(output);
-  const warnings = output.outputTruncated
-    ? ["Subprocess output exceeded configured byte cap and was truncated."]
-    : [];
+async function executeAuthorizedTests(
+  input: ProjectTestGateInput,
+  sanitizeRoots: readonly string[],
+  spec: ProjectTestCommandSpec,
+  startedAt: number,
+): Promise<VerificationGateReport> {
+  const mergedEnvOverrides: Record<string, string> = {
+    CI: "true",
+    NO_COLOR: "1",
+    ...(input.envOverrides ?? {}),
+  };
+  const allowedEnvKeys = [
+    ...new Set([...getMinimalAllowedEnvKeys(), ...(spec.extraAllowedEnvKeys ?? [])]),
+  ];
+  const envFingerprint: ProjectTestEnvironmentFingerprint = {
+    platform: process.platform,
+    nodeVersion: process.version,
+    allowedEnvKeys,
+    overrideEnvKeys: Object.keys(mergedEnvOverrides).sort(),
+  };
 
+  const runner = input.processRunner ?? DEFAULT_PROCESS_RUNNER;
+  const runResult = await runner.run({
+    command: spec.command,
+    args: spec.args,
+    cwd: spec.cwdAbs,
+    timeoutMs: input.policy.timeoutMs,
+    maxStdoutBytes: input.policy.maxStdoutBytes,
+    maxStderrBytes: input.policy.maxStderrBytes,
+    envOverrides: mergedEnvOverrides,
+    ...(spec.extraAllowedEnvKeys !== undefined ? { extraAllowedEnvKeys: spec.extraAllowedEnvKeys } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+
+  const elapsed = Date.now() - startedAt;
+  if (!runResult.ok) {
+    return mapProcessErrorReport(runResult.error, spec, envFingerprint, elapsed);
+  }
+
+  const output = runResult.value;
+  const outcome = classifyProcessOutcome(output);
   return {
     gateId: "project_tests",
     status: outcome.status,
     reasonCode: outcome.reasonCode,
     summary: outcome.summary,
-    durationMs: params.totalDurationMs,
-    warnings,
-    details: {
-      kind: "project_tests",
+    durationMs: elapsed,
+    warnings: output.outputTruncated
+      ? ["Subprocess output exceeded configured byte cap and was truncated."]
+      : [],
+    details: makeDetails({
       scriptPresent: true,
-      testScript: params.testScript,
+      testScript: spec.runnerLabel,
       authorized: true,
-      commandDisplay: params.commandDisplay,
+      commandDisplay: spec.display,
       exitCode: output.exitCode,
       signal: output.signal,
       terminationReason: output.terminationReason,
@@ -187,165 +171,71 @@ function mapProcessOutputReport(params: {
       durationMs: output.durationMs,
       stdoutTruncated: output.stdoutTruncated,
       stderrTruncated: output.stderrTruncated,
-      stdoutSummary: sanitizeWorkspaceOutput(output.stdout, params.canonicalRoot, params.summaryMaxChars),
-      stderrSummary: sanitizeWorkspaceOutput(output.stderr, params.canonicalRoot, params.summaryMaxChars),
-      environmentFingerprint: params.envFingerprint,
-    },
+      stdoutSummary: sanitizeOutputRoots(output.stdout, sanitizeRoots, input.policy.summaryMaxChars),
+      stderrSummary: sanitizeOutputRoots(output.stderr, sanitizeRoots, input.policy.summaryMaxChars),
+      environmentFingerprint: envFingerprint,
+    }),
   };
-}
-
-async function executeAuthorizedTests(params: {
-  readonly input: ProjectTestGateInput;
-  readonly canonicalRoot: string;
-  readonly testScript: string;
-  readonly npmSpec: NpmCommandSpec;
-  readonly startedAt: number;
-}): Promise<VerificationGateReport> {
-  const mergedEnvOverrides: Record<string, string> = {
-    CI: "true",
-    NO_COLOR: "1",
-    ...(params.input.envOverrides ?? {}),
-  };
-  const envFingerprint: ProjectTestEnvironmentFingerprint = {
-    platform: process.platform,
-    nodeVersion: process.version,
-    allowedEnvKeys: [...getMinimalAllowedEnvKeys()],
-    overrideEnvKeys: Object.keys(mergedEnvOverrides).sort(),
-  };
-
-  const runner = params.input.processRunner ?? DEFAULT_PROCESS_RUNNER;
-  const runResult = await runner.run({
-    command: params.npmSpec.command,
-    args: params.npmSpec.args,
-    cwd: params.canonicalRoot,
-    timeoutMs: params.input.policy.timeoutMs,
-    maxStdoutBytes: params.input.policy.maxStdoutBytes,
-    maxStderrBytes: params.input.policy.maxStderrBytes,
-    envOverrides: mergedEnvOverrides,
-    ...(params.input.signal !== undefined ? { signal: params.input.signal } : {}),
-  });
-
-  const elapsed = Date.now() - params.startedAt;
-  if (!runResult.ok) {
-    return mapProcessErrorReport(
-      runResult.error,
-      params.testScript,
-      params.npmSpec.display,
-      envFingerprint,
-      elapsed,
-    );
-  }
-
-  return mapProcessOutputReport({
-    output: runResult.value,
-    testScript: params.testScript,
-    commandDisplay: params.npmSpec.display,
-    canonicalRoot: params.canonicalRoot,
-    summaryMaxChars: params.input.policy.summaryMaxChars,
-    envFingerprint,
-    totalDurationMs: elapsed,
-  });
-}
-
-type WorkspaceScriptResolution =
-  | { readonly ok: true; readonly canonicalRoot: string; readonly script: string }
-  | { readonly ok: false; readonly report: VerificationGateReport };
-
-function resolveWorkspaceTestScript(
-  workspacePath: string,
-  startedAt: number,
-): WorkspaceScriptResolution {
-  const boundaryResult = createWorkspaceBoundary(workspacePath);
-  if (!boundaryResult.ok) {
-    return {
-      ok: false,
-      report: buildStaticReport({
-        status: "inconclusive",
-        reasonCode: "WORKSPACE_BOUNDARY_ERROR",
-        summary: `Workspace boundary validation failed [${boundaryResult.error.code}]: ${boundaryResult.error.message}`,
-        scriptPresent: false,
-        testScript: null,
-        authorized: false,
-        durationMs: Date.now() - startedAt,
-      }),
-    };
-  }
-
-  const boundary = boundaryResult.value;
-  const pkgResolved = boundary.resolveInside("package.json");
-  if (!pkgResolved.ok) {
-    return {
-      ok: false,
-      report: buildStaticReport({
-        status: "inconclusive",
-        reasonCode: "WORKSPACE_BOUNDARY_ERROR",
-        summary: `package.json boundary check failed [${pkgResolved.error.code}]: ${pkgResolved.error.message}`,
-        scriptPresent: false,
-        testScript: null,
-        authorized: false,
-        durationMs: Date.now() - startedAt,
-      }),
-    };
-  }
-
-  const inspection = inspectPackageTestScript(boundary.canonicalRoot, pkgResolved.value.absolutePath);
-  if (inspection.kind !== "script") {
-    return {
-      ok: false,
-      report: buildStaticReport({
-        status: inspection.kind === "skipped" ? "skipped" : "inconclusive",
-        reasonCode: inspection.reasonCode,
-        summary: inspection.message,
-        scriptPresent: false,
-        testScript: null,
-        authorized: false,
-        durationMs: Date.now() - startedAt,
-      }),
-    };
-  }
-
-  return { ok: true, canonicalRoot: boundary.canonicalRoot, script: inspection.script };
 }
 
 export async function runProjectTestGate(
   input: ProjectTestGateInput,
 ): Promise<VerificationGateReport> {
   const startedAt = Date.now();
-  const scriptResolution = resolveWorkspaceTestScript(input.workspacePath, startedAt);
-  if (!scriptResolution.ok) {
-    return scriptResolution.report;
+  const boundaryResult = createWorkspaceBoundary(input.workspacePath);
+  if (!boundaryResult.ok) {
+    return buildStaticReport(
+      "inconclusive",
+      "WORKSPACE_BOUNDARY_ERROR",
+      `Workspace boundary validation failed [${boundaryResult.error.code}]: ${boundaryResult.error.message}`,
+      Date.now() - startedAt,
+    );
+  }
+
+  const projectRootResult = resolveProjectRoot(
+    boundaryResult.value.canonicalRoot,
+    input.projectRootPath ?? ".",
+  );
+  if (!projectRootResult.ok) {
+    return buildStaticReport(
+      "inconclusive",
+      "WORKSPACE_BOUNDARY_ERROR",
+      `Project root boundary validation failed [${projectRootResult.error.code}]: ${projectRootResult.error.message}`,
+      Date.now() - startedAt,
+    );
+  }
+
+  const resolution = await input.testCommandResolver({
+    workspaceRootAbs: boundaryResult.value.canonicalRoot,
+    projectRootAbs: projectRootResult.value,
+  });
+  if (resolution.kind !== "command") {
+    return buildStaticReport(
+      resolution.kind === "skipped" ? "skipped" : "inconclusive",
+      resolution.reasonCode,
+      resolution.message,
+      Date.now() - startedAt,
+      {
+        scriptPresent: resolution.reasonCode === "TEST_RUNNER_UNAVAILABLE",
+        authorized: isValidExecutionAuthorization(input.authorization),
+      },
+    );
   }
 
   if (!isValidExecutionAuthorization(input.authorization)) {
-    return buildStaticReport({
-      status: "needs_approval",
-      reasonCode: "EXECUTION_AUTHORIZATION_REQUIRED",
-      summary: `Execution approval required before running target project test script ('${scriptResolution.script}'). Pass --allow-exec or provide explicit ExecutionAuthorization.`,
-      scriptPresent: true,
-      testScript: scriptResolution.script,
-      authorized: false,
-      durationMs: Date.now() - startedAt,
-    });
+    return buildStaticReport(
+      "needs_approval",
+      "EXECUTION_AUTHORIZATION_REQUIRED",
+      `Execution approval required before running project test command ('${resolution.spec.runnerLabel}'). Pass --allow-exec or provide explicit ExecutionAuthorization.`,
+      Date.now() - startedAt,
+      { scriptPresent: true, testScript: resolution.spec.runnerLabel },
+    );
   }
 
-  const npmSpec = (input.resolveNpmCommand ?? resolveDefaultNpmCommand)();
-  if (npmSpec === null) {
-    return buildStaticReport({
-      status: "inconclusive",
-      reasonCode: "TEST_RUNNER_UNAVAILABLE",
-      summary: "Could not locate npm-cli.js or a safe npm executable to run project tests without a shell.",
-      scriptPresent: true,
-      testScript: scriptResolution.script,
-      authorized: true,
-      durationMs: Date.now() - startedAt,
-    });
-  }
-
-  return executeAuthorizedTests({
+  return executeAuthorizedTests(
     input,
-    canonicalRoot: scriptResolution.canonicalRoot,
-    testScript: scriptResolution.script,
-    npmSpec,
+    [projectRootResult.value, boundaryResult.value.canonicalRoot],
+    resolution.spec,
     startedAt,
-  });
+  );
 }

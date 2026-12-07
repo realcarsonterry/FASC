@@ -7,6 +7,7 @@ import type {
 } from "../../modules/analysis/public.js";
 import type {
   ProcessRunnerPort,
+  ProjectTestCommandResolverPort,
   RunVerificationPipelineInput,
   VerificationReport,
 } from "../../modules/verification/public.js";
@@ -37,6 +38,7 @@ export interface VerifyAnalysisSessionFactoryPort {
 
 export interface VerifyPipelineRunnerPort {
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;
+  readonly testCommandResolver?: ProjectTestCommandResolverPort;
   readonly processRunner?: ProcessRunnerPort;
 }
 

@@ -55,7 +55,10 @@ async function beginTransactionImpl(
   managedTempRootOption: string | undefined,
   input: BeginTransactionInput,
 ): Promise<Result<SandboxTransaction, SandboxError>> {
-  const strategyPlan = validateDependencyStrategy(input.dependencyStrategy);
+  const strategyPlan = validateDependencyStrategy(input.dependencyStrategy, {
+    ...(input.ecosystem !== undefined ? { ecosystem: input.ecosystem } : {}),
+    ...(input.projectRootPath !== undefined ? { projectRootPath: input.projectRootPath } : {}),
+  });
   if (!strategyPlan.ok) {
     return strategyPlan;
   }

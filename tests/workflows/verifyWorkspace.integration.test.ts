@@ -1,6 +1,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApplication } from "../../src/composition/createApplication.js";
+import { createTypeScriptProjectDetector } from "../../src/languages/typescript/public.js";
 import { openAnalysisSession } from "../../src/modules/analysis/public.js";
 import { runVerificationPipeline } from "../../src/modules/verification/public.js";
 import { inspectWorkspace } from "../../src/modules/workspace/public.js";
@@ -51,8 +52,9 @@ describe("workflows/verify-workspace integration", () => {
 
   it("disposes AnalysisSession cleanly without masking primary errors", async () => {
     let disposedCount = 0;
+    const tsDetector = createTypeScriptProjectDetector();
     const ports: VerifyWorkspacePorts = {
-      inspectWorkspace,
+      inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
       runVerificationPipeline,
       openAnalysisSession: (input) => {
         const opened = openAnalysisSession(input);

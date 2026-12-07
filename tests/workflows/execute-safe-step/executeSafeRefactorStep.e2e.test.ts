@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../../src/adapters/cli/runCli.js";
 import { createApplication } from "../../../src/composition/createApplication.js";
+import {
+  TYPESCRIPT_LANGUAGE_ID,
+  createTypeScriptProjectDetector,
+  createTypeScriptVerificationSupport,
+} from "../../../src/languages/typescript/public.js";
 import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 import {
   applyTransformPlan,
@@ -15,6 +20,7 @@ import {
 import { createSandboxManager } from "../../../src/modules/sandbox/public.js";
 import { runVerificationPipeline } from "../../../src/modules/verification/public.js";
 import { inspectWorkspace } from "../../../src/modules/workspace/public.js";
+import { formatProjectUnitId } from "../../../src/shared/languageId.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
 import { createInMemoryEvidenceStore } from "../../../src/workflows/evidence/index.js";
@@ -246,8 +252,14 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
 
     const evidenceStore = createInMemoryEvidenceStore();
     const sandboxManager = createSandboxManager({ managedTempRoot });
+    const tsUnitId = formatProjectUnitId({ languageId: TYPESCRIPT_LANGUAGE_ID, rootPath: "." });
+    if (!tsUnitId.ok) {
+      throw new Error(tsUnitId.error.message);
+    }
+    const tsDetector = createTypeScriptProjectDetector();
+    const tsVerification = createTypeScriptVerificationSupport();
     const ports: ExecuteSafeRefactorPorts = {
-      inspectWorkspace,
+      inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
       openAnalysisSession,
       planMoveSymbol,
       planRenameSymbol,
@@ -264,6 +276,22 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
         }
         return applied;
       },
+      testCommandResolver: ({ workspaceRootAbs, projectRootAbs }) =>
+        tsVerification.resolveTestCommand({
+          workspaceRootAbs,
+          projectRootAbs,
+          projectUnit: {
+            projectId: tsUnitId.value,
+            language: TYPESCRIPT_LANGUAGE_ID,
+            ecosystem: "node",
+            displayName: "TypeScript (root)",
+            rootPath: ".",
+            configFiles: [],
+            sourceRoots: ["."],
+            manifestPath: null,
+            graphGranularity: "file",
+          },
+        }),
       sandboxManager,
       runVerificationPipeline,
       evidenceStore,

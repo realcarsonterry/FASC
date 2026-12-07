@@ -1,4 +1,3 @@
-export { isTestFilePath } from "./domain/patchPolicy.js";
 export {
   ABSOLUTE_MAX_PATCH_CHANGED_LINES,
   ABSOLUTE_MAX_PATCH_FILES,

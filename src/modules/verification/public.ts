@@ -6,17 +6,19 @@ export {
   aggregateVerificationDecision,
   isValidExecutionAuthorization,
 } from "./domain/aggregateDecision.js";
-export {
-  evaluateArchitectureFitnessDiff,
-  isVerificationTestFilePath,
-} from "./domain/architectureFitnessDiff.js";
+export { evaluateArchitectureFitnessDiff } from "./domain/architectureFitnessDiff.js";
+export { resolveEffectiveVerificationPolicy } from "./domain/capabilityPolicy.js";
+export type {
+  EffectiveVerificationPolicyResult,
+  PolicyDegradationNotice,
+  ResolvePolicyOptions,
+} from "./domain/capabilityPolicy.js";
 export { diffPublicApiSnapshots } from "./domain/publicApiDiff.js";
 export { diffTypeDiagnostics } from "./domain/typeCheckDiff.js";
 export {
   DEFAULT_ARCHITECTURE_FITNESS_POLICY,
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   STANDALONE_VERIFY_POLICY,
-  VERIFICATION_ESCAPE_HATCH_KINDS,
   VERIFICATION_LIMITATIONS,
 } from "./domain/verificationTypes.js";
 export type {
@@ -46,7 +48,6 @@ export type {
   VerificationDiagnosticsSnapshot,
   VerificationDiagnosticsSummary,
   VerificationEscapeHatchFinding,
-  VerificationEscapeHatchKind,
   VerificationExportCategory,
   VerificationFeedbackItem,
   VerificationFileComplexityMetrics,
@@ -62,8 +63,8 @@ export type {
 } from "./domain/verificationTypes.js";
 export { runArchitectureFitnessGate } from "./gates/architectureFitnessGate.js";
 export type { ArchitectureFitnessGateInput } from "./gates/architectureFitnessGate.js";
-export { resolveDefaultNpmCommand, runProjectTestGate } from "./gates/projectTestGate.js";
-export type { NpmCommandSpec, ProjectTestGateInput } from "./gates/projectTestGate.js";
+export { runProjectTestGate } from "./gates/projectTestGate.js";
+export type { ProjectTestGateInput } from "./gates/projectTestGate.js";
 export { runPublicApiGate } from "./gates/publicApiGate.js";
 export type { PublicApiGateInput } from "./gates/publicApiGate.js";
 export { runTypeCheckGate } from "./gates/typeCheckGate.js";
@@ -76,6 +77,8 @@ export type {
   GateProviderError,
   MaybePromise,
   ProcessRunnerPort,
+  ProjectTestCommandResolverInput,
+  ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
 } from "./ports.js";

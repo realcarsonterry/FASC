@@ -1,5 +1,4 @@
 import { evaluateArchitectureFitnessDiff } from "../domain/architectureFitnessDiff.js";
-import { createZeroEscapeHatchDeltas } from "../domain/architectureFitnessTypes.js";
 import type {
   ArchitectureFitnessGateDetails,
   ArchitectureFitnessGatePolicy,
@@ -28,7 +27,7 @@ function buildNonDiffReport(params: {
     baselineCycleCount: null,
     candidateCycleCount: params.candidateCycleCount,
     cycleDelta: null,
-    netEscapeHatchDeltas: createZeroEscapeHatchDeltas(),
+    netEscapeHatchDeltas: {},
     violations: [],
   };
   return {
