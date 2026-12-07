@@ -8,7 +8,7 @@
 
 ```text
 src/
-├── shared/                 # 极小值对象（WorkspacePath, SymbolId, Result），零外部依赖
+├── shared/                 # 极小值对象（WorkspacePath, SymbolId, LanguageId, ProjectUnitId, Result），零外部依赖
 ├── platform/               # 纯技术底座（无业务规则，可被多模块复用）
 │   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、原子写入
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
@@ -16,6 +16,9 @@ src/
 │   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
 │   ├── config/             # 客户端配置文件读写与备份
 │   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+├── languages/              # 多语言契约真相源与显式注册表（跨包仅允许经由 public.ts 访问）
+│   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实与 5+1 异步窄端口（仅依赖 shared/）
+│   └── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 ├── modules/                # 6 个高内聚业务模块（跨模块仅允许经由 public.ts 访问）
 │   ├── workspace/          # 工作区身份、健康检查、revision 指纹
 │   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown
@@ -40,13 +43,16 @@ src/
 |---|---|---|
 | 全局（`src/**`） | 单向无环依赖 | 任何循环依赖（含经由 `public.ts` 形成的隐式环） |
 | `src/shared/` | 仅限 `src/shared/` 内部 | `platform/`、`modules/`、`workflows/`、`adapters/`、`composition/`、所有 Node 内置模块与第三方 npm 包 |
-| `src/platform/` | `src/shared/`、`src/platform/`、Node 与基础设施依赖 | `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/` |
-| `src/modules/*/domain/` | `src/shared/`、同模块 `domain/` 纯逻辑 | `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`src/platform/`、`src/adapters/`、`src/composition/` |
-| `src/modules/<A>/` | 同模块内部文件、`src/shared/`、`src/platform/`、登记的单向 `src/modules/<B>/public.ts` | 任何跨模块 deep import（绕过 `public.ts`）、`src/workflows/`、`src/adapters/`、`src/composition/` |
-| `src/workflows/` | `src/shared/`、`src/modules/*/public.ts`（优先依赖窄端口；对 `refactoring`/`patching` 仅允许 `type-only` 导入） | `src/modules/*/<internal>`、`src/adapters/`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
-| `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对 `patching` 仅允许 `type-only` 导入） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
-| `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对 `patching` 仅允许 `type-only` 导入） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/composition/`、对 `modules/{refactoring,patching}/` 的非 `type-only` 运行期导入 |
-| `src/composition/` | 各层具体实现与 `public.ts`（唯一装配根） | 禁止循环依赖、禁止跨模块 deep import |
+| `src/platform/` | `src/shared/`、`src/platform/`、Node 与基础设施依赖 | `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/`、具体语言包 `src/languages/<lang>/` |
+| `src/languages/contracts/` | `src/shared/`、`src/languages/contracts/` | Node 内置模块、第三方包、`platform/`、`modules/`、`workflows/`、`adapters/`、`composition/` 及其他语言目录 |
+| `src/languages/registry/` | `src/shared/`、`src/languages/contracts/public.ts`、`src/languages/registry/` | 具体语言包、`contracts/` deep import、`platform/`、`modules/`、`workflows/`、`adapters/`、`composition/` |
+| `src/languages/<lang>/`（预留守卫） | `runtime/` 仅限自身/`shared/`/`platform/`/`contracts/public.ts`；非 `runtime/` 子域仅限同子域/`runtime/`/`shared/`/`platform/`/`contracts/public.ts` | `modules/`、`workflows/`、`adapters/`、`composition/`、跨语言包互导、同语言跨子域网状互导、`runtime/` 反向导入子域 |
+| `src/modules/*/domain/` | `src/shared/`、同模块 `domain/` 纯逻辑、`src/languages/contracts/public.ts`（仅 `type-only`） | `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`src/platform/`、`src/adapters/`、`src/composition/`、对 `contracts/public.ts` 的非 `type-only` 运行期导入 |
+| `src/modules/<A>/` | 同模块内部文件、`src/shared/`、`src/platform/`、`src/languages/contracts/public.ts`、登记的单向 `src/modules/<B>/public.ts` | 任何跨模块或 `languages/` deep import、具体语言包 `src/languages/<lang>/`、`src/workflows/`、`src/adapters/`、`src/composition/` |
+| `src/workflows/` | `src/shared/`、`src/languages/contracts/public.ts`、`src/modules/*/public.ts`（对写模块仅允许 `type-only` 导入） | `src/modules/*/<internal>`、`src/languages/<lang>/`、`src/adapters/`、`src/composition/`、对 `modules/{refactoring,patching}/` 与 `languages/*/transforms/` 的非 `type-only` 运行期导入 |
+| `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对写模块仅允许 `type-only` 导入） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/languages/<lang>/`、`src/composition/`、对 `modules/{refactoring,patching}/` 与 `languages/*/transforms/` 的非 `type-only` 运行期导入 |
+| `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对写模块仅允许 `type-only` 导入） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/languages/<lang>/`、`src/composition/`、对 `modules/{refactoring,patching}/` 与 `languages/*/transforms/` 的非 `type-only` 运行期导入 |
+| `src/composition/` | 各层具体实现与 `public.ts`（唯一装配根） | 禁止循环依赖、禁止跨模块与 `languages/` deep import |
 
 ### 已登记的跨模块单向依赖
 
@@ -161,7 +167,10 @@ flowchart LR
 ```
 
 - **已落地模块与算法说明**：
-  - `src/shared/`：`Result<T, E>`、品牌值对象 `WorkspacePath`（工作区相对 POSIX 路径）与 `SymbolId`（`sym:v1|<path>|<kind>|<name>[|<disambiguator>]`，零行号依赖、零外部依赖）。
+  - `src/shared/`：`Result<T, E>`、品牌值对象 `WorkspacePath`（工作区相对 POSIX 路径）、`LanguageId` / `ProjectUnitId` / `ProjectRootPath`、`ExecutionTier` / `GraphGranularity`、纯 POSIX 路径坐标辅助 `joinProjectRelativePath` / `isPathInsideProjectRoot`，以及向后兼容 `sym:v1` 的跨语言 `SymbolId`（`sym:v1|<path>|<kind>|<name>[|<disambiguator>]`，零行号依赖、零外部依赖）。
+  - `src/languages/`：
+    - `contracts/`（`capabilityTypes.ts`、`projectUnitTypes.ts`、`unifiedModelTypes.ts`、`rawAnalysisFacts.ts`、`languagePorts.ts` 与显式具名出口 `public.ts`）：全仓唯一跨语言只读 DTO、5 类标准逃生舱分类、能力矩阵与查询辅助、原始分析事实契约，以及 5+1 全异步正交窄端口（`ProjectDetectorPort`、`StaticAnalysisProviderPort`、`SyntaxAndPatchSupportPort`、`VerificationProviderPort`、`NativeTransformProviderPort` 与独立 `WorktreeDependencyProviderPort`），严格仅依赖 `src/shared/`；
+    - `registry/`（`languageRegistry.ts` 与显式具名出口 `public.ts`）：纯工厂 `createLanguageRegistry(adapters)`（零模块级可变状态、重复 `LanguageId` 与端口归属不一致 fail-closed 拒绝、确定性只读排序快照与结构化 `requireCapability` 校验），严格仅依赖 `src/shared/` 与 `src/languages/contracts/public.ts`。
   - `src/platform/`：
     - `fs/workspaceBoundary.ts` + `fs/retryFs.ts` + `fs/atomicWrite.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验、仅对瞬态锁错 `EBUSY`/`EPERM`/`ENOTEMPTY`/`EMFILE` 的有界指数退避重试、行尾检测与保真 `detectLineEnding`/`preserveLineEndings`、边界内安全删除 `deleteFileInBoundary`、同步/异步临时文件原子写入与 UTF-8 SHA-256 内容指纹）；
     - `process/`（`runProcess.ts` + `envSanitizer.ts` + `killProcessTree.ts` + `packageManagerRunner.ts`：`spawn(..., { shell: false })`、超时/AbortSignal 强杀整棵进程树、stdout/stderr 独立字节上限截断、最小环境变量白名单隔离、Windows 无 shell 包管理器安全入口解析）；

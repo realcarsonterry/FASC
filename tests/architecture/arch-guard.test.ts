@@ -278,7 +278,179 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(allowed.status, allowed.output).toBe(0);
   });
 
-  it("keeps AGENTS.md and ARCHITECTURE.md module and platform directory topologies in sync with src/", () => {
+  it("allows domain type-only imports from languages/contracts/public.ts while blocking runtime imports", () => {
+    const allowed = withTempWorkspace(
+      {
+        "src/languages/contracts/public.ts":
+          "export interface UnifiedDto { readonly id: string; }\nexport const VALUE = 1;\n",
+        "src/modules/analysis/domain/model.ts":
+          'import type { UnifiedDto } from "../../../languages/contracts/public.js";\nexport const idOf = (dto: UnifiedDto): string => dto.id;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(allowed.status, allowed.output).toBe(0);
+
+    const blocked = withTempWorkspace(
+      {
+        "src/languages/contracts/public.ts": "export const VALUE = 1;\n",
+        "src/modules/analysis/domain/model.ts":
+          'import { VALUE } from "../../../languages/contracts/public.js";\nexport const read = (): number => VALUE;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.output).toContain("domain-contracts-type-only");
+  });
+
+  it("enforces languages-contracts-purity and languages-registry-isolation", () => {
+    const contractsViolation = withTempWorkspace(
+      {
+        "src/languages/contracts/bad.ts":
+          'import fs from "node:fs";\nexport const ok = (p: string): boolean => fs.existsSync(p);\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(contractsViolation.status).not.toBe(0);
+    expect(contractsViolation.output).toContain("languages-contracts-purity");
+
+    const registryConcreteViolation = withTempWorkspace(
+      {
+        "src/languages/python/public.ts": "export const py = 'python';\n",
+        "src/languages/registry/reg.ts":
+          'import { py } from "../python/public.js";\nexport const list = [py];\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(registryConcreteViolation.status).not.toBe(0);
+    expect(registryConcreteViolation.output).toContain("languages-registry-isolation");
+
+    const registryDeepViolation = withTempWorkspace(
+      {
+        "src/languages/contracts/internal.ts": "export const k = 1;\n",
+        "src/languages/registry/reg.ts":
+          'import { k } from "../contracts/internal.js";\nexport const v = k;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(registryDeepViolation.status).not.toBe(0);
+    expect(registryDeepViolation.output).toContain("languages-registry-isolation");
+    expect(registryDeepViolation.output).toContain("no-languages-cross-pkg-deep-import");
+  });
+
+  it("enforces no-languages-deep-import, no-core-import-concrete-language, no-language-import-modules, and no-cross-language-import", () => {
+    const externalDeep = withTempWorkspace(
+      {
+        "src/languages/contracts/internal.ts": "export const x = 1;\n",
+        "src/workflows/demo/use.ts":
+          'import { x } from "../../languages/contracts/internal.js";\nexport const v = x;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(externalDeep.status).not.toBe(0);
+    expect(externalDeep.output).toContain("no-languages-deep-import");
+
+    const coreConcrete = withTempWorkspace(
+      {
+        "src/languages/python/public.ts": "export const py = 1;\n",
+        "src/modules/analysis/use.ts":
+          'import { py } from "../../languages/python/public.js";\nexport const v = py;\n',
+        "src/workflows/demo/use.ts":
+          'import { py } from "../../languages/python/public.js";\nexport const v = py;\n',
+        "src/adapters/cli/use.ts":
+          'import { py } from "../../languages/python/public.js";\nexport const v = py;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(coreConcrete.status).not.toBe(0);
+    expect(coreConcrete.output).toContain("no-core-import-concrete-language");
+
+    const compositionConcreteAllowed = withTempWorkspace(
+      {
+        "src/languages/python/public.ts": "export const py = 1;\n",
+        "src/composition/app.ts":
+          'import { py } from "../languages/python/public.js";\nexport const wire = (): number => py;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(compositionConcreteAllowed.status, compositionConcreteAllowed.output).toBe(0);
+
+    const langToModules = withTempWorkspace(
+      {
+        "src/modules/analysis/public.ts": "export const algo = (): number => 1;\n",
+        "src/languages/python/analysis/facts.ts":
+          'import { algo } from "../../../modules/analysis/public.js";\nexport const v = algo();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(langToModules.status).not.toBe(0);
+    expect(langToModules.output).toContain("no-language-import-modules");
+
+    const crossLanguage = withTempWorkspace(
+      {
+        "src/languages/typescript/public.ts": "export const ts = 1;\n",
+        "src/languages/python/analysis/facts.ts":
+          'import { ts } from "../../typescript/public.js";\nexport const v = ts;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(crossLanguage.status).not.toBe(0);
+    expect(crossLanguage.output).toContain("no-cross-language-import");
+  });
+
+  it("enforces generic language runtime layering, subdomain isolation (including patchSupport/), and transforms write guard", () => {
+    const runtimeUpward = withTempWorkspace(
+      {
+        "src/languages/python/patchSupport/checker.ts": "export const check = (): boolean => true;\n",
+        "src/languages/python/runtime/parser.ts":
+          'import { check } from "../patchSupport/checker.js";\nexport const v = check();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(runtimeUpward.status).not.toBe(0);
+    expect(runtimeUpward.output).toContain("no-language-runtime-upward-import");
+
+    const subdomainMesh = withTempWorkspace(
+      {
+        "src/languages/python/patchSupport/checker.ts": "export const check = (): boolean => true;\n",
+        "src/languages/python/analysis/facts.ts":
+          'import { check } from "../patchSupport/checker.js";\nexport const v = check();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(subdomainMesh.status).not.toBe(0);
+    expect(subdomainMesh.output).toContain("no-language-subdomain-mesh");
+
+    const validSubdomainFlow = withTempWorkspace(
+      {
+        "src/shared/id.ts": "export type Id = string;\n",
+        "src/platform/fs/io.ts": "export const read = (): string => '';\n",
+        "src/languages/contracts/public.ts": "export interface Port { readonly id: string; }\n",
+        "src/languages/python/runtime/parser.ts":
+          'import type { Id } from "../../../shared/id.js";\nimport { read } from "../../../platform/fs/io.js";\nimport type { Port } from "../../contracts/public.js";\nexport const parse = (p: Port): Id => `${p.id}:${read()}`;\n',
+        "src/languages/python/patchSupport/helper.ts": "export const h = (): number => 1;\n",
+        "src/languages/python/patchSupport/checker.ts":
+          'import { parse } from "../runtime/parser.js";\nimport { h } from "./helper.js";\nimport type { Port } from "../../contracts/public.js";\nexport const run = (p: Port): string => `${parse(p)}:${h()}`;\n',
+        "src/languages/python/transforms/apply.ts": "export const apply = (): number => 1;\n",
+        "src/languages/python/public.ts":
+          'import { run } from "./patchSupport/checker.js";\nimport { apply } from "./transforms/apply.js";\nexport { run, apply };\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(validSubdomainFlow.status, validSubdomainFlow.output).toBe(0);
+
+    const transformsBypass = withTempWorkspace(
+      {
+        "src/languages/typescript/transforms/apply.ts": "export const apply = (): number => 1;\n",
+        "src/workflows/bypass/run.ts":
+          'import { apply } from "../../languages/typescript/transforms/apply.js";\nexport const v = apply();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(transformsBypass.status).not.toBe(0);
+    expect(transformsBypass.output).toContain("no-direct-write-module-runtime-import");
+  });
+
+  it("keeps AGENTS.md and ARCHITECTURE.md module, platform, and language directory topologies in sync with src/", () => {
     const listSubdirs = (relDir: string): string[] =>
       fs
         .readdirSync(path.join(REPO_ROOT, relDir), { withFileTypes: true })
@@ -288,6 +460,7 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
 
     const moduleDirs = listSubdirs("src/modules");
     const platformDirs = listSubdirs("src/platform");
+    const languageDirs = listSubdirs("src/languages");
     const agentsDoc = fs.readFileSync(path.join(REPO_ROOT, "AGENTS.md"), "utf8");
     const archDoc = fs.readFileSync(path.join(REPO_ROOT, "ARCHITECTURE.md"), "utf8");
 
@@ -298,6 +471,10 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     for (const dirName of platformDirs) {
       expect(agentsDoc, `AGENTS.md missing platform '${dirName}/'`).toContain(`${dirName}/`);
       expect(archDoc, `ARCHITECTURE.md missing platform '${dirName}/'`).toContain(`${dirName}/`);
+    }
+    for (const dirName of languageDirs) {
+      expect(agentsDoc, `AGENTS.md missing language dir '${dirName}/'`).toContain(`${dirName}/`);
+      expect(archDoc, `ARCHITECTURE.md missing language dir '${dirName}/'`).toContain(`${dirName}/`);
     }
     expect(agentsDoc).toContain(`${String(moduleDirs.length)} 个高内聚业务模块`);
     expect(archDoc).toContain(`${String(moduleDirs.length)} 个高内聚业务模块`);

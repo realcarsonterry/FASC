@@ -18,6 +18,12 @@ export const SYMBOL_KINDS = [
   "interface",
   "type",
   "variable",
+  "method",
+  "module",
+  "struct",
+  "enum",
+  "trait",
+  "constant",
 ] as const;
 
 export type SymbolKind = (typeof SYMBOL_KINDS)[number];

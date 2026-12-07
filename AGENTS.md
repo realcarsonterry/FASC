@@ -23,7 +23,7 @@
 
 ```text
 src/
-├── shared/                 # 极小值对象（WorkspacePath, SymbolId, Result），零外部依赖
+├── shared/                 # 极小值对象（WorkspacePath, SymbolId, LanguageId, ProjectUnitId, Result），零外部依赖
 ├── platform/               # 纯技术底座（无业务规则，可被多模块 adapter 复用）
 │   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、原子写入
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
@@ -31,6 +31,9 @@ src/
 │   ├── ts-project/         # 统一封装 ts-morph Project 加载、tsconfig 解析、SymbolId 解析
 │   ├── config/             # 客户端配置文件读写与备份
 │   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+├── languages/              # 多语言契约真相源与显式注册表（后续按波次接入具体语言包，仅经 public.ts 访问）
+│   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实与 5+1 异步窄端口（仅依赖 shared/）
+│   └── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 ├── modules/                # 6 个高内聚业务模块（仅允许通过 public.ts 跨模块访问）
 │   ├── workspace/          # 工作区身份、健康检查、revision 指纹
 │   ├── analysis/           # 依赖图/Tarjan、指标、符号/引用、Public API 快照、unknown
@@ -56,14 +59,15 @@ src/
 ### 3.1 耦合门禁（`npm run lint:arch` — `dependency-cruiser`）
 1. **全局零循环依赖**（含通过 `public.ts` 形成的隐式环）。
 2. **`shared/`** 零依赖（不得依赖 `platform/`、`modules/`、`workflows/`、`adapters/`、`composition/` 及 Node I/O）。
-3. **`modules/*/domain/`** 纯净：禁止导入 `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`platform/`、`adapters/`、`composition/`。
-4. **跨模块封装**：任何模块访问其他 `modules/<x>` 只能导入 `modules/<x>/public.ts`；禁止 deep import。
+3. **`modules/*/domain/`** 纯净：仅允许导入 `src/shared/`、同模块 `domain/`，以及对 `src/languages/contracts/public.ts` 做 `type-only` 导入；禁止导入 `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`platform/`、`adapters/`、`composition/` 及任何运行期契约值。
+4. **跨模块与语言包封装**：任何外部访问 `modules/<x>` 或 `languages/<x>` 只能导入对应 `public.ts`；禁止 deep import。
 5. **层间隔离**：
-   - `platform/` 不得依赖 `modules/`、`workflows/`、`adapters/`、`composition/`。
+   - `platform/` 不得依赖 `modules/`、`workflows/`、`adapters/`、`composition/` 或具体语言包。
+   - `languages/contracts/` 仅允许依赖 `shared/` 与自身；`languages/registry/` 仅允许依赖 `shared/`、`languages/contracts/public.ts` 与自身；具体语言包严禁导入 `modules/`/`workflows/`/`adapters/`/`composition/` 及其他具体语言包；单语言包内部强制 `runtime/` 垫底、任意非 `runtime/` 子域互不网状互导；仅 `composition/` 允许导入具体语言包。
    - `modules/` 之间优先通过 `workflows/` 协调；如确需依赖 `workspace/public.ts`，必须在 `ARCHITECTURE.md` 登记为单向依赖。
    - `adapters/cli` 与 `adapters/mcp` 严禁互相导入，均只能调用 `workflows/` 公开用例或 `composition/` 注入的应用接口。
    - `composition/` 是唯一允许装配具体基础设施实现的位置；任何业务模块禁止导入 `composition/`。
-   - **写模块防绕过**：除 `composition/` 与写模块自身外，禁止对 `modules/refactoring/` 与 `modules/patching/` 做非 `type-only` 运行期导入，确保落盘能力只能经组合根注入到受 Sandbox 保护的事务工作流中。
+   - **写模块防绕过**：除 `composition/`、对应写模块/变换子域及所属语言 `public.ts` 外，禁止对 `modules/refactoring/`、`modules/patching/` 与 `languages/*/transforms/` 做非 `type-only` 运行期导入，确保落盘能力只能经组合根注入到受 Sandbox 保护的事务工作流中。
 
 ### 3.2 内聚与代码复杂度门禁（`npm run lint` — ESLint `error` 级别）
 > 防止出现“外壳六边形，Adapter 内部塞 1000 行巨石”的盲区：

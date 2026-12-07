@@ -26,6 +26,40 @@
 | M15 | 生产运维闭环：无共享索引原子持久化 + 跨进程锁 + 自愈恢复与非破坏性回滚 + 跨平台 CI 收口 | 已完成 | 226 模块 0 架构违规、232 项测试（+8 项新增单测/真实子进程/跨重启回滚与自愈 E2E + 扩展 MCP 12 工具闭环）、全部新增/重构生产文件 ≤ 237 有效行、零污染宿主机状态目录、`npm pack --dry-run` 洁净与 `npm run clean && npm run check` 全绿 |
 | M15.1 | 工程硬化：文档同步防漂移 + 写模块防绕过/本地快照逆序回滚 + V8 覆盖率门禁 | 已完成 | 228 模块 0 架构违规、236 项测试（+4 项新增架构守卫/本地回滚测试）、全量 `npm run clean && npm run check` 与 `npm run test:coverage`（全局 81.96% 行 / 四核心目录 82%–90% 行）全绿 |
 | M16 | P0：v2 多语言高内聚架构 RFC 冻结（`ADR-0002`）与宪章第 1 节更新 | 已完成 | 零代码/依赖改动；完成 10 大耦合面源码审计，冻结 5 异步窄端口 + 独立沙箱依赖端口、7 条 depcruise 规则 + `domain-purity` 更新、`resolveEffectiveVerificationPolicy` 真值表、`SymbolId` `Owner.method` 规范、`refactoring/` 收敛与 Wave 1/Wave 2 路线图；`npm run check` 全绿（228 模块 0 违规、54 文件 236 测试通过） |
+| M17A | P1：多语言纯增量底座（`shared/` 泛化 + 唯一契约真相源 `languages/{contracts,registry}/` + 架构守卫） | 已完成 | 237 模块 0 架构违规、251 项测试（+15 项新增单测与架构沙箱测试，既有 236 项零改动全绿）、零修改 `modules/`/`workflows/`/`adapters/`/`composition/`、所有新增生产文件 ≤ 235 有效行、`languages/registry` 100% 覆盖率、`npm run clean && npm run check && npm run test:coverage` 全绿 |
+
+---
+
+## M17A（P1）：多语言纯增量底座——`shared/` 泛化、唯一契约真相源与架构守卫
+
+### 交付范围
+- **零依赖共享值对象扩展（`src/shared/`）**：
+  - 新建 `src/shared/languageId.ts`（199 有效行）：定义品牌值对象 `LanguageId`（`/^[a-z][a-z0-9-]{0,31}$/`）、`ProjectRootPath`（`WorkspacePath | "."`）、确定性格式校验 `ProjectUnitId`（`<languageId>:<rootPath>[#<variant>]`）、`ExecutionTier`（`"tier0_static" | "tier1_exec"`）、`GraphGranularity`（`"file" | "package"`）及纯 POSIX 路径坐标辅助 `joinProjectRelativePath` / `isPathInsideProjectRoot`（零 `node:path`、零外部依赖）；
+  - 演进 `src/shared/symbolId.ts`（193 有效行）：100% 向后兼容 `sym:v1` 与既有 5 类 `SYMBOL_KINDS`，增量扩展 `method | module | struct | enum | trait | constant`。
+- **全仓唯一跨语言契约真相源（新建 `src/languages/contracts/`，严格仅依赖 `src/shared/`）**：
+  - `capabilityTypes.ts`（70 有效行）：`CapabilityId`、`CapabilityStatus`、`TypeCheckSource`、`CapabilityEntry`、`LanguageCapabilityMatrix` 及纯查询辅助函数；
+  - `projectUnitTypes.ts`（39 有效行）：`ProjectEcosystemKind`、`ProjectUnitDescriptor`、`ProjectDiscoveryWarning`、`WorkspaceDiscoveryResult`；
+  - `unifiedModelTypes.ts`（118 有效行）：全仓唯一跨语言共享只读 DTO——5 类 `StandardEscapeHatchCategory`（`type_bypass | checker_suppression | linter_suppression | unsafe_cast | swallowed_error`，附 `rawKind`）、`UnifiedEscapeHatchFinding`、`UnifiedFileComplexityMetrics`、`UnifiedDiagnostic`（`code: string | number`）、`UnifiedDiagnosticsSnapshot`、`UnifiedPublicApiSnapshot`（`analyzer: { name, version }` + `configFingerprint`）、`UnifiedUnknownCategory`、`UnifiedResidualUnknown`、`ProjectConfigSliceSummary`；
+  - `rawAnalysisFacts.ts`（141 有效行）：落实「语言出事实、Core 算算法」——`RawFileDependencyFact`、`RawProjectAnalysisFacts`、`RawSliceFacts`、`RawSymbolSummary`、`RawSymbolReferenceLocation`、`SyntaxCheckFileInput`、`SyntaxCheckResult`、`ProjectTestCommandResolution`；
+  - `languagePorts.ts`（235 有效行）：5 个全异步正交窄端口（`ProjectDetectorPort`、`StaticAnalysisProviderPort`/`LanguageAnalysisFactsSession`（含幂等 `dispose` 与 `capturePublicApi` 唯一归口）、`SyntaxAndPatchSupportPort`、`VerificationProviderPort`（显式 `ExecutionTier` 标注、含 `probeToolchain` 与 `describeLockBehaviorTestRequirement`）、`NativeTransformProviderPort`）+ 独立窄端口 `WorktreeDependencyProviderPort` 与 `LanguageAdapter` 聚合接口；
+  - `public.ts`（101 有效行）：唯一出口，显式具名导出，零 `export *`。
+- **零全局状态语言注册表（新建 `src/languages/registry/`，严格仅依赖 `src/shared/` 与 `contracts/public.ts`）**：
+  - `languageRegistry.ts`（148 有效行）+ `public.ts`（6 有效行）：纯工厂 `createLanguageRegistry(adapters)`，对重复 `LanguageId`（`DUPLICATE_LANGUAGE_ID`）及端口归属不一致（`ADAPTER_LANGUAGE_MISMATCH`）fail-closed 拒绝，提供只读确定性排序 `getAdapter`/`listAdapters`/`listCapabilityMatrices` 与结构化 `requireCapability`（`LANGUAGE_NOT_REGISTERED`、`CAPABILITY_UNSUPPORTED`、`CAPABILITY_REQUIRES_TOOLCHAIN`）；在 `vitest.config.ts` 新增 `src/languages/registry/**` 覆盖率防退化阈值（`lines/statements: 80, branches: 70, functions: 85`）。
+- **依赖架构守卫强化与文档同步（`.dependency-cruiser.cjs` + `tests/architecture/arch-guard.test.ts` + `AGENTS.md` + `ARCHITECTURE.md`）**：
+  - 新增 `languages-contracts-purity`、`languages-registry-isolation`、`no-languages-deep-import`、`no-languages-cross-pkg-deep-import`、`no-core-import-concrete-language`、`no-language-import-modules`、`no-cross-language-import`、通用目录匹配的 `no-language-runtime-upward-import` 与 `no-language-subdomain-mesh`（覆盖任意非 `runtime/` 子域含 `patchSupport/`）；扩展 `no-direct-write-module-runtime-import` 覆盖 `src/languages/*/transforms/`；更新 `domain-purity` + `domain-contracts-type-only` 放行 `modules/*/domain/` 对 `contracts/public.ts` 的 `type-only` 导入并阻断运行期值导入；
+  - 新增 `tests/shared/languageId.test.ts`（6 项）、`tests/languages/registry/languageRegistry.test.ts`（5 项）及 `tests/architecture/arch-guard.test.ts` 新增 4 组全套正负向沙箱测试并扩展 `src/languages/*` 目录防漂移检查；
+  - 严格零修改 `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/` 与 `package.json`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (237 modules, 1278 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（所有新增/修改生产文件 ≤ 235 有效行，零 `any`、零 `export *`） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 56 files, 251 passed（+15 项新增测试，既有 236 项零改动全绿，44.67s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 56 files, 251 passed（69.77s）；全局 82.17% 行 / 81.96% 语句 / 70.03% 分支 / 89.41% 函数；`src/languages/registry/languageRegistry.ts` 100% 全维度、`src/shared/languageId.ts` 95.45% 行 |
 
 ---
 

@@ -27,12 +27,161 @@ module.exports = {
       name: "domain-purity",
       severity: "error",
       comment:
-        "modules/*/domain/ must stay pure: only src/shared/ and same-module domain/ imports are allowed (no Node built-ins, third-party packages, platform/, workflows/, adapters/, composition/, or non-domain module code).",
+        "modules/*/domain/ must stay pure: only src/shared/, same-module domain/, or type-only imports from src/languages/contracts/public.ts are allowed.",
       from: {
         path: "^src/modules/([^/]+)/domain/",
       },
       to: {
-        pathNot: ["^src/shared/", "^src/modules/$1/domain/"],
+        pathNot: [
+          "^src/shared/",
+          "^src/modules/$1/domain/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "domain-contracts-type-only",
+      severity: "error",
+      comment:
+        "modules/*/domain/ must only perform type-only imports from src/languages/contracts/public.ts (zero runtime coupling).",
+      from: {
+        path: "^src/modules/[^/]+/domain/",
+      },
+      to: {
+        path: "^src/languages/contracts/public\\.(ts|js)$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "languages-contracts-purity",
+      severity: "error",
+      comment:
+        "src/languages/contracts/ is the single source of truth for cross-language DTOs and ports; only src/shared/ and internal contract files are allowed.",
+      from: {
+        path: "^src/languages/contracts/",
+      },
+      to: {
+        pathNot: ["^src/shared/", "^src/languages/contracts/"],
+      },
+    },
+    {
+      name: "languages-registry-isolation",
+      severity: "error",
+      comment:
+        "src/languages/registry/ must only depend on src/shared/, src/languages/contracts/public.ts, and itself; concrete language packages must be registered from composition/.",
+      from: {
+        path: "^src/languages/registry/",
+      },
+      to: {
+        pathNot: [
+          "^src/shared/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+          "^src/languages/registry/",
+        ],
+      },
+    },
+    {
+      name: "no-languages-deep-import",
+      severity: "error",
+      comment:
+        "Code outside src/languages/ must only import src/languages/<pkg>/public.ts (or .js ESM specifier); deep imports are forbidden.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/languages/",
+      },
+      to: {
+        path: "^src/languages/[^/]+/",
+        pathNot: "^src/languages/[^/]+/public\\.(ts|js)$",
+      },
+    },
+    {
+      name: "no-languages-cross-pkg-deep-import",
+      severity: "error",
+      comment:
+        "Cross-package imports between src/languages/<pkgA>/ and src/languages/<pkgB>/ must only target public.ts (or .js ESM specifier); deep imports are forbidden.",
+      from: {
+        path: "^src/languages/([^/]+)/",
+      },
+      to: {
+        path: "^src/languages/[^/]+/",
+        pathNot: [
+          "^src/languages/$1/",
+          "^src/languages/[^/]+/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "no-core-import-concrete-language",
+      severity: "error",
+      comment:
+        "Only composition/ may import concrete language packages under src/languages/<lang>/; Core layers must depend solely on contracts/public.ts or injected ports.",
+      from: {
+        path: "^src/(shared|platform|modules|workflows|adapters)/",
+      },
+      to: {
+        path: "^src/languages/(?!contracts/|registry/)[^/]+/",
+      },
+    },
+    {
+      name: "no-language-import-modules",
+      severity: "error",
+      comment:
+        "src/languages/ must only extract raw language facts and must never import modules/, workflows/, adapters/, or composition/.",
+      from: {
+        path: "^src/languages/",
+      },
+      to: {
+        path: "^src/(modules|workflows|adapters|composition)/",
+      },
+    },
+    {
+      name: "no-cross-language-import",
+      severity: "error",
+      comment:
+        "Concrete language packages under src/languages/<lang>/ must not import each other.",
+      from: {
+        path: "^src/languages/(?!contracts/|registry/)([^/]+)/",
+      },
+      to: {
+        path: "^src/languages/(?!contracts/|registry/)[^/]+/",
+        pathNot: "^src/languages/$1/",
+      },
+    },
+    {
+      name: "no-language-runtime-upward-import",
+      severity: "error",
+      comment:
+        "Within src/languages/<lang>/, runtime/ is the lowest internal layer and may only depend on itself, src/shared/, src/platform/, and src/languages/contracts/public.ts.",
+      from: {
+        path: "^src/languages/(?!contracts/|registry/)([^/]+)/runtime/",
+      },
+      to: {
+        path: "^src/",
+        pathNot: [
+          "^src/languages/$1/runtime/",
+          "^src/shared/",
+          "^src/platform/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "no-language-subdomain-mesh",
+      severity: "error",
+      comment:
+        "Any non-runtime subdomain under src/languages/<lang>/<subA>/ may only depend on same-language <subA>/, runtime/, src/shared/, src/platform/, and src/languages/contracts/public.ts.",
+      from: {
+        path: "^src/languages/(?!contracts/|registry/)([^/]+)/(?!runtime/)([^/]+)/",
+      },
+      to: {
+        path: "^src/",
+        pathNot: [
+          "^src/languages/$1/$2/",
+          "^src/languages/$1/runtime/",
+          "^src/shared/",
+          "^src/platform/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+        ],
       },
     },
     {
@@ -149,13 +298,18 @@ module.exports = {
       name: "no-direct-write-module-runtime-import",
       severity: "error",
       comment:
-        "Runtime (non-type-only) imports of write modules (refactoring/patching) are restricted to composition/ so write operations cannot bypass Sandbox transactions.",
+        "Runtime (non-type-only) imports of write modules (refactoring/patching and language transforms) are restricted to composition/ and their owning module/package entrypoint so write operations cannot bypass Sandbox transactions.",
       from: {
         path: "^src/",
-        pathNot: "^src/(composition|modules/(refactoring|patching))/",
+        pathNot: [
+          "^src/composition/",
+          "^src/modules/(refactoring|patching)/",
+          "^src/languages/[^/]+/transforms/",
+          "^src/languages/[^/]+/public\\.(ts|js)$",
+        ],
       },
       to: {
-        path: "^src/modules/(refactoring|patching)/",
+        path: "^src/(modules/(refactoring|patching)|languages/[^/]+/transforms)/",
         dependencyTypesNot: ["type-only"],
       },
     },

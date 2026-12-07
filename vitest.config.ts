@@ -50,6 +50,12 @@ export default defineConfig({
           branches: 70,
           functions: 88,
         },
+        "src/languages/registry/**": {
+          lines: 80,
+          statements: 80,
+          branches: 70,
+          functions: 85,
+        },
       },
     },
   },
