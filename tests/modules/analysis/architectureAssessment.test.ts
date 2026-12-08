@@ -196,4 +196,66 @@ describe("architectureAssessment & evolution-calibrated priority", () => {
     expect(report.summary.byCategory.complexity_hotspot).toBe(1);
     expect(report.limitations.some((l) => l.includes("NOT_A_GIT_REPOSITORY"))).toBe(true);
   });
+
+  it("ignores non-code docs/lockfiles in evolution debt and avoids flagging healthy high-fanIn shared utilities as complexity hotspots", () => {
+    const sharedUtil = wp("src/shared/workspacePath.ts");
+    const appFile = wp("src/composition/createApplication.ts");
+    const progressMd = wp("PROGRESS.md");
+    const archMd = wp("ARCHITECTURE.md");
+    const lockJson = wp("package-lock.json");
+
+    const dependencyGraph: DependencyGraphReport = {
+      graphGranularity: "file",
+      hotspotFormula: "test",
+      summary: { fileCount: 2, edgeCount: 1, runtimeEdgeCount: 1, typeOnlyEdgeCount: 0, cycleCount: 0, filesInCyclesCount: 0 },
+      edges: [{ from: appFile, to: sharedUtil, kind: "runtime" }],
+      cycles: [],
+      files: [
+        { path: sharedUtil, fanIn: 60, fanOut: 1, runtimeFanIn: 40, runtimeFanOut: 1, effectiveLines: 200, inCycle: false, hotspotScore: 202 },
+        { path: appFile, fanIn: 1, fanOut: 10, runtimeFanIn: 1, runtimeFanOut: 10, effectiveLines: 150, inCycle: false, hotspotScore: 38 },
+      ],
+      hotspots: [],
+    };
+    const changes = Array.from({ length: 6 }, (_, i) => [
+      { commitSha: `d${i + 1}`, committedAtIso: `2026-12-0${i + 1}T10:00:00Z`, file: progressMd, addedLines: 30, deletedLines: 5 },
+      { commitSha: `d${i + 1}`, committedAtIso: `2026-12-0${i + 1}T10:00:00Z`, file: archMd, addedLines: 20, deletedLines: 2 },
+      { commitSha: `d${i + 1}`, committedAtIso: `2026-12-0${i + 1}T10:00:00Z`, file: lockJson, addedLines: 100, deletedLines: 50 },
+      { commitSha: `d${i + 1}`, committedAtIso: `2026-12-0${i + 1}T10:00:00Z`, file: appFile, addedLines: 10, deletedLines: 2 },
+    ]).flat();
+
+    const evolution = computeEvolutionMetrics({
+      available: true,
+      degradedReason: null,
+      windowDays: 90,
+      maxCommits: 500,
+      scannedCommitCount: 6,
+      changes,
+      referenceTimeIso: "2026-12-07T10:00:00Z",
+    });
+    expect(evolution.coChangePairs).toHaveLength(0);
+
+    const moduleDependencies = computeModuleDependencyMap({
+      files: dependencyGraph.files,
+      edges: dependencyGraph.edges,
+    });
+    const report = assessArchitecture({
+      dependencyGraph,
+      unknowns: createEmptyUnknowns(),
+      architectureFitness: {
+        cycleCount: 0,
+        cycles: [],
+        escapeHatches: [],
+        fileComplexity: [makeCx(sharedUtil, 200, 35, 9), makeCx(appFile, 150, 40, 8)],
+      },
+      relatedTestFilesByFile: {
+        [sharedUtil]: [wp("tests/shared/workspacePath.test.ts")],
+        [appFile]: [wp("tests/composition/app.test.ts")],
+      },
+      evolution,
+      moduleDependencies,
+    });
+
+    expect(report.summary.byCategory.complexity_hotspot).toBe(0);
+    expect(report.findings.some((f) => f.files.includes(progressMd) || f.files.includes(archMd) || f.files.includes(lockJson))).toBe(false);
+  });
 });

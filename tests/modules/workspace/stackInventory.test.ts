@@ -124,6 +124,36 @@ describe("workspace stack inventory (Tier 0 static)", () => {
     expect(inv.unmanagedPaths).not.toContain("backend");
   });
 
+  it("keeps static infra/build manifests as inventory_only even when a root project '.' covers the workspace", () => {
+    const rootDir = createTempDir("fasc-stack-root-");
+    writeFiles(rootDir, {
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "src/index.ts": "export const ok = true;\n",
+      "deploy/Dockerfile": "FROM node:22-alpine\n",
+      "legacy/pom.xml": "<project></project>\n",
+      "rust-tool/Cargo.toml": '[package]\nname = "tool"\n',
+    });
+    const rootProjects: readonly ProjectUnitDescriptor[] = [
+      {
+        projectId: "typescript:." as ProjectUnitId,
+        language: "typescript" as LanguageId,
+        ecosystem: "node",
+        displayName: "TypeScript (.)",
+        rootPath: "." as ProjectRootPath,
+        configFiles: ["tsconfig.json" as WorkspacePath],
+        sourceRoots: ["." as ProjectRootPath],
+        manifestPath: "package.json" as WorkspacePath,
+        graphGranularity: "file",
+      },
+    ];
+    const underRoot = inspectWorkspaceStackInventory(rootDir, rootProjects);
+    expect(underRoot.ok).toBe(true);
+    if (!underRoot.ok) return;
+    expect(underRoot.value.frameworks.find((f) => f.id === "docker")?.supportLevel).toBe("inventory_only");
+    expect(underRoot.value.frameworks.find((f) => f.id === "maven")?.supportLevel).toBe("inventory_only");
+    expect(underRoot.value.frameworks.find((f) => f.id === "cargo")?.supportLevel).toBe("inventory_only");
+  });
+
   it("fails closed on symlink escaping outside workspace", () => {
     const outsideDir = createTempDir("fasc-stack-outside-");
     const rootDir = createTempDir("fasc-stack-symlink-");

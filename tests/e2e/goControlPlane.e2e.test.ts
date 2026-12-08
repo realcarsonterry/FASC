@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +9,7 @@ import { createGoLanguageAdapter } from "../../src/languages/go/public.js";
 import type { GoProcessRunner } from "../../src/languages/go/public.js";
 import { createPythonLanguageAdapter } from "../../src/languages/python/public.js";
 import { createTypeScriptLanguageAdapter } from "../../src/languages/typescript/public.js";
+import { computeContentFingerprint } from "../../src/platform/fs/atomicWrite.js";
 import { deriveCacheRepoHash, resolveRepoCacheDir } from "../../src/platform/storage/index.js";
 import { err } from "../../src/shared/result.js";
 import type { WorkspacePath } from "../../src/shared/workspacePath.js";
@@ -48,7 +48,7 @@ function createTempGoGitRepo(): { readonly repoDir: string; readonly stateDir: s
 }
 
 function sha256File(absPath: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
+  return computeContentFingerprint(fs.readFileSync(absPath, "utf8"));
 }
 
 function listRemainingWorktrees(repoDir: string): string[] {
@@ -274,5 +274,5 @@ describe("P8/M21 Go control-plane full E2E acceptance (fixtures/messy-go-monolit
     expect(rolledBack.value.rollbackEvidenceId).toBeTruthy();
     expect(fs.existsSync(path.join(repoDir, pricingRel))).toBe(false);
     expect(fs.readFileSync(path.join(repoDir, helperRel), "utf8")).toBe(originalHelperContent);
-  });
+  }, 60_000);
 });

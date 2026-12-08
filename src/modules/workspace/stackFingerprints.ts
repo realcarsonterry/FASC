@@ -113,9 +113,9 @@ function matchDependencyRules(
 function matchStaticManifestName(
   baseName: string,
   workspacePath: WorkspacePath,
-  supportLevel: SupportLevel,
   out: StackFingerprintEntry[],
 ): boolean {
+  const supportLevel: SupportLevel = "inventory_only";
   if (baseName === "pom.xml" || baseName === "build.gradle" || baseName === "build.gradle.kts") {
     const isMaven = baseName === "pom.xml";
     out.push({
@@ -160,7 +160,7 @@ export function inspectManifestFingerprints(
   supportLevel: SupportLevel,
   out: StackFingerprintEntry[],
 ): void {
-  if (matchStaticManifestName(baseName, workspacePath, supportLevel, out)) return;
+  if (matchStaticManifestName(baseName, workspacePath, out)) return;
 
   if (baseName === "package.json") {
     const content = readBoundedUtf8(absPath);

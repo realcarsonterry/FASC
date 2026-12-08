@@ -12,6 +12,7 @@ import type {
   FileProjectOwner,
   SharedContractImpactSignal,
 } from "./architectureAssessmentTypes.js";
+import { isNonCodeArtifactFile } from "./evolutionMetrics.js";
 import type { EscapeHatchFinding, FileComplexityMetrics } from "./fitnessTypes.js";
 import type { FileMetrics } from "./types.js";
 
@@ -115,9 +116,10 @@ function collectComplexityHotspots(idx: AssessmentIndex, out: ArchitectureDebtFi
   for (const [file, metrics] of idx.metricsByFile) {
     if (isTestLikeFile(file)) continue;
     const sig = readFileSignals(file, metrics, idx);
-    if (sig.lines < 180 && sig.maxFn < 70 && sig.maxCc < 15) continue;
+    if (sig.lines < 280 && sig.maxFn < 70 && sig.maxCc < 15) continue;
+    const fanInScore = Math.min(metrics.fanIn * 1.5, 20);
     const score = round2(
-      sig.lines * 0.08 + sig.maxFn * 0.25 + sig.maxCc * 1.5 + metrics.fanIn * 2 +
+      sig.lines * 0.08 + sig.maxFn * 0.25 + sig.maxCc * 1.5 + fanInScore +
         (metrics.inCycle ? 12 : 0) + (sig.testCount === 0 ? 15 : 0) + computeFileEvolutionBoost(file, idx),
     );
     const churnNote = sig.commits > 0 ? ` and ${sig.commits} recent commit(s)` : "";
@@ -141,7 +143,8 @@ function collectUntestedRisks(idx: AssessmentIndex, out: ArchitectureDebtFinding
     const sig = readFileSignals(file, metrics, idx);
     if (sig.testCount > 0) continue;
     if (sig.lines < 80 && sig.maxCc < 8 && metrics.fanIn < 2 && !metrics.inCycle && sig.commits < 2) continue;
-    const score = round2(20 + sig.lines * 0.06 + sig.maxCc * 1.2 + metrics.fanIn * 2.5 + (metrics.inCycle ? 12 : 0) + computeFileEvolutionBoost(file, idx));
+    const fanInScore = Math.min(metrics.fanIn * 2, 24);
+    const score = round2(20 + sig.lines * 0.06 + sig.maxCc * 1.2 + fanInScore + (metrics.inCycle ? 12 : 0) + computeFileEvolutionBoost(file, idx));
     const commitNote = sig.commits > 0 ? `, ${sig.commits} commits` : "";
     out.push({
       id: `debt:untested:${file}`, category: "untested_risk", severity: toSeverity(score), priorityScore: score,
@@ -159,6 +162,7 @@ function collectUntestedRisks(idx: AssessmentIndex, out: ArchitectureDebtFinding
 function collectEvolutionFindings(pairs: readonly CoChangePair[], idx: AssessmentIndex, out: ArchitectureDebtFinding[]): void {
   if (!idx.evolutionAvailable) return;
   for (const pair of pairs) {
+    if (isNonCodeArtifactFile(pair.fileA) || isNonCodeArtifactFile(pair.fileB)) continue;
     const scopeBonus = pair.isCrossLanguage ? 20 : pair.isCrossDirectory ? 10 : 0;
     const score = round2(35 + pair.coChangeCount * 6 + pair.couplingRatio * 20 + scopeBonus);
     out.push({
@@ -170,7 +174,7 @@ function collectEvolutionFindings(pairs: readonly CoChangePair[], idx: Assessmen
     });
   }
   for (const churn of idx.churnByFile.values()) {
-    if (churn.commitCount < 4 || isTestLikeFile(churn.file)) continue;
+    if (churn.commitCount < 4 || isTestLikeFile(churn.file) || isNonCodeArtifactFile(churn.file)) continue;
     const testCount = (idx.relatedTests[churn.file] ?? []).length;
     const score = round2(25 + churn.commitCount * 7 + churn.recencyScore * 8 + (testCount === 0 ? 15 : 0));
     out.push({

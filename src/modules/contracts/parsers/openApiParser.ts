@@ -112,6 +112,7 @@ interface YamlParseState {
   section: "none" | "info" | "paths" | "components";
   inSchemas: boolean;
   schemasIndent: number;
+  schemaEntryIndent: number;
   currentRoute: string | null;
   routeIndent: number;
   title: string | undefined;
@@ -148,14 +149,19 @@ function handleYamlComponentsEntry(
     if (key === "schemas") {
       state.inSchemas = true;
       state.schemasIndent = indent;
+      state.schemaEntryIndent = -1;
     }
     return;
   }
   if (indent <= state.schemasIndent) {
     state.inSchemas = false;
+    state.schemaEntryIndent = -1;
     return;
   }
-  if (indent === state.schemasIndent + 2 || indent === state.schemasIndent + 4) {
+  if (state.schemaEntryIndent === -1) {
+    state.schemaEntryIndent = indent;
+  }
+  if (indent === state.schemaEntryIndent) {
     state.symbols.push({ kind: "schema", name: key, line: lineNo });
   }
 }
@@ -172,6 +178,7 @@ function handleYamlLine(line: string, lineNo: number, state: YamlParseState): vo
     state.currentRoute = null;
     state.routeIndent = -1;
     state.schemasIndent = -1;
+    state.schemaEntryIndent = -1;
     state.section =
       parsed.key === "paths" || parsed.key === "components" || parsed.key === "info"
         ? parsed.key
@@ -200,6 +207,7 @@ function parseOpenApiYaml(filePath: WorkspacePath, content: string): ContractAss
     section: "none",
     inSchemas: false,
     schemasIndent: -1,
+    schemaEntryIndent: -1,
     currentRoute: null,
     routeIndent: -1,
     title: undefined,

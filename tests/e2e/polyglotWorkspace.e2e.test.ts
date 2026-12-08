@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/adapters/cli/runCli.js";
 import { createMcpServerInstance } from "../../src/adapters/mcp/index.js";
 import { createApplication } from "../../src/composition/createApplication.js";
+import { computeContentFingerprint } from "../../src/platform/fs/atomicWrite.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../..");
@@ -38,7 +38,7 @@ function createTempPolyglotGitRepo(): { readonly repoDir: string; readonly state
 }
 
 function sha256File(absPath: string): string {
-  return crypto.createHash("sha256").update(fs.readFileSync(absPath)).digest("hex");
+  return computeContentFingerprint(fs.readFileSync(absPath, "utf8"));
 }
 
 afterEach(() => {

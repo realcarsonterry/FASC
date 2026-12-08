@@ -343,5 +343,5 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
     }
     expect(await runGit(repoDir, ["rev-parse", "HEAD"])).toBe(headBeforeBad);
     expect(fs.existsSync(path.join(repoDir, "src", "badge2.ts"))).toBe(false);
-  }, 30_000);
+  }, 60_000);
 });

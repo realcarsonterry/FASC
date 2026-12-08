@@ -10,6 +10,7 @@ import {
   createGoWorktreeDependencyProvider,
 } from "../../../src/languages/go/public.js";
 import type { GoProcessRunner } from "../../../src/languages/go/public.js";
+import { parseGoVetOutput } from "../../../src/languages/go/verification/goVetParser.js";
 import { computeDependencyGraphReport } from "../../../src/modules/analysis/domain/metrics.js";
 import { createTreeSitterRuntime } from "../../../src/platform/treesitter/index.js";
 import type { ProjectRootPath, ProjectUnitId } from "../../../src/shared/languageId.js";
@@ -320,6 +321,19 @@ describe("Go dual-granularity analysis, Public API normalization, and L2 verific
     expect(vetRes.value.summary.errorCount).toBe(1);
     expect(vetRes.value.diagnostics[0]?.file).toBe("main.go");
     expect(vetRes.value.diagnostics[0]?.message).not.toContain(dir);
+
+    // Verify non-canonical alias roots (e.g. macOS /var vs /private/var or Windows 8.3 short paths) are also redacted
+    const aliasDiagnostics = parseGoVetOutput(
+      `./main.go:2:14: leaked in /var/folders/tmp/repo and C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\repo`,
+      "/private/var/folders/tmp/repo",
+      "/private/var/folders/tmp/repo",
+      [
+        { path: "/var/folders/tmp/repo", label: "<project>" },
+        { path: "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\repo", label: "<workspace>" },
+      ],
+    );
+    expect(aliasDiagnostics[0]?.message).not.toContain("/var/folders/tmp/repo");
+    expect(aliasDiagnostics[0]?.message).not.toContain("RUNNER~1");
 
     const testCmd = await support.resolveTestCommand({
       workspaceRootAbs: dir,

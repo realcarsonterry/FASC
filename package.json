@@ -41,7 +41,7 @@
     "lint:arch": "depcruise src --config .dependency-cruiser.cjs && eslint --no-error-on-unmatched-pattern \"src/**/public.ts\"",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "check": "npm run lint:arch && npm run lint && npm run typecheck && npm test && npm run build"
+    "check": "npm run lint:arch && npm run lint && npm run typecheck && npm run build && npm test"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

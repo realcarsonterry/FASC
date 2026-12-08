@@ -24,6 +24,44 @@ export const DEFAULT_MIN_CO_CHANGE_RATIO = 0.5;
 
 const MS_PER_DAY = 86_400_000;
 
+const NON_CODE_ARTIFACT_EXTENSIONS = new Set([
+  ".md",
+  ".mdx",
+  ".txt",
+  ".rst",
+  ".adoc",
+  ".lock",
+  ".sum",
+]);
+
+const NON_CODE_ARTIFACT_BASENAMES = new Set([
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "poetry.lock",
+  "uv.lock",
+  "cargo.lock",
+  "composer.lock",
+  "gemfile.lock",
+  "go.sum",
+  "license",
+  "license.md",
+  "license.txt",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+]);
+
+export function isNonCodeArtifactFile(filePath: WorkspacePath): boolean {
+  const slashIdx = filePath.lastIndexOf("/");
+  const baseName = (slashIdx >= 0 ? filePath.slice(slashIdx + 1) : filePath).toLowerCase();
+  if (NON_CODE_ARTIFACT_BASENAMES.has(baseName)) return true;
+  const dotIdx = baseName.lastIndexOf(".");
+  if (dotIdx <= 0) return false;
+  return NON_CODE_ARTIFACT_EXTENSIONS.has(baseName.slice(dotIdx));
+}
+
 interface CommitBucket {
   readonly committedAtIso: string;
   readonly committedAtMs: number;
@@ -98,6 +136,7 @@ function buildCoChangePairs(
     if (sepIdx <= 0) continue;
     const fileA = key.slice(0, sepIdx) as WorkspacePath;
     const fileB = key.slice(sepIdx + 1) as WorkspacePath;
+    if (isNonCodeArtifactFile(fileA) || isNonCodeArtifactFile(fileB)) continue;
     const fileACommitCount = commitCountByFile.get(fileA) ?? 0;
     const fileBCommitCount = commitCountByFile.get(fileB) ?? 0;
     const denominator = Math.max(fileACommitCount, fileBCommitCount);

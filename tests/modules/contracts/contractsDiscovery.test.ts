@@ -55,13 +55,18 @@ describe("cross-language contracts module (Tier 0 static)", () => {
         "  schemas:",
         "    OrderRecord:",
         "      type: object",
+        "      properties:",
+        "        id:",
+        "          type: string",
       ].join("\n"),
     );
     expect(openApiYaml).not.toBeNull();
     expect(openApiYaml?.title).toBe("Orders API");
+    expect(openApiYaml?.symbols).toHaveLength(3);
     expect(openApiYaml?.symbols.some((s) => s.kind === "endpoint" && s.name === "/api/orders" && s.method === "GET")).toBe(true);
     expect(openApiYaml?.symbols.some((s) => s.kind === "endpoint" && s.name === "/api/orders" && s.method === "POST")).toBe(true);
     expect(openApiYaml?.symbols.some((s) => s.kind === "schema" && s.name === "OrderRecord")).toBe(true);
+    expect(openApiYaml?.symbols.some((s) => s.name === "type" || s.name === "properties")).toBe(false);
 
     const openApiJson = parseOpenApiContract(
       "contracts/users.openapi.json" as WorkspacePath,
