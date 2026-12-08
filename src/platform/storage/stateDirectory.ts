@@ -6,6 +6,7 @@ export const STATE_DIR_ENV_VAR = "FASC_STATE_DIR";
 const APP_STATE_SUBDIR = "fasc";
 const EVIDENCE_SUBDIR = "evidence";
 const LOCKS_SUBDIR = "locks";
+const CACHE_SUBDIR = "cache";
 
 export interface StateDirectoryEnvironment {
   readonly platform?: NodeJS.Platform;
@@ -94,4 +95,12 @@ export function resolveRepoLockFilePath(
 ): string {
   const repoHash = computeRepoHash(canonicalRepoRoot, platform);
   return path.join(resolveLocksRootDir(stateRoot), `${repoHash}.lock.json`);
+}
+
+export function resolveCacheRootDir(stateRoot: string): string {
+  return path.join(path.resolve(stateRoot), CACHE_SUBDIR);
+}
+
+export function resolveRepoCacheDir(stateRoot: string, repoHash: string): string {
+  return path.join(resolveCacheRootDir(stateRoot), repoHash);
 }

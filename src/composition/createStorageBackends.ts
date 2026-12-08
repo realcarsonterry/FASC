@@ -1,9 +1,12 @@
 import { createInMemoryRepoWriteLock } from "../modules/sandbox/public.js";
 import type { RepoWriteLockPort, SandboxManagerOptions } from "../modules/sandbox/public.js";
 import {
+  DEFAULT_ANALYSIS_CACHE_MAX_ENTRIES,
   DEFAULT_FILE_EVIDENCE_MAX_ENTRIES,
+  createFileAnalysisSnapshotCache,
   createFileAtomicRecordStore,
   createFileRepoWriteLock,
+  createInMemoryAnalysisSnapshotCache,
   resolveStateRoot,
 } from "../platform/storage/index.js";
 import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
@@ -21,6 +24,11 @@ import type {
   InMemoryEvidenceStoreOptions,
   RefactorEvidenceRecord,
 } from "../workflows/evidence/index.js";
+import { isValidCachedProjectAnalysisSnapshot } from "../workflows/shared/analysisSnapshotCachePort.js";
+import type {
+  AnalysisSnapshotCachePort,
+  CachedProjectAnalysisSnapshot,
+} from "../workflows/shared/analysisSnapshotCachePort.js";
 
 export type ApplicationStorageMode = "file" | "memory";
 
@@ -29,6 +37,7 @@ export interface StorageBackendOptions {
   readonly stateRoot?: string;
   readonly storageEnvironment?: StateDirectoryEnvironment;
   readonly maxEvidenceEntries?: number;
+  readonly maxAnalysisCacheEntries?: number;
   readonly sandboxOptions?: SandboxManagerOptions;
   readonly evidenceStoreOptions?: InMemoryEvidenceStoreOptions;
 }
@@ -83,16 +92,31 @@ function resolveAppStateRoot(opts: StorageBackendOptions): string {
   return resolveStateRoot(rootOptions);
 }
 
+function createSnapshotCacheAdapter(
+  cache: ReturnType<typeof createFileAnalysisSnapshotCache<CachedProjectAnalysisSnapshot>>,
+): AnalysisSnapshotCachePort {
+  return {
+    get: (key) => cache.get(key),
+    set: (key, snapshot) => cache.set(key, snapshot),
+    invalidateWorkspace: (workspaceId) => cache.invalidateRepo(workspaceId),
+  };
+}
+
 export function createStorageBackends(options?: StorageBackendOptions): {
   readonly evidenceStore: EvidenceStorePort;
   readonly repoWriteLock: RepoWriteLockPort;
+  readonly analysisSnapshotCache: AnalysisSnapshotCachePort;
 } {
   const opts = options ?? {};
   const customLock = opts.sandboxOptions?.repoWriteLock;
+  const maxCacheEntries = opts.maxAnalysisCacheEntries ?? DEFAULT_ANALYSIS_CACHE_MAX_ENTRIES;
   if (opts.storageMode === "memory") {
     return {
       evidenceStore: createInMemoryEvidenceStore(opts.evidenceStoreOptions),
       repoWriteLock: customLock ?? createInMemoryRepoWriteLock(),
+      analysisSnapshotCache: createSnapshotCacheAdapter(
+        createInMemoryAnalysisSnapshotCache<CachedProjectAnalysisSnapshot>(maxCacheEntries),
+      ),
     };
   }
 
@@ -105,5 +129,12 @@ export function createStorageBackends(options?: StorageBackendOptions): {
   return {
     evidenceStore: createFileEvidenceStoreAdapter(stateRoot, maxEntries),
     repoWriteLock: customLock ?? createFileRepoWriteLock({ stateRoot }),
+    analysisSnapshotCache: createSnapshotCacheAdapter(
+      createFileAnalysisSnapshotCache<CachedProjectAnalysisSnapshot>({
+        stateRoot,
+        maxEntries: maxCacheEntries,
+        validate: isValidCachedProjectAnalysisSnapshot,
+      }),
+    ),
   };
 }

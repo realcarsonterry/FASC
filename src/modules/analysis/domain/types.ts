@@ -21,6 +21,7 @@ export interface DependencyEdge {
 export interface DependencyCycle {
   readonly id: string;
   readonly files: readonly WorkspacePath[];
+  readonly packages?: readonly string[];
   readonly isSelfLoop: boolean;
   readonly edgeCount: number;
   readonly runtimeEdgeCount: number;

@@ -1,6 +1,7 @@
 import type { GraphGranularity } from "../../../shared/languageId.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { computePackageGranularityGraphReport } from "./packageGraphMetrics.js";
 import { findStronglyConnectedCycles } from "./tarjan.js";
 import { HOTSPOT_SCORE_FORMULA } from "./types.js";
 import type {
@@ -14,6 +15,7 @@ export interface ComputeDependencyGraphInput {
   readonly nodes: readonly WorkspacePath[];
   readonly edges: readonly DependencyEdge[];
   readonly effectiveLinesByFile: ReadonlyMap<WorkspacePath, number>;
+  readonly packageIdByFile?: ReadonlyMap<WorkspacePath, string>;
 }
 
 interface LineScanState {
@@ -160,6 +162,15 @@ export function computeDependencyGraphReport(
   }
   const sortedNodes = [...uniqueNodeSet].sort(compareWorkspacePaths);
   const uniqueEdges = deduplicateEdges(input.edges);
+  if (input.graphGranularity === "package") {
+    return computePackageGranularityGraphReport({
+      sortedNodes,
+      edges: uniqueEdges,
+      effectiveLinesByFile: input.effectiveLinesByFile,
+      ...(input.packageIdByFile !== undefined ? { packageIdByFile: input.packageIdByFile } : {}),
+      calculateScore: calculateHotspotScore,
+    });
+  }
   const cycles = findStronglyConnectedCycles(sortedNodes, uniqueEdges);
 
   const cycleMembers = new Set<WorkspacePath>();

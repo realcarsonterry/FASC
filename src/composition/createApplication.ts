@@ -149,13 +149,18 @@ export interface Application {
 }
 
 export function createApplication(options?: CreateApplicationOptions): Application {
-  const { evidenceStore, repoWriteLock } = createStorageBackends(options);
+  const { evidenceStore, repoWriteLock, analysisSnapshotCache } = createStorageBackends(options);
   const sandboxManager = createSandboxManager({ ...options?.sandboxOptions, repoWriteLock });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
   const registry = buildLanguageRegistry(
     options?.languageAdapters !== undefined ? { languageAdapters: options.languageAdapters } : undefined,
   );
-  const ports = createWorkflowPorts({ registry, sandboxManager, evidenceStore });
+  const ports = createWorkflowPorts({
+    registry,
+    sandboxManager,
+    evidenceStore,
+    analysisSnapshotCache,
+  });
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(ports.analyzePorts, input),

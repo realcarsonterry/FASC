@@ -31,7 +31,7 @@ jobs:
       - name: Clean, run full verification gates, and enforce coverage thresholds
         run: npm run clean && npm run check && npm run test:coverage
 
-      - name: Smoke test built CLI artifacts (TypeScript & Python)
+      - name: Smoke test built CLI artifacts (TypeScript, Python, Go & Polyglot)
         shell: bash
         env:
           FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-state
@@ -46,12 +46,21 @@ jobs:
           node dist/composition/cliEntry.js analyze fixtures/messy-python-monolith --json > /dev/null
           node dist/composition/cliEntry.js plan fixtures/messy-python-monolith --json > /dev/null
           node dist/composition/cliEntry.js slice fixtures/messy-python-monolith --file src/messy_app/billing.py --json > /dev/null
+          # Go fixture smoke
+          node dist/composition/cliEntry.js discover fixtures/messy-go-monolith --json > /dev/null
+          node dist/composition/cliEntry.js analyze fixtures/messy-go-monolith --json > /dev/null
+          node dist/composition/cliEntry.js assess fixtures/messy-go-monolith --json > /dev/null
+          node dist/composition/cliEntry.js plan fixtures/messy-go-monolith --json > /dev/null
+          node dist/composition/cliEntry.js slice fixtures/messy-go-monolith --file internal/billing/engine.go --json > /dev/null
+          # Polyglot fixture discover & assess smoke
+          node dist/composition/cliEntry.js discover fixtures/polyglot-ecommerce-sample --json > /dev/null
+          node dist/composition/cliEntry.js assess fixtures/polyglot-ecommerce-sample --json > /dev/null
           # Sandbox & setup dry-run smoke
           node dist/composition/cliEntry.js sandbox status . --tsconfig tsconfig.build.json --json > /dev/null
           node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null
           test ! -e "${RUNNER_TEMP}/ci-smoke-mcp.json"
 
-      - name: Smoke test built MCP stdio server (TypeScript & Python)
+      - name: Smoke test built MCP stdio server (TypeScript, Python, Go & Polyglot)
         shell: bash
         env:
           FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-mcp-state
@@ -66,7 +75,7 @@ jobs:
               cwd: process.cwd(),
               stderr: "pipe",
             });
-            const client = new Client({ name: "ci-smoke", version: "2.0.0" });
+            const client = new Client({ name: "ci-smoke", version: "2.1.0" });
             await client.connect(transport);
             try {
               const tools = await client.listTools();
@@ -74,6 +83,8 @@ jobs:
               const expected = [
                 "apply_safe_refactor_step",
                 "apply_verified_patch",
+                "assess_architecture",
+                "discover_workspace",
                 "find_references",
                 "generate_refactor_plan",
                 "get_dependency_summary",
@@ -88,21 +99,33 @@ jobs:
               if (JSON.stringify(names) !== JSON.stringify(expected)) {
                 throw new Error(`Unexpected MCP tools: ${JSON.stringify(names)}`);
               }
-              for (const ws of ["fixtures/messy-monolith", "fixtures/messy-python-monolith"]) {
+              for (const ws of [
+                "fixtures/messy-monolith",
+                "fixtures/messy-python-monolith",
+                "fixtures/messy-go-monolith",
+                "fixtures/polyglot-ecommerce-sample",
+              ]) {
                 const res = await client.callTool({
-                  name: "open_workspace",
+                  name: "discover_workspace",
                   arguments: { workspacePath: ws },
                 });
                 if (res.isError) {
-                  throw new Error(`open_workspace failed for ${ws}: ${JSON.stringify(res)}`);
+                  throw new Error(`discover_workspace failed for ${ws}: ${JSON.stringify(res)}`);
                 }
+              }
+              const assessed = await client.callTool({
+                name: "assess_architecture",
+                arguments: { workspacePath: "fixtures/messy-go-monolith" },
+              });
+              if (assessed.isError) {
+                throw new Error(`assess_architecture failed for Go fixture: ${JSON.stringify(assessed)}`);
               }
             } finally {
               await client.close();
             }
           '
 
-      - name: Verify npm pack manifest bundles WASM cleanly and excludes tests/fixtures/scripts
+      - name: Verify npm pack manifest bundles all WASM assets cleanly and excludes tests/fixtures/scripts
         shell: bash
         run: |
           node --input-type=module -e '
@@ -130,11 +153,12 @@ jobs:
               "dist/composition/cliEntry.js",
               "dist/composition/mcpEntry.js",
               "dist/platform/treesitter/wasm/tree-sitter-python.wasm",
+              "dist/platform/treesitter/wasm/tree-sitter-go.wasm",
             ];
             for (const req of required) {
               if (!paths.includes(req)) {
                 throw new Error(`Missing required artifact in npm pack: ${req}`);
               }
             }
-            console.log(`npm pack verified: ${paths.length} files clean (including tree-sitter-python.wasm).`);
+            console.log(`npm pack verified: ${paths.length} files clean (including python & go .wasm).`);
           '

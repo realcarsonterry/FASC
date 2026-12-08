@@ -167,11 +167,15 @@ async function loadGraph(
   const factsResult = await loadFacts(rawSession, state);
   if (!factsResult.ok) return factsResult;
   const facts = factsResult.value;
+  const packageIdEntries = facts.files
+    .filter((item): item is typeof item & { readonly packageId: string } => item.packageId !== undefined)
+    .map((item) => [item.path, item.packageId] as const);
   state.cachedGraph = computeDependencyGraphReport({
     graphGranularity: facts.graphGranularity,
     nodes: facts.files.map((item) => item.path),
     edges: facts.dependencies,
     effectiveLinesByFile: new Map(facts.files.map((item) => [item.path, item.effectiveLines])),
+    ...(packageIdEntries.length > 0 ? { packageIdByFile: new Map(packageIdEntries) } : {}),
   });
   return ok(state.cachedGraph);
 }

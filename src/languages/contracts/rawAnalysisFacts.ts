@@ -21,6 +21,7 @@ export interface RawAnalyzedFileFact {
   readonly path: WorkspacePath;
   readonly effectiveLines: number;
   readonly isTestFile: boolean;
+  readonly packageId?: string;
 }
 
 export interface RawProjectAnalysisFacts {

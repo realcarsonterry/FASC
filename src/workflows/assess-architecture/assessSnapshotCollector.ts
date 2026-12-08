@@ -15,9 +15,15 @@ import type {
   UnknownSeverity,
 } from "../../modules/analysis/public.js";
 import type { ContractDiscoveryReport } from "../../modules/contracts/public.js";
+import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import {
+  buildProjectSnapshotCacheKey,
+  readCachedProjectSnapshotSafely,
+  writeCachedProjectSnapshotSafely,
+} from "../shared/analysisSnapshotCachePort.js";
 import type { AssessAnalysisSessionPort, AssessArchitecturePorts } from "./ports.js";
 import type { AssessWorkflowError, ProjectUnitAssessmentEntry } from "./types.js";
 
@@ -56,9 +62,71 @@ async function runManagedSession<T>(
   }
 }
 
+async function collectSingleUnitSnapshot(
+  ports: AssessArchitecturePorts,
+  targetPath: string,
+  workspace: WorkspaceDescriptor,
+  unit: ProjectUnitDescriptor,
+): Promise<Result<CollectedUnitSnapshot, AssessWorkflowError>> {
+  const cacheKey = buildProjectSnapshotCacheKey(workspace, unit);
+  const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
+  if (
+    cached !== null &&
+    cached.architectureFitness !== undefined &&
+    cached.relatedTestsByFile !== undefined
+  ) {
+    return ok({
+      unit,
+      graph: cached.dependencyGraph,
+      unknowns: cached.unknowns,
+      fitness: cached.architectureFitness,
+      relatedTests: cached.relatedTestsByFile,
+    });
+  }
+
+  const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
+  if (!opened.ok) {
+    return err({ code: opened.error.code, message: opened.error.message });
+  }
+
+  const captured = await runManagedSession(opened.value, async (session) => {
+    const graphRes = await session.analyzeDependencyGraph();
+    if (!graphRes.ok) return graphRes;
+    const unkRes = await session.scanUnknowns();
+    if (!unkRes.ok) return unkRes;
+    const fitRes = await session.captureArchitectureFitness(graphRes.value);
+    if (!fitRes.ok) return fitRes;
+    const testsRes = await session.discoverRelatedTests();
+    if (!testsRes.ok) return testsRes;
+    return ok({
+      unit,
+      graph: graphRes.value,
+      unknowns: unkRes.value,
+      fitness: fitRes.value,
+      relatedTests: testsRes.value,
+    });
+  });
+  if (!captured.ok) {
+    return err({ code: captured.error.code, message: captured.error.message });
+  }
+
+  const snap = captured.value;
+  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, {
+    dependencyGraph: snap.graph,
+    unknowns: snap.unknowns,
+    architectureFitness: snap.fitness,
+    relatedTestsByFile: snap.relatedTests,
+    ...(cached?.builtinDiagnostics !== undefined
+      ? { builtinDiagnostics: cached.builtinDiagnostics }
+      : {}),
+  });
+  return ok(snap);
+}
+
 export async function collectProjectAssessmentSnapshots(
   ports: AssessArchitecturePorts,
   targetPath: string,
+  workspace: WorkspaceDescriptor,
   targetUnits: readonly ProjectUnitDescriptor[],
   isWorkspaceScope: boolean,
 ): Promise<
@@ -76,42 +144,23 @@ export async function collectProjectAssessmentSnapshots(
   const extraLimitations: string[] = [];
 
   for (const unit of targetUnits) {
-    const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
-    if (!opened.ok) {
-      const error = { code: opened.error.code, message: opened.error.message };
-      if (!isWorkspaceScope) return err(error);
-      byProject.push({ status: "error", projectId: unit.projectId, language: unit.language, rootPath: unit.rootPath, error });
-      extraLimitations.push(`Project unit '${unit.projectId}' failed isolated assessment (${error.code}): ${error.message}`);
-      continue;
-    }
-
-    const captured = await runManagedSession(opened.value, async (session) => {
-      const graphRes = await session.analyzeDependencyGraph();
-      if (!graphRes.ok) return graphRes;
-      const unkRes = await session.scanUnknowns();
-      if (!unkRes.ok) return unkRes;
-      const fitRes = await session.captureArchitectureFitness(graphRes.value);
-      if (!fitRes.ok) return fitRes;
-      const testsRes = await session.discoverRelatedTests();
-      if (!testsRes.ok) return testsRes;
-      return ok({
-        unit,
-        graph: graphRes.value,
-        unknowns: unkRes.value,
-        fitness: fitRes.value,
-        relatedTests: testsRes.value,
+    const collected = await collectSingleUnitSnapshot(ports, targetPath, workspace, unit);
+    if (!collected.ok) {
+      if (!isWorkspaceScope) return collected;
+      byProject.push({
+        status: "error",
+        projectId: unit.projectId,
+        language: unit.language,
+        rootPath: unit.rootPath,
+        error: collected.error,
       });
-    });
-
-    if (!captured.ok) {
-      const error = { code: captured.error.code, message: captured.error.message };
-      if (!isWorkspaceScope) return err(error);
-      byProject.push({ status: "error", projectId: unit.projectId, language: unit.language, rootPath: unit.rootPath, error });
-      extraLimitations.push(`Project unit '${unit.projectId}' failed isolated assessment (${error.code}): ${error.message}`);
+      extraLimitations.push(
+        `Project unit '${unit.projectId}' failed isolated assessment (${collected.error.code}): ${collected.error.message}`,
+      );
       continue;
     }
 
-    const snap = captured.value;
+    const snap = collected.value;
     snapshots.push(snap);
     byProject.push({
       status: "ok",

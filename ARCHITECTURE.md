@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — `fasc` 活架构文档
 
-> 本文档与 [AGENTS.md](./AGENTS.md) 保持一致，记录 `fasc` v2.0（TypeScript + Python 控制平面）的模块拓扑、单向依赖规则、公开 API 契约与诚实边界。若文档与代码发生冲突，以代码为准并同步修正文档。
+> 本文档与 [AGENTS.md](./AGENTS.md) 保持一致，记录 `fasc` v2.1（TypeScript + Python + Go 多语言控制平面）的模块拓扑、单向依赖规则、公开 API 契约与诚实边界。若文档与代码发生冲突，以代码为准并同步修正文档。
 
 ---
 
@@ -14,17 +14,18 @@ src/
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
 │   ├── git-cli/            # 纯 git 命令封装（含只读有界 git log 演化采样；不含事务状态机与业务策略）
 │   ├── config/             # 客户端配置文件读写与备份
-│   ├── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
-│   └── treesitter/         # 纯 JS/WASM Tree-sitter 运行时（显式工厂缓存、幂等 dispose）与只读 AST 原语
+│   ├── storage/            # OS 状态根目录、无共享索引原子持久化、持久化分析快照缓存（<stateRoot>/cache/<repoHash>/）与跨进程文件写锁
+│   └── treesitter/         # 纯 JS/WASM Tree-sitter 运行时（Python + Go 预构建 WASM、显式工厂缓存、幂等 dispose）与只读 AST 原语
 ├── languages/              # 多语言契约真相源、显式注册表与语言包（跨包仅允许经由 public.ts 访问）
 │   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实、原生变换契约与 5+1 异步窄端口（仅依赖 shared/）
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
-│   └── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
+│   ├── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
+│   └── go/                 # Go 双粒度控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
 ├── modules/                # 6 个高内聚业务模块（跨模块仅允许经由 public.ts 访问；全语言无关）
 │   ├── workspace/          # 工作区身份、多语言项目发现聚合、全仓语言/技术栈指纹盘点（StackInventory）、健康检查、revision 指纹
 │   ├── contracts/          # Tier 0 确定性跨语言契约解析（OpenAPI / Protobuf / SQL DDL）与影响链接扫描（与其他 modules/* 零直接耦合）
-│   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、演化 Churn/Co-change、模块级拓扑聚合、6 类技术债体检、规划/演化校准工单、切片聚类建议）
+│   ├── analysis/           # 语言无关异步分析引擎（file/package 双粒度 Tarjan SCC、指标/热点、演化 Churn/Co-change、模块级拓扑聚合、6 类技术债体检、规划/演化校准工单、切片聚类建议）
 │   ├── patching/           # 语言无关受控多文件补丁引擎（refactor / lock_behavior 双模式、爆炸半径与异步语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
 │   └── verification/       # 能力感知验证策略、Typecheck / Public API / Fitness / Project Test 门禁与报告
@@ -58,9 +59,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M20B / P7 / v2.1）：**无**（`modules/workspace`、`modules/contracts`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 6 个业务模块彼此零直接耦合，严格满足 `no-unregistered-cross-module-import`；`modules/contracts` 与 `platform/git-cli` 只读演化采样均仅由 `composition/createWorkflowPorts` 注入并由 `workflows/` 编排；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M21 / P8 / v2.1）：**无**（`modules/workspace`、`modules/contracts`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 6 个业务模块彼此零直接耦合，严格满足 `no-unregistered-cross-module-import`；Go 接入零修改 `modules/{patching,sandbox,verification}`，`modules/analysis` 仅提供语言无关 `graphGranularity: "file" | "package"` 能力；持久化分析快照缓存仅经 `composition/createStorageBackends` 与 `workflows/shared/analysisSnapshotCachePort` 窄端口注入；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M20B / P7 / v2.1，与 `depcruise` 100% 同步）
+### 当前真实模块依赖图（M21 / P8 / v2.1，与 `depcruise` 100% 同步）
 
 ```mermaid
 flowchart LR
@@ -75,6 +76,7 @@ flowchart LR
   langAdapters --> langReg["languages/registry/public.ts"]
   langAdapters --> tsLang["languages/typescript/public.ts"]
   langAdapters --> pyLang["languages/python/public.ts"]
+  langAdapters --> goLang["languages/go/public.ts"]
   wfPorts --> wsPub["modules/workspace/public.ts"]
   wfPorts --> ctPub["modules/contracts/public.ts"]
   wfPorts --> anPub["modules/analysis/public.ts"]
@@ -101,6 +103,7 @@ flowchart LR
   wfPlan --> wfShared
   wfVerify --> wfShared
   wfSafeStep --> wfShared
+  wfMaint --> wfShared
   wfPlan --> anPub
   wfVerify --> vfPub
   wfSafeStep --> wfEvidence
@@ -129,23 +132,29 @@ flowchart LR
   pyLang --> platTs["platform/treesitter"]
   pyRuntime --> platFs
   pyRuntime --> platTs
+  goLang --> goRuntime["languages/go/runtime"]
+  goLang --> platFs
+  goLang --> platProc
+  goLang --> platTs
+  goRuntime --> platFs
+  goRuntime --> platTs
   langReg --> contracts["languages/contracts/public.ts"]
   contracts --> shared["shared"]
 ```
 
-### 双语言能力矩阵真相（与 `TYPESCRIPT_CAPABILITY_MATRIX` / `PYTHON_CAPABILITY_MATRIX` 100% 一致）
+### 三语言能力矩阵真相（与 `TYPESCRIPT_CAPABILITY_MATRIX` / `PYTHON_CAPABILITY_MATRIX` / `GO_CAPABILITY_MATRIX` 100% 一致）
 
-| `CapabilityId` | TypeScript | Python | 执行分级 |
-|---|---|---|---|
-| `dependency_graph` | `supported` (`file`) | `supported` (`file`) | `tier0_static` |
-| `symbols_and_references` | `supported` | `partial` | `tier0_static` |
-| `refactor_slice` | `supported` | `supported` | `tier0_static` |
-| `verified_patch` | `supported` | `supported` | `tier0_static` |
-| `native_move_symbol` / `native_rename_symbol` | `supported` | `unsupported` | `tier0_static` |
-| `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`external_toolchain`: `pyright`/`mypy`) | TS `tier0_static` / Py `tier1_exec` |
-| `gate_public_api` | `supported` | `supported`（静态 AST 签名局限写入 `limitations`） | `tier0_static` |
-| `gate_architecture_fitness` | `supported` | `supported` | `tier0_static` |
-| `gate_project_tests` | `requires_toolchain` (`node`/`npm`) | `requires_toolchain` (`pytest`/`python` `unittest`) | `tier1_exec`（须显式授权） |
+| `CapabilityId` | TypeScript | Python | Go | 执行分级 |
+|---|---|---|---|---|
+| `dependency_graph` | `supported` (`file`) | `supported` (`file`) | `supported` (`package`) | `tier0_static` |
+| `symbols_and_references` | `supported` | `partial` | `partial` | `tier0_static` |
+| `refactor_slice` | `supported` | `supported` | `supported` | `tier0_static` |
+| `verified_patch` | `supported` | `supported` | `supported` | `tier0_static` |
+| `native_move_symbol` / `native_rename_symbol` | `supported` | `unsupported` | `unsupported` | `tier0_static` |
+| `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`pyright`/`mypy`) | `requires_toolchain` (`go vet`) | TS `tier0_static` / Py & Go `tier1_exec` |
+| `gate_public_api` | `supported` | `supported`（AST 签名局限写入 `limitations`） | `supported`（大写导出 AST 规范化签名） | `tier0_static` |
+| `gate_architecture_fitness` | `supported` | `supported` | `supported` | `tier0_static` |
+| `gate_project_tests` | `requires_toolchain` (`node`/`npm`) | `requires_toolchain` (`pytest`/`python` `unittest`) | `requires_toolchain` (`go test`) | `tier1_exec`（须显式授权） |
 
 - **已落地模块与算法说明**：
   - `src/shared/`：`Result<T, E>`、品牌值对象 `WorkspacePath`、`LanguageId` / `ProjectUnitId` / `ProjectRootPath`、`ExecutionTier` / `GraphGranularity`、纯 POSIX 路径辅助及兼容 `sym:v1` 的跨语言 `SymbolId`（`Owner.method`，零行号、零外部依赖）。
@@ -177,15 +186,16 @@ flowchart LR
 
 - **耦合门禁（`npm run lint:arch`）**：`dependency-cruiser`（`.dependency-cruiser.cjs`）校验全局无环、层间隔离、`public.ts` 封装、`no-ts-morph-outside-ts-language`、`no-language-subdomain-mesh` 与 `no-direct-write-module-runtime-import`，并检查 `src/**/public.ts` 禁止 `export *`。
 - **内聚与复杂度门禁（`npm run lint`）**：ESLint 强制 `no-explicit-any`、`ban-ts-comment`、`no-empty`、`complexity <= 15`、`max-lines-per-function <= 70`、`max-lines <= 350`。
-- **覆盖率门禁（`npm run test:coverage`）**：V8 覆盖率强制全局与 6 个核心目录阈值（`sandbox`、`patching`、`typescript/transforms`、`execute-safe-step`、`languages/registry`、`languages/python`）。
+- **覆盖率门禁（`npm run test:coverage`）**：V8 覆盖率强制全局与 7 个核心目录阈值（`sandbox`、`patching`、`typescript/transforms`、`execute-safe-step`、`languages/registry`、`languages/python`、`languages/go`）。
 - **显式排除边界**：`fixtures/` 与 `tests/` 被 `.dependency-cruiser.cjs` 与 `tsconfig.build.json` 排除。
 
 ---
 
-## 5. v2.0 明确非目标与诚实边界
+## 5. v2.1 明确非目标与诚实边界
 
-- 仅声明支持 TypeScript 与 Python（其他语言在 Wave 2 按 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 演进，当前一律 fail-closed）。
-- Python 原生 `moveSymbol`/`renameSymbol` 当前为 `unsupported`（统一通过 `apply_verified_patch` 闭环）。
+- 仅声明支持 TypeScript、Python 与 Go 三种控制平面语言（其他语言仅纳入 `StackInventory` 标为 `inventory_only`，写操作一律 fail-closed）。
+- Python 与 Go 原生 `moveSymbol`/`renameSymbol` 当前为 `unsupported`（统一通过 `apply_verified_patch` 闭环）。
+- 持久化分析快照缓存严格落入 OS 状态根目录 `<stateRoot>/cache/<repoHash>/`（绝不向目标仓库写入任何缓存文件），脏工作树自动旁路，写事务提交/回滚后立即失效，损坏或未知 schema 自动 fail-closed 删除重建。
 - 不声称子进程或 Git Worktree 构成操作系统级安全沙箱。
 - 不声称有限测试、静态 AST 签名或 Public API 对比可以数学证明“100% 零行为变化”。
 - 未经用户显式授权，绝不运行目标仓库测试套件、依赖安装或 lifecycle scripts，绝不自动 `git push` 或破坏性清理用户仓库。

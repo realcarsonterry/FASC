@@ -1,4 +1,18 @@
 export {
+  ANALYSIS_SNAPSHOT_CACHE_SCHEMA_VERSION,
+  DEFAULT_ANALYSIS_CACHE_MAX_ENTRIES,
+  computeAnalysisCacheKeyHash,
+  computeConfigFingerprintHash,
+  createFileAnalysisSnapshotCache,
+  createInMemoryAnalysisSnapshotCache,
+  deriveCacheRepoHash,
+} from "./analysisSnapshotCache.js";
+export type {
+  AnalysisSnapshotCache,
+  AnalysisSnapshotCacheKey,
+  FileAnalysisSnapshotCacheOptions,
+} from "./analysisSnapshotCache.js";
+export {
   CorruptStorageRecordError,
   DEFAULT_FILE_EVIDENCE_MAX_ENTRIES,
   createFileAtomicRecordStore,
@@ -28,8 +42,10 @@ export type {
 export {
   STATE_DIR_ENV_VAR,
   computeRepoHash,
+  resolveCacheRootDir,
   resolveEvidenceRootDir,
   resolveLocksRootDir,
+  resolveRepoCacheDir,
   resolveRepoEvidenceDir,
   resolveRepoLockFilePath,
   resolveStateRoot,

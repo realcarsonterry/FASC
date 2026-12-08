@@ -22,6 +22,7 @@ import type {
   SafeRollbackPorts,
   SandboxMaintenancePorts,
 } from "../workflows/sandbox-maintenance/index.js";
+import type { AnalysisSnapshotCachePort } from "../workflows/shared/analysisSnapshotCachePort.js";
 import type { GitEvolutionPort } from "../workflows/shared/gitEvolutionPort.js";
 import type { VerifyWorkspacePorts } from "../workflows/verify-workspace/index.js";
 
@@ -29,6 +30,7 @@ export interface CreateWorkflowPortsInput {
   readonly registry: LanguageRegistry;
   readonly sandboxManager: SandboxManager;
   readonly evidenceStore: EvidenceStorePort;
+  readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
 }
 
 export interface WiredWorkflowPorts {
@@ -90,7 +92,7 @@ function createGitEvolutionPort(): GitEvolutionPort {
 }
 
 export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkflowPorts {
-  const { registry, sandboxManager, evidenceStore } = input;
+  const { registry, sandboxManager, evidenceStore, analysisSnapshotCache } = input;
   const adapters = registry.listAdapters();
   const projectDetectors = adapters.map((adapter) => adapter.detector);
   const fallbackEmptyToTsconfigNotFound =
@@ -105,6 +107,8 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       runControlledPackageOrProcess(request),
   };
   const gitEvolution = createGitEvolutionPort();
+  const cacheOpt =
+    analysisSnapshotCache !== undefined ? { analysisSnapshotCache } : {};
   const sharedReadPorts = {
     inspectWorkspace: inspectWs,
     openAnalysisSession: openSession,
@@ -114,17 +118,20 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
   return {
     analyzePorts: {
       ...sharedReadPorts,
+      ...cacheOpt,
       listCapabilityMatrices: () => registry.listCapabilityMatrices(),
       discoverContracts: discoverWorkspaceContracts,
     },
     assessPorts: {
       ...sharedReadPorts,
+      ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
       gitEvolution,
     },
     inspectSymbolsPorts: sharedReadPorts,
     planPorts: {
       ...sharedReadPorts,
+      ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
       gitEvolution,
     },
@@ -137,6 +144,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     },
     safeRefactorPorts: {
       ...sharedReadPorts,
+      ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
       ...langAccessors,
       planVerifiedPatch,
@@ -147,6 +155,6 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       processRunner,
     },
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
-    rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore },
+    rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },
   };
 }

@@ -1,5 +1,14 @@
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import type { DependencyGraphReport, UnknownScanReport } from "../../modules/analysis/public.js";
+import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import {
+  buildProjectSnapshotCacheKey,
+  readCachedProjectSnapshotSafely,
+  writeCachedProjectSnapshotSafely,
+} from "../shared/analysisSnapshotCachePort.js";
+import type { CachedProjectAnalysisSnapshot } from "../shared/analysisSnapshotCachePort.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import { runMultiProjectAnalyze } from "./multiProjectAnalyzer.js";
 import type { AnalysisSessionPort, AnalyzeWorkspacePorts } from "./ports.js";
@@ -28,6 +37,50 @@ async function executeWithManagedSession<T>(
       }
     }
   }
+}
+
+async function analyzeProjectWithCache(
+  ports: AnalyzeWorkspacePorts,
+  targetPath: string,
+  workspace: WorkspaceDescriptor,
+  projectUnit: ProjectUnitDescriptor,
+): Promise<Result<{ readonly dependencyGraph: DependencyGraphReport; readonly unknowns: UnknownScanReport }, WorkflowError>> {
+  const cacheKey = buildProjectSnapshotCacheKey(workspace, projectUnit);
+  const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
+  if (cached !== null) {
+    return ok({ dependencyGraph: cached.dependencyGraph, unknowns: cached.unknowns });
+  }
+
+  const opened = await ports.openAnalysisSession({ targetPath, projectUnit });
+  if (!opened.ok) {
+    return err({ code: opened.error.code, message: opened.error.message });
+  }
+
+  const analysis = await executeWithManagedSession(opened.value, async (session) => {
+    const graphResult = await session.analyzeDependencyGraph();
+    if (!graphResult.ok) return graphResult;
+    const unknownsResult = await session.scanUnknowns();
+    if (!unknownsResult.ok) return unknownsResult;
+    const fitResult = session.captureArchitectureFitness
+      ? await session.captureArchitectureFitness(graphResult.value)
+      : undefined;
+    const testsResult = session.discoverRelatedTests
+      ? await session.discoverRelatedTests()
+      : undefined;
+    const snapshot: CachedProjectAnalysisSnapshot = {
+      dependencyGraph: graphResult.value,
+      unknowns: unknownsResult.value,
+      ...(fitResult !== undefined && fitResult.ok ? { architectureFitness: fitResult.value } : {}),
+      ...(testsResult !== undefined && testsResult.ok ? { relatedTestsByFile: testsResult.value } : {}),
+    };
+    return ok(snapshot);
+  });
+  if (!analysis.ok) {
+    return err({ code: analysis.error.code, message: analysis.error.message });
+  }
+
+  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analysis.value);
+  return ok({ dependencyGraph: analysis.value.dependencyGraph, unknowns: analysis.value.unknowns });
 }
 
 export async function runAnalyzeWorkspace(
@@ -68,23 +121,14 @@ export async function runAnalyzeWorkspace(
     return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
-  const opened = await ports.openAnalysisSession({
-    targetPath: input.targetPath,
-    projectUnit: projectResult.value,
-  });
-  if (!opened.ok) {
-    return err({ code: opened.error.code, message: opened.error.message });
-  }
-
-  const analysis = await executeWithManagedSession(opened.value, async (session) => {
-    const graphResult = await session.analyzeDependencyGraph();
-    if (!graphResult.ok) return graphResult;
-    const unknownsResult = await session.scanUnknowns();
-    if (!unknownsResult.ok) return unknownsResult;
-    return ok({ dependencyGraph: graphResult.value, unknowns: unknownsResult.value });
-  });
+  const analysis = await analyzeProjectWithCache(
+    ports,
+    input.targetPath,
+    doctorReport.descriptor,
+    projectResult.value,
+  );
   if (!analysis.ok) {
-    return err({ code: analysis.error.code, message: analysis.error.message });
+    return analysis;
   }
 
   return ok({

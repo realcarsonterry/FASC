@@ -11,15 +11,22 @@ import type {
   UnknownSeverity,
 } from "../../modules/analysis/public.js";
 import type { ContractDiscoveryReport } from "../../modules/contracts/public.js";
-import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
+import type { WorkspaceDescriptor, WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import {
+  buildProjectSnapshotCacheKey,
+  readCachedProjectSnapshotSafely,
+  writeCachedProjectSnapshotSafely,
+} from "../shared/analysisSnapshotCachePort.js";
+import type { CachedProjectAnalysisSnapshot } from "../shared/analysisSnapshotCachePort.js";
 import type { AnalysisSessionPort, AnalyzeWorkspacePorts } from "./ports.js";
 import type {
   AnalyzeWorkspaceInput,
   AnalyzeWorkspaceReport,
   ProjectUnitAnalysisEntry,
   WorkflowError,
+  WorkflowErrorCode,
   WorkspaceAnalysisSummary,
 } from "./types.js";
 
@@ -49,61 +56,87 @@ async function runInManagedSession<T>(
   }
 }
 
+async function captureSessionSnapshot(
+  session: AnalysisSessionPort,
+): Promise<Result<CachedProjectAnalysisSnapshot, { readonly code: WorkflowErrorCode; readonly message: string }>> {
+  const graphResult = await session.analyzeDependencyGraph();
+  if (!graphResult.ok) return graphResult;
+  const unknownsResult = await session.scanUnknowns();
+  if (!unknownsResult.ok) return unknownsResult;
+  const fitResult = session.captureArchitectureFitness
+    ? await session.captureArchitectureFitness(graphResult.value)
+    : undefined;
+  const testsResult = session.discoverRelatedTests
+    ? await session.discoverRelatedTests()
+    : undefined;
+  return ok({
+    dependencyGraph: graphResult.value,
+    unknowns: unknownsResult.value,
+    ...(fitResult !== undefined && fitResult.ok ? { architectureFitness: fitResult.value } : {}),
+    ...(testsResult !== undefined && testsResult.ok ? { relatedTestsByFile: testsResult.value } : {}),
+  });
+}
+
+function buildOkProjectEntry(
+  unit: ProjectUnitDescriptor,
+  snapshot: CachedProjectAnalysisSnapshot,
+): ProjectUnitAnalysisEntry {
+  return {
+    status: "ok",
+    projectId: unit.projectId,
+    language: unit.language,
+    rootPath: unit.rootPath,
+    dependencyGraph: snapshot.dependencyGraph,
+    unknowns: snapshot.unknowns,
+    limitations: snapshot.unknowns.limitations,
+  };
+}
+
+function buildErrorProjectEntry(
+  unit: ProjectUnitDescriptor,
+  code: WorkflowErrorCode,
+  message: string,
+): ProjectUnitAnalysisEntry {
+  return {
+    status: "error",
+    projectId: unit.projectId,
+    language: unit.language,
+    rootPath: unit.rootPath,
+    error: { code, message },
+  };
+}
+
 async function analyzeIsolatedProject(
   ports: AnalyzeWorkspacePorts,
   targetPath: string,
+  workspace: WorkspaceDescriptor,
   unit: ProjectUnitDescriptor,
 ): Promise<ProjectUnitAnalysisEntry> {
   try {
+    const cacheKey = buildProjectSnapshotCacheKey(workspace, unit);
+    const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
+    if (cached !== null) {
+      return buildOkProjectEntry(unit, cached);
+    }
+
     const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
     if (!opened.ok) {
-      return {
-        status: "error",
-        projectId: unit.projectId,
-        language: unit.language,
-        rootPath: unit.rootPath,
-        error: { code: opened.error.code, message: opened.error.message },
-      };
+      return buildErrorProjectEntry(unit, opened.error.code, opened.error.message);
     }
 
-    const analyzed = await runInManagedSession(opened.value, async (session) => {
-      const graphResult = await session.analyzeDependencyGraph();
-      if (!graphResult.ok) return graphResult;
-      const unknownsResult = await session.scanUnknowns();
-      if (!unknownsResult.ok) return unknownsResult;
-      return ok({ dependencyGraph: graphResult.value, unknowns: unknownsResult.value });
-    });
-
+    const analyzed = await runInManagedSession(opened.value, captureSessionSnapshot);
     if (!analyzed.ok) {
-      return {
-        status: "error",
-        projectId: unit.projectId,
-        language: unit.language,
-        rootPath: unit.rootPath,
-        error: { code: analyzed.error.code, message: analyzed.error.message },
-      };
+      return buildErrorProjectEntry(unit, analyzed.error.code, analyzed.error.message);
     }
 
-    return {
-      status: "ok",
-      projectId: unit.projectId,
-      language: unit.language,
-      rootPath: unit.rootPath,
-      dependencyGraph: analyzed.value.dependencyGraph,
-      unknowns: analyzed.value.unknowns,
-      limitations: analyzed.value.unknowns.limitations,
-    };
+    await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analyzed.value);
+    return buildOkProjectEntry(unit, analyzed.value);
   } catch (error: unknown) {
-    return {
-      status: "error",
-      projectId: unit.projectId,
-      language: unit.language,
-      rootPath: unit.rootPath,
-      error: {
-        code: "ANALYSIS_FAILED",
-        message: error instanceof Error ? error.message : String(error),
-      },
-    };
+    return buildErrorProjectEntry(
+      unit,
+      "ANALYSIS_FAILED",
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }
 
@@ -205,7 +238,9 @@ export async function runMultiProjectAnalyze(
   const projects = doctorReport.descriptor.projects;
   const byProject: ProjectUnitAnalysisEntry[] = [];
   for (const unit of projects) {
-    byProject.push(await analyzeIsolatedProject(ports, input.targetPath, unit));
+    byProject.push(
+      await analyzeIsolatedProject(ports, input.targetPath, doctorReport.descriptor, unit),
+    );
   }
 
   let contractSummary: ContractDiscoveryReport = EMPTY_CONTRACTS;

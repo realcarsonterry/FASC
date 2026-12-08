@@ -5,9 +5,15 @@ import type {
   EvolutionEvidenceReport,
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
-import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
+import type { WorkspaceDescriptor, WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import {
+  buildProjectSnapshotCacheKey,
+  readCachedProjectSnapshotSafely,
+  writeCachedProjectSnapshotSafely,
+} from "../shared/analysisSnapshotCachePort.js";
+import type { CachedProjectAnalysisSnapshot } from "../shared/analysisSnapshotCachePort.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import { runMultiProjectPlan } from "./multiProjectPlanner.js";
 import type { PlanSnapshotData } from "./multiProjectPlanner.js";
@@ -17,6 +23,10 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "./types.js";
+
+function buildExternalTypecheckLimitation(projectUnit: ProjectUnitDescriptor): string {
+  return `Read-only L1 planning for '${projectUnit.language}' did not invoke external typecheck toolchain; run verification to execute L2 typecheck.`;
+}
 
 function buildEmptyExternalDiagnostics(projectUnit: ProjectUnitDescriptor): TypeDiagnosticsReport {
   return {
@@ -28,50 +38,110 @@ function buildEmptyExternalDiagnostics(projectUnit: ProjectUnitDescriptor): Type
   };
 }
 
+async function collectOptionalBuiltinDiagnostics(
+  session: PlanAnalysisSessionPort,
+): Promise<Result<TypeDiagnosticsReport | null, AnalysisError>> {
+  if (session.supportsBuiltinTypeDiagnostics === false) {
+    return ok(null);
+  }
+  const diagResult = await session.collectTypeDiagnostics();
+  if (!diagResult.ok) {
+    return diagResult.error.code === "BUILTIN_TYPECHECK_UNSUPPORTED" ? ok(null) : diagResult;
+  }
+  return ok(diagResult.value);
+}
+
+function toPlanSnapshotData(
+  projectUnit: ProjectUnitDescriptor,
+  cached: CachedProjectAnalysisSnapshot & {
+    readonly architectureFitness: NonNullable<CachedProjectAnalysisSnapshot["architectureFitness"]>;
+    readonly relatedTestsByFile: NonNullable<CachedProjectAnalysisSnapshot["relatedTestsByFile"]>;
+    readonly builtinDiagnostics: TypeDiagnosticsReport | null;
+  },
+): PlanSnapshotData {
+  const hasBuiltin = cached.builtinDiagnostics !== null;
+  return {
+    dependencyGraph: cached.dependencyGraph,
+    unknowns: cached.unknowns,
+    diagnostics: hasBuiltin ? cached.builtinDiagnostics : buildEmptyExternalDiagnostics(projectUnit),
+    architectureFitness: cached.architectureFitness,
+    relatedTestFilesByFile: cached.relatedTestsByFile,
+    extraLimitations: hasBuiltin ? [] : [buildExternalTypecheckLimitation(projectUnit)],
+  };
+}
+
 async function capturePlanSnapshot(
   session: PlanAnalysisSessionPort,
   projectUnit: ProjectUnitDescriptor,
-): Promise<Result<PlanSnapshotData, AnalysisError>> {
-  const graphResult = await session.analyzeDependencyGraph();
-  if (!graphResult.ok) return graphResult;
-  const unknownsResult = await session.scanUnknowns();
-  if (!unknownsResult.ok) return unknownsResult;
-  const fitnessResult = await session.captureArchitectureFitness(graphResult.value);
-  if (!fitnessResult.ok) return fitnessResult;
-  const relatedResult = await session.discoverRelatedTests();
-  if (!relatedResult.ok) return relatedResult;
+  partialCached?: CachedProjectAnalysisSnapshot | null,
+): Promise<Result<{ readonly planData: PlanSnapshotData; readonly cacheValue: CachedProjectAnalysisSnapshot }, AnalysisError>> {
+  let graph = partialCached?.dependencyGraph;
+  let unknowns = partialCached?.unknowns;
+  let fitness = partialCached?.architectureFitness;
+  let relatedTests = partialCached?.relatedTestsByFile;
 
-  const extraLimitations: string[] = [];
-  let diagnostics: TypeDiagnosticsReport;
-  if (session.supportsBuiltinTypeDiagnostics === false) {
-    diagnostics = buildEmptyExternalDiagnostics(projectUnit);
-    extraLimitations.push(
-      `Read-only L1 planning for '${projectUnit.language}' did not invoke external typecheck toolchain; run verification to execute L2 typecheck.`,
-    );
-  } else {
-    const diagResult = await session.collectTypeDiagnostics();
-    if (!diagResult.ok) {
-      if (diagResult.error.code === "BUILTIN_TYPECHECK_UNSUPPORTED") {
-        diagnostics = buildEmptyExternalDiagnostics(projectUnit);
-        extraLimitations.push(
-          `Read-only L1 planning for '${projectUnit.language}' did not invoke external typecheck toolchain; run verification to execute L2 typecheck.`,
-        );
-      } else {
-        return diagResult;
-      }
-    } else {
-      diagnostics = diagResult.value;
-    }
+  if (graph === undefined || unknowns === undefined || fitness === undefined || relatedTests === undefined) {
+    const graphResult = await session.analyzeDependencyGraph();
+    if (!graphResult.ok) return graphResult;
+    const unknownsResult = await session.scanUnknowns();
+    if (!unknownsResult.ok) return unknownsResult;
+    const fitnessResult = await session.captureArchitectureFitness(graphResult.value);
+    if (!fitnessResult.ok) return fitnessResult;
+    const relatedResult = await session.discoverRelatedTests();
+    if (!relatedResult.ok) return relatedResult;
+    graph = graphResult.value;
+    unknowns = unknownsResult.value;
+    fitness = fitnessResult.value;
+    relatedTests = relatedResult.value;
   }
 
-  return ok({
-    dependencyGraph: graphResult.value,
-    unknowns: unknownsResult.value,
-    diagnostics,
-    architectureFitness: fitnessResult.value,
-    relatedTestFilesByFile: relatedResult.value,
-    extraLimitations,
-  });
+  const builtinDiagResult = await collectOptionalBuiltinDiagnostics(session);
+  if (!builtinDiagResult.ok) return builtinDiagResult;
+
+  const complete = {
+    dependencyGraph: graph,
+    unknowns,
+    architectureFitness: fitness,
+    relatedTestsByFile: relatedTests,
+    builtinDiagnostics: builtinDiagResult.value,
+  };
+  return ok({ planData: toPlanSnapshotData(projectUnit, complete), cacheValue: complete });
+}
+
+async function resolvePlanSnapshotWithCache(
+  ports: PlanRefactorPorts,
+  targetPath: string,
+  workspace: WorkspaceDescriptor,
+  projectUnit: ProjectUnitDescriptor,
+): Promise<Result<PlanSnapshotData, AnalysisError>> {
+  const cacheKey = buildProjectSnapshotCacheKey(workspace, projectUnit);
+  const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
+  if (
+    cached !== null &&
+    cached.architectureFitness !== undefined &&
+    cached.relatedTestsByFile !== undefined &&
+    cached.builtinDiagnostics !== undefined
+  ) {
+    return ok(
+      toPlanSnapshotData(projectUnit, {
+        ...cached,
+        architectureFitness: cached.architectureFitness,
+        relatedTestsByFile: cached.relatedTestsByFile,
+        builtinDiagnostics: cached.builtinDiagnostics,
+      }),
+    );
+  }
+
+  const opened = await ports.openAnalysisSession({ targetPath, projectUnit });
+  if (!opened.ok) return opened;
+
+  const captured = await executeWithManagedSession(opened.value, (session) =>
+    capturePlanSnapshot(session, projectUnit, cached),
+  );
+  if (!captured.ok) return captured;
+
+  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, captured.value.cacheValue);
+  return ok(captured.value.planData);
 }
 
 async function executeWithManagedSession<T>(
@@ -111,16 +181,11 @@ async function runSingleProjectPlan(
     return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
-  const opened = await ports.openAnalysisSession({
-    targetPath: input.targetPath,
-    projectUnit: projectResult.value,
-  });
-  if (!opened.ok) {
-    return err({ code: opened.error.code, message: opened.error.message });
-  }
-
-  const snapshotResult = await executeWithManagedSession(opened.value, (session) =>
-    capturePlanSnapshot(session, projectResult.value),
+  const snapshotResult = await resolvePlanSnapshotWithCache(
+    ports,
+    input.targetPath,
+    doctorReport.descriptor,
+    projectResult.value,
   );
   if (!snapshotResult.ok) {
     return err({ code: snapshotResult.error.code, message: snapshotResult.error.message });
@@ -183,7 +248,13 @@ export async function runPlanRefactor(
     input.tsconfigPath === undefined &&
     doctorReport.descriptor.projects.length >= 2
   ) {
-    return runMultiProjectPlan(ports, input, doctorReport, capturePlanSnapshot, evolution);
+    return runMultiProjectPlan(
+      ports,
+      input,
+      doctorReport,
+      (unit) => resolvePlanSnapshotWithCache(ports, input.targetPath, doctorReport.descriptor, unit),
+      evolution,
+    );
   }
 
   return runSingleProjectPlan(ports, input, doctorReport, evolution);

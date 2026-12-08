@@ -1,4 +1,5 @@
 import type { LanguageAdapter } from "../languages/contracts/public.js";
+import { createGoLanguageAdapter } from "../languages/go/public.js";
 import { createPythonLanguageAdapter } from "../languages/python/public.js";
 import { createLanguageRegistry } from "../languages/registry/public.js";
 import type { LanguageRegistry } from "../languages/registry/public.js";
@@ -12,6 +13,7 @@ export function buildLanguageRegistry(options?: CreateLanguageRegistryOptions): 
   const adapters = options?.languageAdapters ?? [
     createTypeScriptLanguageAdapter(),
     createPythonLanguageAdapter(),
+    createGoLanguageAdapter(),
   ];
   const created = createLanguageRegistry(adapters);
   if (!created.ok) {

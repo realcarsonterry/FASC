@@ -2,7 +2,7 @@
   "name": "fasc",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "Read-only architecture analysis and conservative rollback-safe micro-refactoring tool for TypeScript projects.",
+  "description": "Read-only architecture analysis and conservative rollback-safe micro-refactoring control plane for TypeScript, Python, and Go projects.",
   "repository": {
     "type": "git",
     "url": "https://github.com/realcarsonterry/fasc.git"

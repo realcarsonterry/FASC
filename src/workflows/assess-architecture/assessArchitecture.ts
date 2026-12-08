@@ -113,7 +113,13 @@ export async function runAssessArchitecture(
   if (!targetRes.ok) return targetRes;
   const { units: targetUnits, isWorkspaceScope } = targetRes.value;
 
-  const collectedRes = await collectProjectAssessmentSnapshots(ports, input.targetPath, targetUnits, isWorkspaceScope);
+  const collectedRes = await collectProjectAssessmentSnapshots(
+    ports,
+    input.targetPath,
+    doctorReport.descriptor,
+    targetUnits,
+    isWorkspaceScope,
+  );
   if (!collectedRes.ok) return collectedRes;
   const { snapshots, byProject, extraLimitations } = collectedRes.value;
 

@@ -14,7 +14,7 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { mergePlanArtifacts, mergeUnknownSummaries } from "./planReportMerger.js";
-import type { PlanAnalysisSessionPort, PlanRefactorPorts } from "./ports.js";
+import type { PlanRefactorPorts } from "./ports.js";
 import type {
   PlanRefactorInput,
   PlanRefactorReport,
@@ -39,52 +39,17 @@ export interface PlanSnapshotData {
   readonly extraLimitations: readonly string[];
 }
 
-export type CapturePlanSnapshotFn = (
-  session: PlanAnalysisSessionPort,
+export type ResolvePlanSnapshotFn = (
   projectUnit: ProjectUnitDescriptor,
 ) => Promise<Result<PlanSnapshotData, AnalysisError>>;
 
-async function runManagedPlanSession<T>(
-  session: PlanAnalysisSessionPort,
-  work: (active: PlanAnalysisSessionPort) => Promise<T>,
-): Promise<T> {
-  let primaryFailed = false;
-  try {
-    return await work(session);
-  } catch (error: unknown) {
-    primaryFailed = true;
-    throw error;
-  } finally {
-    try {
-      await session.dispose();
-    } catch (disposeErr: unknown) {
-      if (!primaryFailed) throw disposeErr;
-    }
-  }
-}
-
 async function planIsolatedProject(
-  ports: PlanRefactorPorts,
-  targetPath: string,
   unit: ProjectUnitDescriptor,
-  captureSnapshot: CapturePlanSnapshotFn,
+  resolveSnapshot: ResolvePlanSnapshotFn,
   evolution: EvolutionEvidenceReport | undefined,
 ): Promise<ProjectUnitPlanEntry> {
   try {
-    const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
-    if (!opened.ok) {
-      return {
-        status: "error",
-        projectId: unit.projectId,
-        language: unit.language,
-        rootPath: unit.rootPath,
-        error: { code: opened.error.code, message: opened.error.message },
-      };
-    }
-
-    const snapResult = await runManagedPlanSession(opened.value, (session) =>
-      captureSnapshot(session, unit),
-    );
+    const snapResult = await resolveSnapshot(unit);
     if (!snapResult.ok) {
       return {
         status: "error",
@@ -134,13 +99,13 @@ export async function runMultiProjectPlan(
   ports: PlanRefactorPorts,
   input: PlanRefactorInput,
   doctorReport: WorkspaceDoctorReport,
-  captureSnapshot: CapturePlanSnapshotFn,
+  resolveSnapshot: ResolvePlanSnapshotFn,
   evolution?: EvolutionEvidenceReport,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
   const projects = doctorReport.descriptor.projects;
   const byProject: ProjectUnitPlanEntry[] = [];
   for (const unit of projects) {
-    byProject.push(await planIsolatedProject(ports, input.targetPath, unit, captureSnapshot, evolution));
+    byProject.push(await planIsolatedProject(unit, resolveSnapshot, evolution));
   }
 
   let contractSummary: ContractDiscoveryReport = EMPTY_CONTRACTS;

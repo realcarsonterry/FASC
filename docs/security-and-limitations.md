@@ -1,21 +1,27 @@
 # Security Model and Limitations
 
-This document states clearly what `fasc` v2.0 (TypeScript & Python) protects against, what it **does not** protect against, and where static analysis has blind spots.
+This document states clearly what `fasc` v2.1 (TypeScript, Python & Go) protects against, what it **does not** protect against, and where static analysis has blind spots.
 
 ---
 
 ## 1. Execution & Trust Boundary
 
 ### What `fasc` enforces
-- **Tier 0 zero-execution read-only analysis**: Read-only operations (`doctor`, `analyze`, `plan`, `slice`, `sandbox status`, `open_workspace`, `get_dependency_summary`, `list_symbols`, `find_references`, `list_unknowns`, `generate_refactor_plan`, `get_refactor_slice`, `get_evidence`, `sandbox_maintenance(action="status")`) parse TypeScript via in-process `ts-morph` or Python via pure JS/WASM `web-tree-sitter` and inspect Git metadata only—never running target scripts, Python interpreters, or `import()` on target code.
-- **Explicit capability authorization (Tier 1)**: Executing a target repository's test suite (`package.json#scripts.test` for TypeScript; `pytest` or `python -m unittest` for Python) requires explicit opt-in authorization (`--allow-exec` in CLI or `allowProjectTestExecution: true` in MCP with `scope: "project_test_execution"`). Without it, `ProjectTestGate` returns `needs_approval` (`EXECUTION_AUTHORIZATION_REQUIRED`) with zero test process execution.
-- **No implicit package installs or destructive Git operations**: `fasc` never runs `npm install`, `pip install`, or lifecycle scripts without explicit authorization, never runs `git push`, and cross-session rollback strictly uses non-destructive `git revert --no-edit` (with automatic `git revert --abort` on conflict).
-- **Read-only Python `.venv` & cache-free L2 execution**:
-  - Temporary Git worktrees never mutate the main repository's `.venv/`. Read-only `.venv` `site-packages` are exposed via `PYTHONPATH` strictly **after** worktree `sourceRoots`, with `PYTHONDONTWRITEBYTECODE=1` to prevent `.pyc`/`__pycache__` writes.
-  - External Python tools run cache-free (`pytest -p no:cacheprovider`, `mypy --no-incremental --cache-dir=<NUL|/dev/null>`) so neither the main repository nor temporary worktrees are dirtied by cache directories.
-- **Isolated external state storage (`src/platform/storage/`)**:
-  - Audit evidence (`<stateRoot>/evidence/<repoHash>/<epochMs>_<evidenceId>.json`) and cross-process write locks (`<stateRoot>/locks/<repoHash>.lock.json`) are stored strictly outside target repositories under OS state directories (overridable via `FASC_STATE_DIR`).
-  - Evidence files are written individually and atomically (zero shared `index.json` race) containing only redacted metadata—never raw source code, secrets, or host absolute paths. Corrupt JSON files fail closed (`CORRUPT_EVIDENCE_FILE`).
+- **Tier 0 zero-execution read-only analysis**: Read-only operations (`discover`, `assess`, `doctor`, `analyze`, `plan`, `slice`, `sandbox status`, and all read-only MCP tools) parse TypeScript via in-process `ts-morph`, Python & Go via pure JS/WASM `web-tree-sitter`, OpenAPI/Protobuf/SQL via deterministic parsers, and inspect Git history (`git log --numstat` with `GIT_OPTIONAL_LOCKS=0`, bounded to `<= 500` commits) only—never running target scripts, interpreters, compilers, or `import()` on target code.
+- **Explicit capability authorization (Tier 1)**: Executing a target repository's test suite (`package.json#scripts.test` for TypeScript; `pytest` or `python -m unittest` for Python; `go test -count=1 ./...` for Go) requires explicit opt-in authorization (`--allow-exec` in CLI or `allowProjectTestExecution: true` in MCP with `scope: "project_test_execution"`). Without it, `ProjectTestGate` returns `needs_approval` (`EXECUTION_AUTHORIZATION_REQUIRED`) with zero test process execution.
+- **No implicit package installs or destructive Git operations**: `fasc` never runs `npm install`, `pip install`, `go get`, or lifecycle scripts without explicit authorization, never runs `git push`, and cross-session rollback strictly uses non-destructive `git revert --no-edit` (with automatic `git revert --abort` on conflict).
+- **Read-only Python `.venv` & Go module cache passthrough (zero target-repo cache pollution)**:
+  - Python worktrees expose main-repo `.venv` `site-packages` read-only via `PYTHONPATH` strictly **after** worktree `sourceRoots`, with `PYTHONDONTWRITEBYTECODE=1`, and run tools cache-free (`pytest -p no:cacheprovider`, `mypy --no-incremental --cache-dir=<NUL|/dev/null>`).
+  - Go L2 execution (`go vet ./...`, authorized `go test -count=1 ./...`) runs with `cwd` bound to `resolveProjectRoot(worktreeRoot, projectUnit.rootPath)` and passes only allowlisted `GOMODCACHE`, `GOPATH`, `GOCACHE`, and `GOROOT` environment variables so worktrees never write cache artifacts into customer target repositories.
+- **Isolated external state & persistent snapshot cache (`src/platform/storage/`)**:
+  - Audit evidence (`<stateRoot>/evidence/<repoHash>/<epochMs>_<evidenceId>.json`), cross-process write locks (`<stateRoot>/locks/<repoHash>.lock.json`), and persistent read-only analysis snapshot caches (`<stateRoot>/cache/<repoHash>/<keyHash>.json`) are stored strictly outside target repositories under OS state directories (overridable via `FASC_STATE_DIR`).
+  - Analysis snapshot cache keys are strictly bound to the 5-tuple `(workspaceId, projectId, revisionFingerprint, analyzerVersion, configFingerprintHash)`:
+    - Dirty Git worktrees (`revision.kind === "git" && revision.dirty === true`) automatically bypass the cache;
+    - Write transaction commits, transaction rollbacks, and `safeRollback --apply` immediately invalidate `<repoHash>` cache entries;
+    - Corrupt JSON or unknown schema versions fail closed, delete the broken cache file safely, and rebuild cleanly;
+    - Atomic writes (`platform/fs/atomicWrite`) + deterministic bounded eviction (default 64 entries per repo);
+    - `plan-refactor` only hits cache when `builtinDiagnostics !== undefined` so TypeScript diagnostics are never silently dropped after `analyze`.
+  - Evidence files are written individually and atomically (zero shared `index.json` race) containing only redacted metadata—never raw source code, secrets, or host absolute paths. Corrupt JSON evidence files fail closed (`CORRUPT_EVIDENCE_FILE`).
   - Cross-process locks use atomic `O_CREAT|O_EXCL` (`wx`), `.unref()` heartbeats, and `EPERM`-safe PID liveness + TTL verification.
 - **Controlled child process spawning (`src/platform/process/`)**:
   - Always spawns with `shell: false` and explicit argument arrays (no shell string interpolation).
@@ -23,10 +29,10 @@ This document states clearly what `fasc` v2.0 (TypeScript & Python) protects aga
   - Enforces timeouts with cross-platform process-tree termination (`taskkill /PID /T /F` with `.NET Process.Kill(true)` fallback on Windows; POSIX process-group `SIGTERM` -> `SIGKILL`) and independent stdout/stderr byte truncation caps.
 - **Workspace boundary & symlink containment (`src/platform/fs/`)**:
   - Resolves canonical paths via `realpath` + `path.relative` before reading or atomically writing workspace files, blocking `..` traversal, cross-drive escapes, and symlink escapes (`SYMLINK_ESCAPE`).
-  - All external reports, type diagnostics (TS/Pyright/Mypy), and evidence records emit workspace-relative POSIX paths (`/`) and redact host absolute paths, stack traces, and environment values.
+  - All external reports, diagnostics (TS/Pyright/Mypy/`go vet`), and evidence records emit workspace-relative POSIX paths (`/`) and redact host absolute paths, stack traces, and environment values.
 
 ### What `fasc` does **NOT** provide
-- **Not an OS-level security sandbox**: Git Worktrees, repository write locks, and sanitized child processes provide **rollback safety and working-tree isolation**, not security confinement. Once you authorize `--allow-exec` / `allowProjectTestExecution: true` (or invoke L2 Pyright/Mypy on untrusted projects), child processes run with your current OS user's filesystem, network, CPU, and memory permissions.
+- **Not an OS-level security sandbox**: Git Worktrees, repository write locks, and sanitized child processes provide **rollback safety and working-tree isolation**, not security confinement. Once you authorize `--allow-exec` / `allowProjectTestExecution: true` (or invoke L2 Pyright/Mypy/`go vet` on untrusted projects), child processes run with your current OS user's filesystem, network, CPU, and memory permissions.
 - **Untrusted repositories**: If you must analyze/test untrusted third-party code with L2 execution, run `fasc` inside an external OS container, VM, or unprivileged user environment.
 - **Worktree dependency limitations**: Per [ADR-0001](./adr/ADR-0001-worktree-dependencies.md), worktrees do not symlink `node_modules/` into the temporary checkout. Projects relying on native ESM resolution of third-party Node packages inside worktrees may fail closed unless dependencies are explicitly handled.
 
@@ -35,16 +41,9 @@ This document states clearly what `fasc` v2.0 (TypeScript & Python) protects aga
 ## 2. Verification Honesty & Static Analysis Blind Spots
 
 ### Verification is multi-evidence confidence, not mathematical proof
-Passing `TypeCheckGate` + `PublicApiGate` + `ArchitectureFitnessGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, TypeScript types are erased at runtime, and Python is dynamically typed.
+Passing `TypeCheckGate` + `PublicApiGate` + `ArchitectureFitnessGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, TypeScript types are erased at runtime, Python is dynamically typed, and Go Tier 0 AST analysis does not evaluate build tags or external module types.
 
-Every verification gate reports one of 5 explicit states:
-- `passed`
-- `failed`
-- `skipped` (for example, `PublicApiGate` in standalone `verify` without a baseline, or Python `TypeCheckGate` when neither `pyright` nor `mypy` is installed under default policy—always recorded as `TOOL_NOT_AVAILABLE` in `limitations`)
-- `needs_approval` (test execution not authorized)
-- `inconclusive` (for example, `requireFullToolchain: true` with missing Pyright/Mypy, analyzer fingerprint mismatch, or unexpected runner failure)
-
-`fasc` never upgrades `skipped`, `needs_approval`, or `inconclusive` into `passed`.
+Every verification gate reports one of 5 explicit states: `passed`, `failed`, `skipped`, `needs_approval`, or `inconclusive`. `fasc` never upgrades `skipped`, `needs_approval`, or `inconclusive` into `passed`.
 
 ### Language-specific static analysis blind spots (`ResidualUnknown`)
 
@@ -54,11 +53,16 @@ Every verification gate reports one of 5 explicit states:
 - **`info`**: `explicit_any`.
 
 **Python:**
-- **`blocking`**: `py_importlib_import_module` (`importlib.import_module(...)`), `py_eval` (`eval(...)`), `py_exec` (`exec(...)`), `py_dunder_import` (`__import__(...)`), `py_syntax_error`.
-- **`warning`**: `py_dynamic_attr` (`getattr`/`setattr`/`delattr`), `py_wildcard_import` (`from x import *`), `py_unresolved_import` (unresolved internal/relative imports).
-- **L1 & Public API boundaries**:
-  - Python symbol reference lookup is AST/import-scoped (`partial`) and does not resolve dynamic duck typing, metaclasses, monkey patching, or runtime descriptor injection.
-  - Python `PublicApiGate` extracts format-agnostic static Tree-sitter AST signatures (`__all__` or top-level non-`_` exports + internal re-exports) and does **not** resolve runtime dynamic assignments or type-alias reduction (always disclosed in `VerificationReport.limitations` and `Evidence.limitations`).
+- **`blocking`**: `py_importlib_import_module`, `py_eval`, `py_exec`, `py_dunder_import`, `py_syntax_error`.
+- **`warning`**: `py_dynamic_attr` (`getattr`/`setattr`/`delattr`), `py_wildcard_import`, `py_unresolved_import`.
+- **L1 & Public API boundaries**: AST/import-scoped (`partial`) references; format-agnostic static AST Public API signatures without runtime dynamic assignment or type-alias reduction.
+
+**Go:**
+- **`blocking`**: `go_cgo_import` (`import "C"`), `go_reflect_by_name` (`reflect` `MethodByName`/`FieldByName`).
+- **`warning`**: `go_reflect_usage` (`import "reflect"`), `go_unsafe_import` (`import "unsafe"`), `go_dot_import` (`import . "..."`), `go_unresolved_internal_package`, `go_syntax_error`.
+- **Dual-granularity & Public API boundaries**:
+  - Dependency graph edges are modeled at internal package directory granularity (`graphGranularity: "package"`), so intra-package `.go` files are never misreported as file cycles; complexity, escape hatches (`go_nolint`, `go_any_interface`, `go_ignored_error`, `go_unsafe_pointer`), and slices are measured per `.go` file and top-level declaration.
+  - Go `PublicApiGate` extracts format-agnostic AST signatures of uppercase-exported declarations (`func`, `method`, `struct`, `interface`, `type`, `const`, `var`) without evaluating cross-module type aliases or build-tag conditional compilation.
 
 ---
 

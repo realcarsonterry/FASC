@@ -9,6 +9,7 @@ import {
   sanitizeTextForEvidence,
 } from "../evidence/index.js";
 import type { EvidenceError, RefactorEvidenceRecord } from "../evidence/index.js";
+import { invalidateWorkspaceSnapshotCacheSafely } from "../shared/analysisSnapshotCachePort.js";
 import type { SafeRollbackPorts } from "./ports.js";
 import { mapSandboxMaintenanceError, mapWorkspaceMaintenanceError } from "./sandboxMaintenance.js";
 import type {
@@ -202,6 +203,8 @@ export async function runSafeRollback(
       limitations: ROLLBACK_LIMITATIONS,
     });
   }
+
+  await invalidateWorkspaceSnapshotCacheSafely(ports.analysisSnapshotCache, workspace.workspaceId);
 
   const saved = await persistRollbackEvidence({
     ports,

@@ -18,6 +18,7 @@ import type {
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 import type { GitEvolutionPort } from "../shared/gitEvolutionPort.js";
 
 export interface OpenPlanAnalysisSessionInput {
@@ -54,6 +55,7 @@ export interface PlanAnalysisSessionFactoryPort {
   openAnalysisSession(
     input: OpenPlanAnalysisSessionInput,
   ): Promise<Result<PlanAnalysisSessionPort, AnalysisError>>;
+  readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }
 

@@ -62,6 +62,12 @@ export default defineConfig({
           branches: 65,
           functions: 85,
         },
+        "src/languages/go/**": {
+          lines: 78,
+          statements: 78,
+          branches: 65,
+          functions: 85,
+        },
       },
     },
   },

@@ -4,6 +4,7 @@ import type {
 } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
+  ArchitectureFitnessSnapshot,
   DependencyGraphReport,
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
@@ -18,6 +19,8 @@ import type {
   WorkspaceError,
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 
 export interface OpenWorkspaceAnalysisSessionInput {
   readonly targetPath: string;
@@ -38,6 +41,12 @@ export interface WorkspaceDoctorPort {
 export interface AnalysisSessionPort {
   analyzeDependencyGraph(): Promise<Result<DependencyGraphReport, AnalysisError>>;
   scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
+  captureArchitectureFitness?(
+    precomputedGraph?: DependencyGraphReport,
+  ): Promise<Result<ArchitectureFitnessSnapshot, AnalysisError>>;
+  discoverRelatedTests?(): Promise<
+    Result<Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>, AnalysisError>
+  >;
   dispose(): Promise<void>;
 }
 
@@ -45,6 +54,7 @@ export interface AnalysisSessionFactoryPort {
   openAnalysisSession(
     input: OpenWorkspaceAnalysisSessionInput,
   ): Promise<Result<AnalysisSessionPort, AnalysisError>>;
+  readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }
 

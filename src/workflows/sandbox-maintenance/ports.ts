@@ -13,6 +13,7 @@ import type {
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
 import type { EvidenceStorePort } from "../evidence/index.js";
+import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 
 export interface SandboxMaintenanceSandboxPort {
   inventoryStaleResources(
@@ -35,6 +36,7 @@ export interface SandboxMaintenancePorts {
 
 export interface SafeRollbackPorts extends SandboxMaintenancePorts {
   readonly evidenceStore: EvidenceStorePort;
+  readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly generateEvidenceId?: () => string;
   readonly now?: () => Date;
 }

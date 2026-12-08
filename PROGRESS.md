@@ -33,6 +33,45 @@
 | M19B | P5：Python 控制平面安全重构闭环 + L2 门禁 + v2.0 生产级收口 | 已完成 | 274 模块 0 架构违规、66 文件 282 项测试全绿（+6 项新增单测与真实 Python 屎山全链路 E2E）、新增 `src/languages/python/**` 覆盖率硬门槛（78/78/65/85）一次过线、`npm pack --dry-run --json` 洁净打包 1042 文件（含 `tree-sitter-python.wasm`）、本仓真实 Dogfooding 0 cycles / 0 unknowns（顺带根治 `tsUnknownScanner.ts` 外部包解析误报）、全量 `npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M20A | P6：全仓技术栈指纹盘点 + 多子项目混合仓聚合 + 确定性跨语言契约模块 + 跨子项目写边界防线 | 已完成 | 289 模块 0 架构违规（同步为 6 个高内聚业务模块，`modules/contracts` 零跨模块耦合）、70 文件 298 项测试全绿（+16 项新增单测与混合仓 5 项硬断言 E2E）、全局 V8 覆盖率 84.23% 行 / 91.48% 函数（`projectBoundaryGuard.ts` 98.83% 行 / 84.88% 分支 / 100% 函数）、本仓自分析 `273 files / 1524 edges / 0 cycles / 0 unknowns` 与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M20B | P7：Git 演化真实证据 + 模块级依赖拓扑聚合 + 证据驱动的架构质量与技术债体检报告 | 已完成 | 303 模块 0 架构违规（零新增跨业务模块耦合、100% 语言无关、全部新生产文件 ≤ 232 有效行）、74 文件 308 项测试全绿（+10 项新增纯领域与真实 Git 混合仓 E2E + MCP 14 工具缓存/写失效闭环）、全局 V8 覆盖率升至 84.73% 行 / 91.71% 函数（`modules/analysis/domain` 98.25% 行、`assessArchitecture.ts` 97.29% 行）、本仓 Dogfooding `assess`（`30 modules / 138 cross-module edges / 0 module cycles / 27 commits`）与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+| M21 | P8：Go 语言双粒度适配 + 持久化只读分析缓存 + v2.1 终版收口 | 已完成 | 322 模块 0 架构违规（`git diff --stat src/modules/{patching,sandbox,verification}/` 严格为空）、77 文件 317 项测试全绿（+9 项新增持久化缓存、Go 双粒度/验证单测与真实 Go 屎山控制平面 E2E）、全局 V8 覆盖率升至 85.09% 行 / 91.77% 函数（新增 `src/languages/go/**` 78/78/65/85 硬门槛一次过线，核心子域 80.88%–91.93% 行）、`npm pack --dry-run --json` 洁净打包 1235 文件（含 `tree-sitter-python.wasm` + `tree-sitter-go.wasm` 零测试/夹具污染）、本仓 Dogfooding `306 files / 1794 edges / 0 cycles / 0 unknowns` 与 `31 modules / 0 module cycles` 全绿 |
+
+---
+
+## M21（P8）：Go 语言双粒度适配 + 持久化只读分析缓存 + v2.1 终版收口
+
+### 交付范围
+- **切片 1：持久化只读分析快照缓存（`src/platform/storage/analysisSnapshotCache.ts` + 薄工作流窄端口接线）**：
+  - 扩展 `src/platform/storage/stateDirectory.ts` 新增 `resolveCacheRootDir` / `resolveRepoCacheDir`，严格落盘于 OS 状态根目录 `<stateRoot>/cache/<repoHash>/<keyHash>.json`（`storageMode: "memory"` 走内存实现，零触碰宿主机状态目录，绝不向客户目标仓库写任何缓存文件）；
+  - 缓存键严格绑定 5 元组 `(workspaceId, projectId, revisionFingerprint, analyzerVersion, configFingerprintHash)`：脏 Git 工作树（`revision.kind === "git" && revision.dirty === true`）自动绕过；复用 `platform/fs/atomicWrite` 原子落盘并带确定性有界条目淘汰（默认 64 条）；损坏 JSON / 未知 `schemaVersion` / 键不匹配均 fail-closed 自动忽略并安全删除重建；
+  - 新建 `src/workflows/shared/analysisSnapshotCachePort.ts`（零 `platform/` 直接导入）定义 `CachedProjectAnalysisSnapshot`（含可选 `builtinDiagnostics?: TypeDiagnosticsReport | null`：`undefined` 未采、`null` 无内置类型诊断、对象已采）：`analyze-workspace` 与 `assess-architecture` 可直接复用缓存；`plan-refactor` 严格仅在 `builtinDiagnostics !== undefined` 时命中（避免先 `analyze` 后 `plan` 静默丢失 TS 类型诊断），未采时补采并回写完整快照；写事务提交/回滚（`executeSafeRefactorStep`）与 `safeRollback --apply` 结束后立即失效 `<repoHash>` 缓存。
+- **切片 2：语言无关 `graphGranularity: "file" | "package"` 通用扩展 + Go WASM 资产接入**：
+  - `src/languages/contracts/rawAnalysisFacts.ts` 为 `RawAnalyzedFileFact` 新增可选 `packageId?: string`；`src/modules/analysis/domain/packageGraphMetrics.ts` + `metrics.ts` + `analysisEngine.ts` 实现 100% 语言无关的 `"package"` 粒度依赖图计算（自动过滤同包自边、在包图上运行既有 Tarjan SCC、展开包环成员文件、保持 `edges.length === summary.edgeCount`），使 P7 Git 演化、模块级聚合与 `assess_architecture` 零改动直接复用；
+  - `src/platform/treesitter/wasmRuntime.ts` 与 `scripts/copy-wasm-assets.mjs` 复用既有 `@vscode/tree-sitter-wasm/wasm/tree-sitter-go.wasm`（零 `node-gyp`、零新增第三方依赖），打包至 `dist/platform/treesitter/wasm/`。
+- **切片 3：第 3 语言包 `src/languages/go/`（严守 `no-language-subdomain-mesh`，零 Core 写/验证改动）**：
+  - `runtime/`：`goModParser.ts`（`GO_LANGUAGE_ID = "go"`、解析 `go.mod` `module`/`go`）、`goFileScanner.ts`（有界扫描 `.go`，排除 `.git`/`vendor`/`testdata`、`SYMLINK_ESCAPE` fail-closed 与严格 UTF-8 解码）、`goProjectContext.ts`（集中幂等释放 `ManagedSyntaxTree`、包目录与外部测试包 `pkg#test` 索引）；
+  - `detector/goProjectDetector.ts`：扫描 `go.mod`，声明 `ecosystem: "go"`、`graphGranularity: "package"`；
+  - `analysis/`（L1 Tier 0 零执行）：`goImportFactExtractor.ts`（同模块跨包边、同包零边、未解析内部包记 `unresolved_import`）、`goComplexityAndEscapeHatches.ts`（按 `.go` 文件测复杂度并精准映射 `go_nolint -> linter_suppression`、`go_any_interface -> type_bypass`[排除泛型 `[T any]`]、`go_ignored_error -> swallowed_error`、`go_unsafe_pointer -> unsafe_cast`，零字符串误报）、`goUnknownScanner.ts`（捕获 `import "C"` cgo、`reflect` / `reflect.MethodByName`/`FieldByName`、`unsafe`、dot import 与语法错）、`goSymbolExtractor.ts` + `goSymbolAndSliceFacts.ts`（`func`/`method`[`Receiver.Method`]/`struct`/`interface`/`type`/`constant`/`variable`、L1 引用、文件级切片与可变包级 `var`）、`goTestDiscovery.ts`（同包 `*_test.go`）与 `goAnalysisSession.ts`；
+  - `patchSupport/goPatchSupport.ts`：Tree-sitter Go 异步写后语法校验 + `*_test.go` 判定；
+  - `verification/`：`goPublicApi.ts`（首字母大写导出声明 AST 规范化签名，抗空白/注释/接收者变量名噪声）、`goToolchainProbe.ts` + `goVerificationSupport.ts`（L2 `go vet ./...` 缺失诚实降级 `TOOLCHAIN_UNAVAILABLE` / `TOOL_NOT_AVAILABLE`；授权后 `go test -count=1 ./...` 绑定 `projectRoot`，`extraAllowedEnvKeys` 透传 `GOMODCACHE`/`GOPATH`/`GOCACHE`/`GOROOT`，`WorktreeDependencyProviderPort` 零污染目标仓）；
+  - `public.ts` 导出 `GO_CAPABILITY_MATRIX`（`native_*: "unsupported"`）与 `createGoLanguageAdapter()`，仅在 `src/composition/createLanguageAdapters.ts` 注册。
+- **切片 4：Go 夹具、测试与 v2.1 终版收口**：
+  - 新建 `fixtures/messy-go-monolith/` 与 3 组测试套件：`tests/platform/storage/analysisSnapshotCache.test.ts`（5 项）、`tests/languages/go/goVerification.test.ts`（3 项）、`tests/e2e/goControlPlane.e2e.test.ts`（完整闭环：`discover` → `analyze` 0 环 → `assess_architecture` → `slice` → 3 连负向回滚[坏语法 / 新增 `//nolint` / 破坏大写导出函数] → 正向拆解提交+缓存失效 → `safeRollback --apply`）；`vitest.config.ts` 新增 `src/languages/go/**`（78/78/65/85）覆盖率硬门槛；
+  - 同步更新 `AGENTS.md`、`ARCHITECTURE.md`、`README.md`、`.agents/skills/monolith-refactor/SKILL.md`（完整 8 步 SOP）、`docs/security-and-limitations.md`、`docs/supported-transformations.md`、`package.json` 与 3-OS `.github/workflows/ci.yml`（补全 14 MCP 工具、Go/混合仓 `discover`/`assess` 冒烟与双 `.wasm` `npm pack` 校验）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `git diff --stat src/modules/patching/ src/modules/sandbox/ src/modules/verification/` | PASSED | 严格为空（零 Core 写/沙箱/验证模块改动） |
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (322 modules, 2002 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零空 `catch`、零 `@ts-ignore` 指令、全仓 306 个生产文件最大 341 有效行 ≤ 350） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 77 files, 317 passed（+9 项新增测试，既有 308 项零回归，51.04s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 77 files, 317 passed（74.77s）；全局 85.09% 行 / 83.62% 语句 / 70.70% 分支 / 91.77% 函数；`languages/go/analysis` 90.79% 行、`languages/go/verification` 91.93% 行、`languages/go/patchSupport` 88.88% 行、`languages/go/runtime` 83.59% 行、`languages/go/detector` 80.88% 行、`packageGraphMetrics.ts` 100% 行，全 7 目录阈值达标 |
+| `npm pack --dry-run --json` | PASSED | 1235 文件（781 KB 压缩 / 4.05 MB 解压），精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 与 `dist/platform/treesitter/wasm/tree-sitter-go.wasm`，零 `tests/`/`fixtures/`/`scripts/`/`.git/` 泄漏 |
+| 本仓 Dogfooding（`doctor` / `analyze` / `assess` `. --tsconfig tsconfig.build.json`） | PASSED | `healthy`，306 files，1794 edges，**0 cycles，0 unknowns**；`assess`：31 modules，**0 module cycles**，32 commits |
+| 全仓静态安全架构自审 | PASSED | 306 生产文件最大 341 有效行（≤ 350）、0 模块级可变全局 `let`、0 `public.ts` `export *`、0 向目标仓写缓存/临时文件 |
 
 ---
 

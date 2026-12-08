@@ -62,6 +62,7 @@ import type {
   EvidenceStorePort,
   EvidenceTargetSummary,
 } from "../evidence/index.js";
+import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorFailureDetail,
@@ -196,6 +197,7 @@ export interface ExecuteSafeRefactorPorts {
   readonly sandboxManager: SafeRefactorSandboxPort;
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;
   readonly evidenceStore: EvidenceStorePort;
+  readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly processRunner?: ProcessRunnerPort;
   readonly generateEvidenceId?: () => string;
   readonly now?: () => Date;

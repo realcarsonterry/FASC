@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "..");
 const TARGET_DIR = path.join(REPO_ROOT, "dist", "platform", "treesitter", "wasm");
-const GRAMMAR_FILES = ["tree-sitter-python.wasm"];
+const GRAMMAR_FILES = ["tree-sitter-python.wasm", "tree-sitter-go.wasm"];
 
 const require = createRequire(import.meta.url);
 

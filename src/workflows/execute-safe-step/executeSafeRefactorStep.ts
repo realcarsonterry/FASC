@@ -5,6 +5,7 @@ import type {
 } from "../../languages/contracts/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { ApprovalVerificationSummary } from "../evidence/index.js";
+import { invalidateWorkspaceSnapshotCacheSafely } from "../shared/analysisSnapshotCachePort.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import { runCandidateInWorktree } from "./candidateRunner.js";
 import type { CandidateExecutionResult, RunCandidateInput } from "./candidateRunner.js";
@@ -132,31 +133,17 @@ async function executeCandidateAndFinalize(params: {
   );
 
   const candidate = await runCandidateSafely(ports, candidateInput, meta.cleanupDiagnostics);
-  if (!candidate.ok) {
-    const finalization = await finalizeAfterExecutionFailure(
-      tx,
-      candidate.failure,
-      meta.cleanupDiagnostics,
-    );
-    return assembleTransactionOutcome(ports, meta, {
-      workspace: params.workspace,
-      baseSha: tx.baseSha,
-      worktreePath: tx.worktreePath,
-      step: execution.step,
-      approvals: params.approvals,
-      rawReceipt: candidate.rawReceipt,
-      evidenceReceipt: candidate.evidenceReceipt,
-      gateReport: null,
-      finalization,
-      limitations: baseLimits,
-    });
-  }
-
-  const finalization = await finalizeAfterVerification(
-    tx,
-    candidate.gateReport,
-    buildCommitMeta(ports, meta.input, params.projectUnit, execution.step),
-    meta.cleanupDiagnostics,
+  const finalization = candidate.ok
+    ? await finalizeAfterVerification(
+        tx,
+        candidate.gateReport,
+        buildCommitMeta(ports, meta.input, params.projectUnit, execution.step),
+        meta.cleanupDiagnostics,
+      )
+    : await finalizeAfterExecutionFailure(tx, candidate.failure, meta.cleanupDiagnostics);
+  await invalidateWorkspaceSnapshotCacheSafely(
+    ports.analysisSnapshotCache,
+    params.workspace.workspaceId,
   );
   return assembleTransactionOutcome(ports, meta, {
     workspace: params.workspace,
@@ -166,9 +153,9 @@ async function executeCandidateAndFinalize(params: {
     approvals: params.approvals,
     rawReceipt: candidate.rawReceipt,
     evidenceReceipt: candidate.evidenceReceipt,
-    gateReport: candidate.gateReport,
+    gateReport: candidate.ok ? candidate.gateReport : null,
     finalization,
-    limitations: [...baseLimits, ...candidate.gateReport.limitations],
+    limitations: candidate.ok ? [...baseLimits, ...candidate.gateReport.limitations] : baseLimits,
   });
 }
 

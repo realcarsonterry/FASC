@@ -6,7 +6,7 @@ import type { Node as SyntaxNode, Tree } from "web-tree-sitter";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 
-export type TreeSitterGrammarKey = "python";
+export type TreeSitterGrammarKey = "python" | "go";
 
 export type TreeSitterErrorCode =
   | "WASM_INIT_FAILED"
@@ -62,6 +62,7 @@ interface RuntimeState {
 
 const GRAMMAR_FILENAMES: Readonly<Record<TreeSitterGrammarKey, string>> = {
   python: "tree-sitter-python.wasm",
+  go: "tree-sitter-go.wasm",
 };
 
 const moduleRequire = createRequire(import.meta.url);
