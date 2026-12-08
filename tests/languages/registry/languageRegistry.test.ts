@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CAPABILITY_IDS,
+  EXTERNAL_CHECK_CATEGORIES,
+  EXTERNAL_CHECK_TRUST_LEVELS,
+  SEMANTIC_PRECISION_LEVELS,
   getCapabilityEntry,
   hasUsableCapability,
   isCapabilityUsable,
@@ -14,7 +17,10 @@ import type {
   LanguageAdapter,
   LanguageCapabilityMatrix,
 } from "../../../src/languages/contracts/public.js";
+import { GO_CAPABILITY_MATRIX } from "../../../src/languages/go/public.js";
+import { PYTHON_CAPABILITY_MATRIX } from "../../../src/languages/python/public.js";
 import { createLanguageRegistry } from "../../../src/languages/registry/public.js";
+import { TYPESCRIPT_CAPABILITY_MATRIX } from "../../../src/languages/typescript/public.js";
 import { createLanguageId } from "../../../src/shared/languageId.js";
 import type { LanguageId } from "../../../src/shared/languageId.js";
 import { ok } from "../../../src/shared/result.js";
@@ -283,6 +289,15 @@ describe("languages/registry/createLanguageRegistry", () => {
         status: "requires_toolchain" as CapabilityStatus,
         executionTier: "tier1_exec",
       },
+      gate_external_checks: {
+        status: "requires_toolchain" as CapabilityStatus,
+        executionTier: "tier1_exec",
+        requiredTools: ["ruff", "opengrep"],
+      },
+      dead_code_analysis: {
+        status: "unsupported" as CapabilityStatus,
+        executionTier: "tier1_exec",
+      },
     };
 
     const created = createLanguageRegistry([buildStubAdapter(pyId, statuses)]);
@@ -330,5 +345,32 @@ describe("languages/registry/createLanguageRegistry", () => {
       expect(requiresToolsNoList.error.code).toBe("CAPABILITY_REQUIRES_TOOLCHAIN");
       expect(requiresToolsNoList.error.requiredTools).toBeUndefined();
     }
+  });
+
+  it("registers all 12 capabilities across TypeScript, Python, and Go matrices with honest Tier 1 metadata", () => {
+    expect(CAPABILITY_IDS).toHaveLength(12);
+    expect(EXTERNAL_CHECK_CATEGORIES).toEqual(["lint", "security", "architecture_rule"]);
+    expect(EXTERNAL_CHECK_TRUST_LEVELS).toEqual([
+      "static_binary_data_config",
+      "executable_repo_config",
+    ]);
+    expect(SEMANTIC_PRECISION_LEVELS).toEqual(["ast_static", "compiler_exact", "lsp_enhanced"]);
+
+    for (const matrix of [TYPESCRIPT_CAPABILITY_MATRIX, PYTHON_CAPABILITY_MATRIX, GO_CAPABILITY_MATRIX]) {
+      const extChecks = getCapabilityEntry(matrix, "gate_external_checks");
+      expect(extChecks.status).toBe("requires_toolchain");
+      expect(extChecks.executionTier).toBe("tier1_exec");
+      expect(extChecks.requiredTools?.length).toBeGreaterThan(0);
+    }
+
+    expect(getCapabilityEntry(TYPESCRIPT_CAPABILITY_MATRIX, "dead_code_analysis").status).toBe(
+      "requires_toolchain",
+    );
+    expect(getCapabilityEntry(GO_CAPABILITY_MATRIX, "dead_code_analysis").status).toBe(
+      "requires_toolchain",
+    );
+    expect(getCapabilityEntry(PYTHON_CAPABILITY_MATRIX, "dead_code_analysis").status).toBe(
+      "unsupported",
+    );
   });
 });

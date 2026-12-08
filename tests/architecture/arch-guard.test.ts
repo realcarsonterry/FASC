@@ -475,6 +475,75 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(transformsBypass.output).toContain("no-direct-write-module-runtime-import");
   });
 
+  it("enforces src/integrations/ isolation, root sealing, core blocking, and public.ts deep-import boundary", () => {
+    const coreImportIntegrations = withTempWorkspace(
+      {
+        "src/integrations/oxlint/public.ts": "export const runOxlint = (): number => 1;\n",
+        "src/modules/verification/use.ts":
+          'import { runOxlint } from "../../integrations/oxlint/public.js";\nexport const a = runOxlint();\n',
+        "src/languages/typescript/verification/use.ts":
+          'import { runOxlint } from "../../../integrations/oxlint/public.js";\nexport const b = runOxlint();\n',
+        "src/workflows/verify-workspace/use.ts":
+          'import { runOxlint } from "../../integrations/oxlint/public.js";\nexport const c = runOxlint();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(coreImportIntegrations.status).not.toBe(0);
+    expect(coreImportIntegrations.output).toContain("no-core-import-integrations");
+
+    const compositionDeepImport = withTempWorkspace(
+      {
+        "src/integrations/oxlint/internal.ts": "export const secret = 1;\n",
+        "src/integrations/rootHelper.ts": "export const rootSecret = 2;\n",
+        "src/composition/app.ts":
+          'import { secret } from "../integrations/oxlint/internal.js";\nimport { rootSecret } from "../integrations/rootHelper.js";\nexport const v = secret + rootSecret;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(compositionDeepImport.status).not.toBe(0);
+    expect(compositionDeepImport.output).toContain("no-integrations-deep-import");
+
+    const integrationSubpkgViolation = withTempWorkspace(
+      {
+        "src/modules/analysis/public.ts": "export const coreFn = (): number => 1;\n",
+        "src/languages/typescript/public.ts": "export const tsFn = (): number => 2;\n",
+        "src/integrations/ruff/public.ts": "export const ruffFn = (): number => 3;\n",
+        "src/integrations/oxlint/runner.ts":
+          'import { coreFn } from "../../modules/analysis/public.js";\nimport { tsFn } from "../../languages/typescript/public.js";\nimport { ruffFn } from "../ruff/public.js";\nexport const v = coreFn() + tsFn() + ruffFn();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(integrationSubpkgViolation.status).not.toBe(0);
+    expect(integrationSubpkgViolation.output).toContain("integrations-isolation");
+
+    const integrationRootFileViolation = withTempWorkspace(
+      {
+        "src/modules/verification/public.ts": "export const gate = (): number => 1;\n",
+        "src/languages/python/public.ts": "export const py = (): number => 2;\n",
+        "src/integrations/stray.ts":
+          'import { gate } from "../modules/verification/public.js";\nimport { py } from "../languages/python/public.js";\nexport const v = gate() + py();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(integrationRootFileViolation.status).not.toBe(0);
+    expect(integrationRootFileViolation.output).toContain("integrations-root-isolation");
+
+    const validIntegrationWiring = withTempWorkspace(
+      {
+        "src/shared/id.ts": "export type ToolId = string;\n",
+        "src/platform/process/run.ts": "export const execTool = (): string => 'ok';\n",
+        "src/languages/contracts/public.ts": "export interface CheckPort { readonly id: string; }\n",
+        "src/integrations/oxlint/parser.ts": "export const parseOut = (s: string): string => s;\n",
+        "src/integrations/oxlint/public.ts":
+          'import type { ToolId } from "../../shared/id.js";\nimport { execTool } from "../../platform/process/run.js";\nimport type { CheckPort } from "../../languages/contracts/public.js";\nimport { parseOut } from "./parser.js";\nexport const makePort = (id: ToolId): CheckPort => ({ id: `${id}:${parseOut(execTool())}` });\n',
+        "src/composition/wire.ts":
+          'import { makePort } from "../integrations/oxlint/public.js";\nexport const port = makePort("oxlint");\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(validIntegrationWiring.status, validIntegrationWiring.output).toBe(0);
+  });
+
   it("keeps AGENTS.md and ARCHITECTURE.md module, platform, and language directory topologies in sync with src/", () => {
     const listSubdirs = (relDir: string): string[] =>
       fs

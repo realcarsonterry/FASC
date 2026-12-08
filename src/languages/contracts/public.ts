@@ -112,6 +112,41 @@ export type {
   TransformReceipt,
 } from "./transformTypes.js";
 
+export {
+  EXTERNAL_CHECK_CATEGORIES,
+  EXTERNAL_CHECK_TRUST_LEVELS,
+  SEMANTIC_PRECISION_LEVELS,
+} from "./externalToolTypes.js";
+export type {
+  DeadCodeConfidence,
+  DeadCodeFinding,
+  DeadCodeFindingKind,
+  DeadCodeProviderPort,
+  DeadCodeScanResult,
+  ExternalCheckCategory,
+  ExternalCheckProbeResult,
+  ExternalCheckProviderPort,
+  ExternalCheckTrustLevel,
+  ExternalDiagnosticItem,
+  ExternalDiagnosticRunResult,
+  ExternalDiagnosticSeverity,
+  ExternalDiagnosticSummary,
+  FindSemanticReferencesInput,
+  LanguageTier1Extensions,
+  ProbeExternalCheckInput,
+  ProbeSemanticUpgradeInput,
+  RunExternalCheckInput,
+  ScanDeadCodeInput,
+  SemanticPrecisionLevel,
+  SemanticUpgradeProbeResult,
+  SemanticUpgradeProviderPort,
+} from "./externalToolTypes.js";
+
+export type {
+  LanguagePortError,
+  LanguagePortErrorCode,
+} from "./portErrorTypes.js";
+
 export type {
   CaptureUnifiedPublicApiInput,
   CollectTypeDiagnosticsInput,
@@ -119,8 +154,6 @@ export type {
   FindRawReferencesInput,
   LanguageAdapter,
   LanguageAnalysisFactsSession,
-  LanguagePortError,
-  LanguagePortErrorCode,
   ListRawSymbolsInput,
   NativeTransformProviderPort,
   OpenLanguageSessionInput,

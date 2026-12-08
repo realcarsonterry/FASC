@@ -11,6 +11,8 @@ export const CAPABILITY_IDS = [
   "gate_public_api",
   "gate_architecture_fitness",
   "gate_project_tests",
+  "gate_external_checks",
+  "dead_code_analysis",
 ] as const;
 
 export type CapabilityId = (typeof CAPABILITY_IDS)[number];

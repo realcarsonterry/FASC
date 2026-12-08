@@ -8,6 +8,8 @@ import type { Result } from "../../shared/result.js";
 import type { SymbolKind } from "../../shared/symbolId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { LanguageCapabilityMatrix } from "./capabilityTypes.js";
+import type { LanguageTier1Extensions } from "./externalToolTypes.js";
+import type { LanguagePortError } from "./portErrorTypes.js";
 import type { ProjectUnitDescriptor } from "./projectUnitTypes.js";
 import type {
   ProjectTestCommandResolution,
@@ -32,27 +34,6 @@ import type {
   UnifiedDiagnosticsSnapshot,
   UnifiedPublicApiSnapshot,
 } from "./unifiedModelTypes.js";
-
-export type LanguagePortErrorCode =
-  | "PROJECT_DETECTION_FAILED"
-  | "SESSION_OPEN_FAILED"
-  | "ANALYSIS_FAILED"
-  | "FILE_NOT_IN_PROJECT"
-  | "SYMBOL_NOT_FOUND"
-  | "INVALID_INPUT"
-  | "TOOLCHAIN_UNAVAILABLE"
-  | "VERIFICATION_FAILED"
-  | "DEPENDENCY_RESOLUTION_FAILED"
-  | "TRANSFORM_UNSUPPORTED"
-  | "TRANSFORM_FAILED";
-
-export interface LanguagePortError {
-  readonly code: LanguagePortErrorCode;
-  readonly languageId: LanguageId;
-  readonly message: string;
-  readonly detail?: string;
-  readonly causeCode?: string;
-}
 
 export interface ProjectDetectionHints {
   readonly preferredProjectId?: ProjectUnitId;
@@ -212,7 +193,7 @@ export interface WorktreeDependencyProviderPort {
 
 export interface NativeTransformProviderPort {
   readonly languageId: LanguageId;
-  readonly executionTier: "tier0_static";
+  readonly executionTier: ExecutionTier;
   planMoveSymbol(
     input: PlanMoveSymbolInput,
   ): Promise<Result<MoveSymbolTransformPlan, RefactoringError>>;
@@ -233,4 +214,5 @@ export interface LanguageAdapter {
   readonly verification: VerificationProviderPort;
   readonly worktreeDependency?: WorktreeDependencyProviderPort | null;
   readonly nativeTransform: NativeTransformProviderPort | null;
+  readonly tier1Extensions?: LanguageTier1Extensions;
 }

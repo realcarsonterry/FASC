@@ -89,6 +89,17 @@ function makePythonMatrix(overrides?: {
         executionTier: "tier1_exec",
         requiredTools: ["pytest"],
       },
+      gate_external_checks: {
+        id: "gate_external_checks",
+        status: "requires_toolchain",
+        executionTier: "tier1_exec",
+        requiredTools: ["ruff"],
+      },
+      dead_code_analysis: {
+        id: "dead_code_analysis",
+        status: "unsupported",
+        executionTier: "tier1_exec",
+      },
     },
   };
 }
@@ -276,5 +287,48 @@ describe("verification/domain/capabilityPolicy", () => {
       enabled: true,
       required: true,
     });
+  });
+
+  it("never escalates an originally optional gate to required when requireFullToolchain is true and tool is unavailable or unsupported", () => {
+    const matrix = makePythonMatrix({ publicApiStatus: "unsupported" });
+    const unavailable: RuntimeToolchainAvailability = {
+      typecheck: {
+        available: false,
+        toolName: null,
+        version: null,
+        detail: "pyright is not installed.",
+      },
+      projectTests: {
+        available: false,
+        toolName: null,
+        version: null,
+        detail: "pytest is not installed.",
+      },
+    };
+
+    const optionalPolicy = {
+      ...DEFAULT_REFACTOR_VERIFICATION_POLICY,
+      gates: {
+        ...DEFAULT_REFACTOR_VERIFICATION_POLICY.gates,
+        typecheck: { enabled: true, required: false },
+        public_api: { enabled: true, required: false },
+        project_tests: { enabled: true, required: false },
+      },
+    };
+
+    const resolved = resolveEffectiveVerificationPolicy(
+      optionalPolicy,
+      matrix,
+      unavailable,
+      { mode: "refactor", requireFullToolchain: true },
+    );
+
+    expect(resolved.effectivePolicy.gates.typecheck).toEqual({ enabled: true, required: false });
+    expect(resolved.effectivePolicy.gates.public_api).toEqual({ enabled: true, required: false });
+    expect(resolved.effectivePolicy.gates.project_tests).toEqual({ enabled: true, required: false });
+    for (const notice of resolved.degradations) {
+      expect(notice.message).toContain("remains optional");
+      expect(notice.message).not.toContain("degraded from required to optional");
+    }
   });
 });

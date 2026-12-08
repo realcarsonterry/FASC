@@ -339,6 +339,68 @@ module.exports = {
         path: "^src/composition/",
       },
     },
+    {
+      name: "integrations-isolation",
+      severity: "error",
+      comment:
+        "External tool integration subpackages under src/integrations/<pkg>/ may only depend on their own subpackage, src/shared/, src/platform/, and src/languages/contracts/public.ts.",
+      from: {
+        path: "^src/integrations/([^/]+)/",
+      },
+      to: {
+        path: "^src/",
+        pathNot: [
+          "^src/integrations/$1/",
+          "^src/shared/",
+          "^src/platform/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "integrations-root-isolation",
+      severity: "error",
+      comment:
+        "Top-level files directly under src/integrations/ may only depend on src/shared/, src/platform/, and src/languages/contracts/public.ts.",
+      from: {
+        path: "^src/integrations/[^/]+$",
+      },
+      to: {
+        path: "^src/",
+        pathNot: [
+          "^src/shared/",
+          "^src/platform/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "no-core-import-integrations",
+      severity: "error",
+      comment:
+        "Only composition/ (and same-package files inside src/integrations/) may import src/integrations/; core layers, modules, workflows, adapters, and concrete language packages must depend on languages/contracts/public.ts.",
+      from: {
+        path: "^src/",
+        pathNot: ["^src/composition/", "^src/integrations/"],
+      },
+      to: {
+        path: "^src/integrations/",
+      },
+    },
+    {
+      name: "no-integrations-deep-import",
+      severity: "error",
+      comment:
+        "Code outside src/integrations/ may only import src/integrations/<pkg>/public.ts (or .js ESM specifier); deep imports and root file imports are forbidden.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/integrations/",
+      },
+      to: {
+        path: "^src/integrations/",
+        pathNot: "^src/integrations/[^/]+/public\\.(ts|js)$",
+      },
+    },
   ],
   options: {
     doNotFollow: {

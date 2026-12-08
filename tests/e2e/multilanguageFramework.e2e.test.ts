@@ -114,6 +114,17 @@ function createFakeToyLanguageAdapter(options: {
         executionTier: "tier1_exec",
         requiredTools: ["toy-test"],
       },
+      gate_external_checks: {
+        id: "gate_external_checks",
+        status: "requires_toolchain",
+        executionTier: "tier1_exec",
+        requiredTools: ["toy-lint"],
+      },
+      dead_code_analysis: {
+        id: "dead_code_analysis",
+        status: "unsupported",
+        executionTier: "tier1_exec",
+      },
     },
   };
 
