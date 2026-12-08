@@ -207,12 +207,13 @@ describe("MCP Server protocol E2E", () => {
     await Promise.all([serverHandle.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 0) Verify all 13 tools are registered with flat object schemas & honest descriptions
+      // 0) Verify all 14 tools are registered with flat object schemas & honest descriptions
       const toolsList = await client.listTools();
       const toolNames = toolsList.tools.map((tool) => tool.name).sort();
       expect(toolNames).toEqual([
         "apply_safe_refactor_step",
         "apply_verified_patch",
+        "assess_architecture",
         "discover_workspace",
         "find_references",
         "generate_refactor_plan",
@@ -366,6 +367,29 @@ describe("MCP Server protocol E2E", () => {
       expect(sliceIsolatedRaw.isError).not.toBe(true);
       expect(parseJsonToolResult<{ readonly cached: boolean }>(sliceIsolatedRaw).cached).toBe(false);
 
+      // 1c) assess_architecture: cache miss -> cache hit -> zero host path leaks
+      const assess1Raw = await client.callTool({
+        name: "assess_architecture",
+        arguments: { workspacePath: repoDir },
+      });
+      expect(assess1Raw.isError).not.toBe(true);
+      assertNoHostPathOrSourceLeak(extractTextContent(assess1Raw), repoDir);
+      const assess1 = parseJsonToolResult<{
+        readonly cached: boolean;
+        readonly evolution: { readonly available: boolean };
+        readonly moduleDependencies: { readonly summary: { readonly moduleCount: number } };
+      }>(assess1Raw);
+      expect(assess1.cached).toBe(false);
+      expect(assess1.evolution.available).toBe(true);
+      expect(assess1.moduleDependencies.summary.moduleCount).toBeGreaterThanOrEqual(1);
+
+      const assess2Raw = await client.callTool({
+        name: "assess_architecture",
+        arguments: { workspacePath: repoDir },
+      });
+      expect(assess2Raw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(assess2Raw).cached).toBe(true);
+
       // 2) Safe refactor step (moveSymbol computeTax -> src/tax.ts) with explicit project test authorization
       const moveRaw = await client.callTool({
         name: "apply_safe_refactor_step",
@@ -410,6 +434,13 @@ describe("MCP Server protocol E2E", () => {
       });
       expect(sliceAfterCommitRaw.isError).not.toBe(true);
       expect(parseJsonToolResult<{ readonly cached: boolean }>(sliceAfterCommitRaw).cached).toBe(false);
+
+      const assessAfterCommitRaw = await client.callTool({
+        name: "assess_architecture",
+        arguments: { workspacePath: repoDir },
+      });
+      expect(assessAfterCommitRaw.isError).not.toBe(true);
+      expect(parseJsonToolResult<{ readonly cached: boolean }>(assessAfterCommitRaw).cached).toBe(false);
 
       // 4) Public-API-breaking refactor (rename exported publicContractEntry) is blocked & rolled back
       const headBeforeRollback = runGit(repoDir, ["rev-parse", "HEAD"]);
@@ -684,7 +715,7 @@ describe("MCP Server protocol E2E", () => {
     await cliServeClient.connect(cliServeTransport);
     try {
       const tools = await cliServeClient.listTools();
-      expect(tools.tools).toHaveLength(13);
+      expect(tools.tools).toHaveLength(14);
     } finally {
       await cliServeClient.close();
     }

@@ -81,6 +81,13 @@ function mergeWorkOrders(
     const modeRank = (m: RefactorWorkOrder["recommendedMode"]): number => (m === "lock_behavior" ? 0 : 1);
     const modeCmp = modeRank(left.recommendedMode) - modeRank(right.recommendedMode);
     if (modeCmp !== 0) return modeCmp;
+    if (
+      left.priorityScore !== undefined &&
+      right.priorityScore !== undefined &&
+      right.priorityScore !== left.priorityScore
+    ) {
+      return right.priorityScore - left.priorityScore;
+    }
     if (left.priority !== right.priority) return left.priority - right.priority;
     return left.orderId.localeCompare(right.orderId);
   });

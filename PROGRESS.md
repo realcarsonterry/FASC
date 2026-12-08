@@ -32,6 +32,39 @@
 | M19A | P4：纯 JS/WASM Tree-sitter 底座 + Python L1 只读事实分析闭环（零修改 `src/modules/`） | 已完成 | 268 模块 0 架构违规（`git diff --stat src/modules/` 严格为空）、64 文件 276 项测试全绿（+9 项新增测试，含 `messy-python-monolith` 全链路分析、5 类逃生舱 docstring/字符串零误报、负向矩阵与外部 `cwd` 编译产物 CLI/MCP 冒烟）、全部新增生产文件 ≤ 234 有效行、`npm pack --dry-run --json` 精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 且零泄漏、`npm run clean && npm run check && npm run test:coverage`（全局 83.17% 行 / 90.43% 函数、`platform/treesitter` 83.12% 行、`languages/python/analysis` 88.94% 行）全绿 |
 | M19B | P5：Python 控制平面安全重构闭环 + L2 门禁 + v2.0 生产级收口 | 已完成 | 274 模块 0 架构违规、66 文件 282 项测试全绿（+6 项新增单测与真实 Python 屎山全链路 E2E）、新增 `src/languages/python/**` 覆盖率硬门槛（78/78/65/85）一次过线、`npm pack --dry-run --json` 洁净打包 1042 文件（含 `tree-sitter-python.wasm`）、本仓真实 Dogfooding 0 cycles / 0 unknowns（顺带根治 `tsUnknownScanner.ts` 外部包解析误报）、全量 `npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M20A | P6：全仓技术栈指纹盘点 + 多子项目混合仓聚合 + 确定性跨语言契约模块 + 跨子项目写边界防线 | 已完成 | 289 模块 0 架构违规（同步为 6 个高内聚业务模块，`modules/contracts` 零跨模块耦合）、70 文件 298 项测试全绿（+16 项新增单测与混合仓 5 项硬断言 E2E）、全局 V8 覆盖率 84.23% 行 / 91.48% 函数（`projectBoundaryGuard.ts` 98.83% 行 / 84.88% 分支 / 100% 函数）、本仓自分析 `273 files / 1524 edges / 0 cycles / 0 unknowns` 与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+| M20B | P7：Git 演化真实证据 + 模块级依赖拓扑聚合 + 证据驱动的架构质量与技术债体检报告 | 已完成 | 303 模块 0 架构违规（零新增跨业务模块耦合、100% 语言无关、全部新生产文件 ≤ 232 有效行）、74 文件 308 项测试全绿（+10 项新增纯领域与真实 Git 混合仓 E2E + MCP 14 工具缓存/写失效闭环）、全局 V8 覆盖率升至 84.73% 行 / 91.71% 函数（`modules/analysis/domain` 98.25% 行、`assessArchitecture.ts` 97.29% 行）、本仓 Dogfooding `assess`（`30 modules / 138 cross-module edges / 0 module cycles / 27 commits`）与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+
+---
+
+## M20B（P7）：Git 演化真实证据 + 模块级依赖拓扑聚合 + 证据驱动的架构质量与技术债体检报告
+
+### 交付范围
+- **切片 1：纯只读 Git 演化采样原语（`src/platform/git-cli/gitEvolutionOps.ts`，217 有效行，零业务规则）**：
+  - 在 `GitClient` 新增 `readCommitHistorySummary(repoRoot, options)`，复用 `execGitRaw(..., { readOnly: true })`（防卡死 `-c` 参数、`GIT_OPTIONAL_LOCKS=0`、超时与输出截断）；
+  - 执行有界 `git log --no-merges --no-renames --numstat --format=... -n <maxCommits> --since=<iso>`（默认 `90` 天、硬上限 `maxCommits <= 500`、跳过超 `50` 文件的大格式化/迁移 commit 并统计 `skippedBulkCommitCount`）；
+  - 二进制文件 `--numstat` 的 `-\t-\t<path>` 安全解析为 `0`（零 `NaN`，标注 `isBinary: true`）；`stdoutTruncated: true` 时安全丢弃末尾不完整残行并标注 `truncated: true` 透传至报告 `limitations`；
+  - 全部路径校验归一化为相对工作区 POSIX `WorkspacePath`（自动剥离子目录前缀，零宿主机路径泄漏）；非 Git 仓、浅克隆（`rev-parse --is-shallow-repository`）与零提交历史优雅降级返回 `available: false` + 诚实 `degradedReason`。
+- **切片 2：三项 100% 语言无关纯领域分析引擎与演化优先级校准（`src/modules/analysis/domain/`，零 I/O，严守 `domain-purity`）**：
+  - `evolutionMetrics.ts`（224 有效行）：双重过滤 `> 50` 文件批量 commit，计算单文件 Code Churn（提交次数、增删/净行数、活跃度与 `churnScore`）与 Temporal Co-change Coupling（默认 `>= 3` 次且 `couplingRatio >= 0.5`，标注 `isCrossLanguage`/`isCrossDirectory`），直接暴露跨语言隐式耦合；
+  - `moduleDependencyRollup.ts`（205 有效行）：优先基于 `sourceRoots`（或剥离外层 `src/` 前缀）再按 `moduleDepth`（默认 `2`）聚合模块键（避免 `src/modules/analysis/*` 与 `src/modules/patching/*` 折叠进同一桶），复用纯 `tarjan` 检跨模块环，计算模块 `Ca`/`Ce` 与 `instability = Ce / (Ca + Ce)`（`Ca + Ce === 0` 防除零返回 `0`）；
+  - `architectureAssessmentTypes.ts`（183 有效行）+ `architectureAssessment.ts`（232 有效行）：零跨模块耦合融合静态图/循环、复杂度、逃生舱、测试盲区、共享契约与 Git 演化证据，产出 6 大技术债分类清单（`cyclic_architecture`、`complexity_hotspot`、`evolution_churn_coupling`、`untested_risk`、`escape_hatch_erosion`、`shared_contract_risk`），每条强制附带量化 `evidence` 与 `whyPrioritize`；
+  - `workOrderEnricher.ts` + `refactorPlan.ts`（仅 1 行透传）：将演化权重平滑注入 `workOrders` 排序（同复杂度下高频修改 + 0 测试文件严格前置，无 Git 历史自动回退纯静态公式并写入 `limitations`）。
+- **切片 3：薄工作流 + 组合根 + CLI `assess` & 第 14 个 MCP 工具 `assess_architecture`**：
+  - 新建 `src/workflows/shared/gitEvolutionPort.ts` 与 `src/workflows/assess-architecture/{types,ports,assessSnapshotCollector,assessArchitecture,index}.ts`（零 `platform/` 直接导入，严守 `workflows-layer-isolation`），升级 `runPlanRefactor` 与多项目 `planReportMerger.ts` 透传演化校准分；
+  - `createWorkflowPorts.ts` 注入只读 `GitEvolutionPort`；CLI 新增 `assess <workspace> [--project <id>] [--since-days <n>] [--module-depth <n>] [--json]`；MCP 新增第 14 个只读工具 `assess_architecture`（接入 `readCache` 与写后失效），同步更新 `tests/e2e/mcp.e2e.test.ts` 工具总数 `13 → 14` 与缓存闭环断言；
+  - 新增 4 组测试套件：`evolutionMetrics.test.ts`、`moduleDependencyRollup.test.ts`、`architectureAssessment.test.ts`、`architectureAssessment.e2e.test.ts`（真实临时 Git 混合仓多轮共变 commit + 55 文件大格式化跳过 + 二进制文件零 NaN + 非 Git 仓与浅克隆降级）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (303 modules, 1812 dependencies)；零新增跨业务模块依赖；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零豁免、全部新生产文件 ≤ 232 有效行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 74 files, 308 passed（+10 项新增测试，MCP 14 工具与缓存写失效闭环通过，59.66s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 74 files, 308 passed（101.60s）；全局 84.73% 行 / 83.49% 语句 / 70.81% 分支 / 91.71% 函数；`modules/analysis/domain` 98.25% 行（`moduleDependencyRollup.ts` 100%、`workOrderEnricher.ts` 100%、`architectureAssessment.ts` 96.87%、`evolutionMetrics.ts` 94.01%）、`workflows/assess-architecture` 88.13% 行，全 6 目录阈值达标 |
+| 本仓 Dogfooding（`assess . --tsconfig tsconfig.build.json`） | PASSED | `Git Evolution: available (27 commits / 90d, 101 co-change pairs, skipped 4 bulk commits)`；`Module Topology (depth=2): 30 modules, 138 cross-module edges, 0 module cycles, avg instability=0.52` |
 
 ---
 

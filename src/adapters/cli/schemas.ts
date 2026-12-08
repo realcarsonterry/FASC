@@ -30,6 +30,13 @@ export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
 
 export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;
 
+export const assessCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  sinceDays: z.number().int().min(1).max(3650).optional(),
+  moduleDepth: z.number().int().min(1).max(6).optional(),
+});
+
+export type AssessCommandArgs = z.infer<typeof assessCommandArgsSchema>;
+
 export const sliceCommandArgsSchema = workspaceCommandArgsSchema.extend({
   file: workspacePathSchema,
   symbol: z.string().trim().min(1, "SymbolId (--symbol) must be non-empty when provided.").optional(),

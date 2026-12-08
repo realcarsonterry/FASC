@@ -4,6 +4,7 @@ import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
   DependencyGraphReport,
+  EvolutionEvidenceReport,
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
@@ -67,6 +68,7 @@ async function planIsolatedProject(
   targetPath: string,
   unit: ProjectUnitDescriptor,
   captureSnapshot: CapturePlanSnapshotFn,
+  evolution: EvolutionEvidenceReport | undefined,
 ): Promise<ProjectUnitPlanEntry> {
   try {
     const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
@@ -100,6 +102,7 @@ async function planIsolatedProject(
       diagnostics: snap.diagnostics,
       architectureFitness: snap.architectureFitness,
       relatedTestFilesByFile: snap.relatedTestFilesByFile,
+      ...(evolution !== undefined ? { evolution } : {}),
     });
 
     return {
@@ -132,11 +135,12 @@ export async function runMultiProjectPlan(
   input: PlanRefactorInput,
   doctorReport: WorkspaceDoctorReport,
   captureSnapshot: CapturePlanSnapshotFn,
+  evolution?: EvolutionEvidenceReport,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
   const projects = doctorReport.descriptor.projects;
   const byProject: ProjectUnitPlanEntry[] = [];
   for (const unit of projects) {
-    byProject.push(await planIsolatedProject(ports, input.targetPath, unit, captureSnapshot));
+    byProject.push(await planIsolatedProject(ports, input.targetPath, unit, captureSnapshot, evolution));
   }
 
   let contractSummary: ContractDiscoveryReport = EMPTY_CONTRACTS;
@@ -166,7 +170,11 @@ export async function runMultiProjectPlan(
     contractImpactLinkCount: contractSummary.impactLinks.length,
   };
 
-  const limitations = new Set<string>([...plan.limitations, ...contractSummary.limitations]);
+  const limitations = new Set<string>([
+    ...plan.limitations,
+    ...contractSummary.limitations,
+    ...(evolution?.limitations ?? []),
+  ]);
   for (const entry of byProject) {
     if (entry.status === "ok") {
       for (const lim of entry.limitations) limitations.add(lim);

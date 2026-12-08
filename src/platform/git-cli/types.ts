@@ -1,4 +1,5 @@
 import type { Result } from "../../shared/result.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 
 export type GitErrorCode =
   | "GIT_UNAVAILABLE"
@@ -118,6 +119,43 @@ export interface GitRevertCommitResult {
   readonly signed: false;
 }
 
+export type GitEvolutionDegradedReason =
+  | "GIT_UNAVAILABLE"
+  | "NOT_A_GIT_REPOSITORY"
+  | "SHALLOW_REPOSITORY"
+  | "NO_COMMIT_HISTORY"
+  | "GIT_HISTORY_UNAVAILABLE";
+
+export interface GitCommitFileChange {
+  readonly commitSha: string;
+  readonly committedAtIso: string;
+  readonly file: WorkspacePath;
+  readonly addedLines: number;
+  readonly deletedLines: number;
+  readonly isBinary: boolean;
+}
+
+export interface GitCommitHistoryOptions {
+  readonly sinceDays?: number;
+  readonly maxCommits?: number;
+  readonly maxFilesPerCommit?: number;
+  readonly now?: Date;
+  readonly signal?: AbortSignal;
+}
+
+export interface GitCommitHistorySummary {
+  readonly available: boolean;
+  readonly degradedReason: GitEvolutionDegradedReason | null;
+  readonly degradedDetail?: string;
+  readonly windowDays: number;
+  readonly maxCommits: number;
+  readonly maxFilesPerCommit: number;
+  readonly scannedCommitCount: number;
+  readonly skippedBulkCommitCount: number;
+  readonly truncated: boolean;
+  readonly changes: readonly GitCommitFileChange[];
+}
+
 export interface GitClientOptions {
   readonly timeoutMs?: number;
   readonly cleanupTimeoutMs?: number;
@@ -169,4 +207,8 @@ export interface GitClient {
   ): Promise<Result<{ readonly headSha: string }, GitCliError>>;
   deleteBranch(params: GitDeleteBranchParams): Promise<Result<void, GitCliError>>;
   revertCommit(params: GitRevertCommitParams): Promise<Result<GitRevertCommitResult, GitCliError>>;
+  readCommitHistorySummary(
+    repoRoot: string,
+    options?: GitCommitHistoryOptions,
+  ): Promise<GitCommitHistorySummary>;
 }

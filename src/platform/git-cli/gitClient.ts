@@ -1,3 +1,4 @@
+import { readCommitHistorySummaryImpl } from "./gitEvolutionOps.js";
 import {
   getHeadStateImpl,
   getStatusImpl,
@@ -46,5 +47,7 @@ export function createGitClient(clientOptions?: GitClientOptions): GitClient {
     mergeFastForwardOnly: (params) => mergeFastForwardOnlyImpl(params, options),
     deleteBranch: (params) => deleteBranchImpl(params, options),
     revertCommit: (params) => revertCommitImpl(params, options),
+    readCommitHistorySummary: (repoRoot, historyOptions) =>
+      readCommitHistorySummaryImpl(repoRoot, historyOptions, options),
   };
 }

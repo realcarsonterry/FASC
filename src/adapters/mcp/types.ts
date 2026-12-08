@@ -9,6 +9,11 @@ import type {
   WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
 import type {
+  AssessArchitectureInput,
+  AssessArchitectureReport,
+  AssessWorkflowError,
+} from "../../workflows/assess-architecture/index.js";
+import type {
   EvidenceError,
   EvidenceSummaryPage,
   GetEvidenceInput,
@@ -63,6 +68,9 @@ export interface McpApplication {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  assessArchitecture(
+    input: AssessArchitectureInput,
+  ): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;
   listSymbols(
     input: ListSymbolsWorkflowInput,
   ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;

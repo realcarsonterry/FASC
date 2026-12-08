@@ -18,6 +18,7 @@ import type {
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { GitEvolutionPort } from "../shared/gitEvolutionPort.js";
 
 export interface OpenPlanAnalysisSessionInput {
   readonly targetPath: string;
@@ -32,6 +33,7 @@ export interface PlanWorkspaceDoctorPort {
   discoverContracts?(
     input: DiscoverContractsInput,
   ): Promise<Result<ContractDiscoveryReport, ContractError>>;
+  readonly gitEvolution?: GitEvolutionPort;
 }
 
 export interface PlanAnalysisSessionPort {

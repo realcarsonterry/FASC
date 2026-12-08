@@ -9,6 +9,7 @@ import type { WorkspaceConcurrencyGuard } from "./concurrencyGuard.js";
 import { createMcpReadCache, DEFAULT_READ_CACHE_MAX_ENTRIES } from "./readCache.js";
 import type { McpReadCache } from "./readCache.js";
 import { createStderrLogger } from "./responseFormatter.js";
+import { registerAssessTool } from "./tools/assessTool.js";
 import { registerMaintenanceTools } from "./tools/maintenanceTools.js";
 import { registerPatchTool } from "./tools/patchTool.js";
 import { registerPlanAndEvidenceTools } from "./tools/planAndEvidenceTools.js";
@@ -62,6 +63,7 @@ export function createMcpServerInstance(
   };
 
   registerWorkspaceTools(server, ctx);
+  registerAssessTool(server, ctx);
   registerSymbolTools(server, ctx);
   registerPlanAndEvidenceTools(server, ctx);
   registerRefactorTool(server, ctx);

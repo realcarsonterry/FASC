@@ -61,7 +61,24 @@ export const listUnknownsArgsSchema = z.strictObject({
   limit: z.number().int().min(1).max(500).optional(),
 });
 
+export const assessArchitectureWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  projectId: z.string().optional(),
+  tsconfigPath: z.string().optional(),
+  sinceDays: z.number().int().optional(),
+  moduleDepth: z.number().int().optional(),
+});
+
+export const assessArchitectureArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
+  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+  sinceDays: z.number().int().min(1).max(3650).optional(),
+  moduleDepth: z.number().int().min(1).max(6).optional(),
+});
+
 export type OpenWorkspaceArgs = z.infer<typeof openWorkspaceArgsSchema>;
 export type DiscoverWorkspaceArgs = z.infer<typeof discoverWorkspaceArgsSchema>;
 export type DependencySummaryArgs = z.infer<typeof dependencySummaryArgsSchema>;
 export type ListUnknownsArgs = z.infer<typeof listUnknownsArgsSchema>;
+export type AssessArchitectureArgs = z.infer<typeof assessArchitectureArgsSchema>;

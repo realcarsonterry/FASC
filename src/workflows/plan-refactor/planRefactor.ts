@@ -1,6 +1,10 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
-import { buildRefactorPlan } from "../../modules/analysis/public.js";
-import type { AnalysisError, TypeDiagnosticsReport } from "../../modules/analysis/public.js";
+import { buildRefactorPlan, computeEvolutionMetrics } from "../../modules/analysis/public.js";
+import type {
+  AnalysisError,
+  EvolutionEvidenceReport,
+  TypeDiagnosticsReport,
+} from "../../modules/analysis/public.js";
 import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
@@ -93,6 +97,7 @@ async function runSingleProjectPlan(
   ports: PlanRefactorPorts,
   input: PlanRefactorInput,
   doctorReport: WorkspaceDoctorReport,
+  evolution: EvolutionEvidenceReport | undefined,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
   const projectResult = resolveProjectUnit(
     doctorReport.descriptor.projects,
@@ -128,10 +133,16 @@ async function runSingleProjectPlan(
     diagnostics: snapshot.diagnostics,
     architectureFitness: snapshot.architectureFitness,
     relatedTestFilesByFile: snapshot.relatedTestFilesByFile,
+    ...(evolution !== undefined ? { evolution } : {}),
   });
 
   const limitations = [
-    ...new Set([...snapshot.unknowns.limitations, ...plan.limitations, ...snapshot.extraLimitations]),
+    ...new Set([
+      ...snapshot.unknowns.limitations,
+      ...plan.limitations,
+      ...snapshot.extraLimitations,
+      ...(evolution?.limitations ?? []),
+    ]),
   ];
 
   return ok({
@@ -161,14 +172,19 @@ export async function runPlanRefactor(
     return err({ code: workspaceResult.error.code, message: workspaceResult.error.message });
   }
 
+  const evolution =
+    ports.gitEvolution !== undefined
+      ? computeEvolutionMetrics(await ports.gitEvolution.readCommitHistory(input.targetPath))
+      : undefined;
+
   const doctorReport = workspaceResult.value;
   if (
     input.projectId === undefined &&
     input.tsconfigPath === undefined &&
     doctorReport.descriptor.projects.length >= 2
   ) {
-    return runMultiProjectPlan(ports, input, doctorReport, capturePlanSnapshot);
+    return runMultiProjectPlan(ports, input, doctorReport, capturePlanSnapshot, evolution);
   }
 
-  return runSingleProjectPlan(ports, input, doctorReport);
+  return runSingleProjectPlan(ports, input, doctorReport, evolution);
 }

@@ -42,6 +42,8 @@ export type {
   ListSymbolsArgs,
 } from "./symbolSchemas.js";
 export {
+  assessArchitectureArgsSchema,
+  assessArchitectureWireSchema,
   dependencySummaryArgsSchema,
   dependencySummaryWireSchema,
   discoverWorkspaceArgsSchema,
@@ -52,6 +54,7 @@ export {
   openWorkspaceWireSchema,
 } from "./workspaceSchemas.js";
 export type {
+  AssessArchitectureArgs,
   DependencySummaryArgs,
   DiscoverWorkspaceArgs,
   ListUnknownsArgs,

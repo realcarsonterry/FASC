@@ -1,5 +1,6 @@
 import type { LanguageId, ProjectUnitId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type { EvolutionEvidenceReport } from "./evolutionMetrics.js";
 import type { ArchitectureFitnessSnapshot } from "./fitnessTypes.js";
 import type { TypeDiagnosticsReport } from "./inspectionTypes.js";
 import type { DependencyGraphReport, UnknownScanReport } from "./types.js";
@@ -30,6 +31,7 @@ export interface WorkOrderBlastRadius {
 export interface RefactorWorkOrder {
   readonly orderId: string;
   readonly priority: number;
+  readonly priorityScore?: number;
   readonly projectId?: ProjectUnitId;
   readonly language?: LanguageId;
   readonly recommendedMode: WorkOrderMode;
@@ -103,6 +105,7 @@ export interface BuildRefactorPlanInput {
   readonly diagnostics?: TypeDiagnosticsReport;
   readonly architectureFitness?: ArchitectureFitnessSnapshot;
   readonly relatedTestFilesByFile?: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
+  readonly evolution?: EvolutionEvidenceReport;
 }
 
 export interface RefactorPlanReport {

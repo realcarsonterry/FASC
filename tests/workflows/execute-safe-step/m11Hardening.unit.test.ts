@@ -505,6 +505,9 @@ describe("M11 workflow & runner unit tests", () => {
       analyzeWorkspace: async () => {
         throw new Error("unused");
       },
+      assessArchitecture: async () => {
+        throw new Error("unused");
+      },
       planRefactor: async () => {
         throw new Error("unused");
       },

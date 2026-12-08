@@ -9,6 +9,11 @@ import type {
   WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
 import type {
+  AssessArchitectureInput,
+  AssessArchitectureReport,
+  AssessWorkflowError,
+} from "../../workflows/assess-architecture/index.js";
+import type {
   EvidenceError,
   EvidenceSummaryPage,
   GetEvidenceInput,
@@ -59,6 +64,9 @@ export interface CliApplication {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  assessArchitecture(
+    input: AssessArchitectureInput,
+  ): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;
   planRefactor(
     input: PlanRefactorInput,
   ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;

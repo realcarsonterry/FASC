@@ -8,10 +8,12 @@ import type { SandboxManager } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { InspectWorkspaceInput } from "../modules/workspace/public.js";
+import { createGitClient } from "../platform/git-cli/gitClient.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import { err } from "../shared/result.js";
 import type { Result } from "../shared/result.js";
 import type { AnalyzeWorkspacePorts } from "../workflows/analyze-workspace/index.js";
+import type { AssessArchitecturePorts } from "../workflows/assess-architecture/index.js";
 import type { EvidenceStorePort } from "../workflows/evidence/index.js";
 import type { ExecuteSafeRefactorPorts } from "../workflows/execute-safe-step/index.js";
 import type { InspectSymbolsPorts } from "../workflows/inspect-symbols/index.js";
@@ -20,6 +22,7 @@ import type {
   SafeRollbackPorts,
   SandboxMaintenancePorts,
 } from "../workflows/sandbox-maintenance/index.js";
+import type { GitEvolutionPort } from "../workflows/shared/gitEvolutionPort.js";
 import type { VerifyWorkspacePorts } from "../workflows/verify-workspace/index.js";
 
 export interface CreateWorkflowPortsInput {
@@ -30,6 +33,7 @@ export interface CreateWorkflowPortsInput {
 
 export interface WiredWorkflowPorts {
   readonly analyzePorts: AnalyzeWorkspacePorts;
+  readonly assessPorts: AssessArchitecturePorts;
   readonly inspectSymbolsPorts: InspectSymbolsPorts;
   readonly planPorts: PlanRefactorPorts;
   readonly verifyPorts: VerifyWorkspacePorts;
@@ -77,6 +81,14 @@ function createLanguagePortAccessors(registry: LanguageRegistry) {
   };
 }
 
+function createGitEvolutionPort(): GitEvolutionPort {
+  const gitClient = createGitClient();
+  return {
+    readCommitHistory: (workspaceRootAbs, opts) =>
+      gitClient.readCommitHistorySummary(workspaceRootAbs, opts),
+  };
+}
+
 export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkflowPorts {
   const { registry, sandboxManager, evidenceStore } = input;
   const adapters = registry.listAdapters();
@@ -92,39 +104,40 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     run: (request: Parameters<typeof runControlledPackageOrProcess>[0]) =>
       runControlledPackageOrProcess(request),
   };
+  const gitEvolution = createGitEvolutionPort();
+  const sharedReadPorts = {
+    inspectWorkspace: inspectWs,
+    openAnalysisSession: openSession,
+    fallbackEmptyToTsconfigNotFound,
+  };
 
   return {
     analyzePorts: {
-      inspectWorkspace: inspectWs,
+      ...sharedReadPorts,
       listCapabilityMatrices: () => registry.listCapabilityMatrices(),
       discoverContracts: discoverWorkspaceContracts,
-      openAnalysisSession: openSession,
-      fallbackEmptyToTsconfigNotFound,
     },
-    inspectSymbolsPorts: {
-      inspectWorkspace: inspectWs,
-      openAnalysisSession: openSession,
-      fallbackEmptyToTsconfigNotFound,
-    },
-    planPorts: {
-      inspectWorkspace: inspectWs,
+    assessPorts: {
+      ...sharedReadPorts,
       discoverContracts: discoverWorkspaceContracts,
-      openAnalysisSession: openSession,
-      fallbackEmptyToTsconfigNotFound,
+      gitEvolution,
+    },
+    inspectSymbolsPorts: sharedReadPorts,
+    planPorts: {
+      ...sharedReadPorts,
+      discoverContracts: discoverWorkspaceContracts,
+      gitEvolution,
     },
     verifyPorts: {
-      inspectWorkspace: inspectWs,
-      openAnalysisSession: openSession,
+      ...sharedReadPorts,
       runVerificationPipeline,
       getLanguageCapabilities: langAccessors.getLanguageCapabilities,
       getVerificationProvider: langAccessors.getVerificationProvider,
       processRunner,
-      fallbackEmptyToTsconfigNotFound,
     },
     safeRefactorPorts: {
-      inspectWorkspace: inspectWs,
+      ...sharedReadPorts,
       discoverContracts: discoverWorkspaceContracts,
-      openAnalysisSession: openSession,
       ...langAccessors,
       planVerifiedPatch,
       applyVerifiedPatch,
@@ -132,16 +145,8 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       runVerificationPipeline,
       evidenceStore,
       processRunner,
-      fallbackEmptyToTsconfigNotFound,
     },
-    maintenancePorts: {
-      inspectWorkspace: inspectWs,
-      sandboxManager,
-    },
-    rollbackPorts: {
-      inspectWorkspace: inspectWs,
-      sandboxManager,
-      evidenceStore,
-    },
+    maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
+    rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore },
   };
 }

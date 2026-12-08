@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { registerAnalysisCommands } from "./analysisCommands.js";
+import { registerAssessCommand } from "./assessCommand.js";
 import { registerMaintenanceCommands } from "./maintenanceCommands.js";
 import { registerRefactorCommand } from "./refactorCommand.js";
 import { registerSetupCommand } from "./setupCommand.js";
@@ -56,6 +57,7 @@ function createProgram(
     });
 
   registerAnalysisCommands(program, app, io, setExitCode);
+  registerAssessCommand(program, app, io, setExitCode);
   registerSliceCommand(program, app, io, setExitCode);
   registerRefactorCommand(program, app, io, setExitCode);
   registerMaintenanceCommands(program, app, io, setExitCode);

@@ -99,4 +99,46 @@ export type {
   UnknownScanSummary,
   UnknownSeverity,
 } from "./domain/types.js";
+export { assessArchitecture } from "./domain/architectureAssessment.js";
+export {
+  ARCHITECTURE_DEBT_CATEGORIES,
+  ASSESSMENT_PRIORITY_FORMULA,
+} from "./domain/architectureAssessmentTypes.js";
+export type {
+  ArchitectureAssessmentReport,
+  ArchitectureAssessmentSummary,
+  ArchitectureDebtCategory,
+  ArchitectureDebtEvidence,
+  ArchitectureDebtFinding,
+  ArchitectureDebtSeverity,
+  AssessArchitectureInput,
+  FileProjectOwner,
+  SharedContractImpactSignal,
+} from "./domain/architectureAssessmentTypes.js";
+export {
+  computeEvolutionMetrics,
+  DEFAULT_MAX_FILES_PER_EVOLUTION_COMMIT,
+  DEFAULT_MIN_CO_CHANGE_COUNT,
+  DEFAULT_MIN_CO_CHANGE_RATIO,
+} from "./domain/evolutionMetrics.js";
+export type {
+  CoChangePair,
+  ComputeEvolutionMetricsOptions,
+  EvolutionEvidenceReport,
+  EvolutionFileChange,
+  EvolutionHistoryInput,
+  FileChurnMetrics,
+} from "./domain/evolutionMetrics.js";
+export {
+  computeModuleDependencyMap,
+  DEFAULT_MODULE_ROLLUP_DEPTH,
+} from "./domain/moduleDependencyRollup.js";
+export type {
+  ComputeModuleDependencyMapInput,
+  ModuleDependencyCycle,
+  ModuleDependencyEdge,
+  ModuleDependencyMap,
+  ModuleDependencyMapSummary,
+  ModuleDependencyNode,
+} from "./domain/moduleDependencyRollup.js";
 export { ANALYSIS_LIMITATIONS } from "./domain/unknowns.js";

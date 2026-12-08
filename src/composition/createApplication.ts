@@ -19,6 +19,12 @@ import type {
   WorkflowError,
   WorkspaceDoctorReport,
 } from "../workflows/analyze-workspace/index.js";
+import { runAssessArchitecture } from "../workflows/assess-architecture/index.js";
+import type {
+  AssessArchitectureInput,
+  AssessArchitectureReport,
+  AssessWorkflowError,
+} from "../workflows/assess-architecture/index.js";
 import { runGetEvidence, runListEvidenceSummaries } from "../workflows/evidence/index.js";
 import type {
   EvidenceError,
@@ -103,6 +109,9 @@ export interface Application {
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  assessArchitecture(
+    input: AssessArchitectureInput,
+  ): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;
   listSymbols(
     input: ListSymbolsWorkflowInput,
   ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;
@@ -152,6 +161,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     doctorWorkspace: (input) => runDoctorWorkspace(ports.analyzePorts, input),
     discoverWorkspace: (input) => runDiscoverWorkspace(ports.analyzePorts, input),
     analyzeWorkspace: (input) => runAnalyzeWorkspace(ports.analyzePorts, input),
+    assessArchitecture: (input) => runAssessArchitecture(ports.assessPorts, input),
     listSymbols: (input) => runListSymbols(ports.inspectSymbolsPorts, input),
     findReferences: (input) => runFindReferences(ports.inspectSymbolsPorts, input),
     getRefactorSlice: (input) => runGetRefactorSlice(ports.inspectSymbolsPorts, input),
