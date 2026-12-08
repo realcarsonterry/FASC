@@ -34,6 +34,7 @@ const GATE_CAPABILITY_MAP: Readonly<Record<VerificationGateId, CapabilityId>> = 
   typecheck: "gate_typecheck",
   public_api: "gate_public_api",
   architecture_fitness: "gate_architecture_fitness",
+  external_checks: "gate_external_checks",
   project_tests: "gate_project_tests",
 };
 
@@ -41,6 +42,7 @@ const ALL_GATE_IDS: readonly VerificationGateId[] = [
   "typecheck",
   "public_api",
   "architecture_fitness",
+  "external_checks",
   "project_tests",
 ];
 
@@ -59,6 +61,7 @@ function getProbeForGate(
 
 function resolveUnavailableOrUnsupportedRule(params: {
   readonly gateId: VerificationGateId;
+  readonly baseRequired: boolean;
   readonly entry: CapabilityEntry;
   readonly reasonCode: "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE";
   readonly detail: string;
@@ -69,10 +72,13 @@ function resolveUnavailableOrUnsupportedRule(params: {
   const isLockedTestGate =
     params.options.mode === "lock_behavior" && params.gateId === "project_tests";
   const strictFailClosed = isLockedTestGate || params.options.requireFullToolchain === true;
+  const effectiveRequired = params.baseRequired && strictFailClosed;
 
-  const message = strictFailClosed
-    ? `Gate '${params.gateId}' (${params.entry.status}) remains required and will fail closed (${params.reasonCode}): ${params.detail}`
-    : `Gate '${params.gateId}' (${params.entry.status}) degraded from required to optional (${params.reasonCode}): ${params.detail}`;
+  const message = !params.baseRequired
+    ? `Gate '${params.gateId}' (${params.entry.status}) remains optional (${params.reasonCode}): ${params.detail}`
+    : effectiveRequired
+      ? `Gate '${params.gateId}' (${params.entry.status}) remains required and will fail closed (${params.reasonCode}): ${params.detail}`
+      : `Gate '${params.gateId}' (${params.entry.status}) degraded from required to optional (${params.reasonCode}): ${params.detail}`;
 
   params.degradations.push({
     gateId: params.gateId,
@@ -82,7 +88,7 @@ function resolveUnavailableOrUnsupportedRule(params: {
   });
   params.limitations.push(message);
 
-  return { enabled: true, required: strictFailClosed };
+  return { enabled: true, required: effectiveRequired };
 }
 
 function evaluateSingleGateRule(params: {
@@ -133,6 +139,7 @@ function evaluateSingleGateRule(params: {
     }
     return resolveUnavailableOrUnsupportedRule({
       gateId: params.gateId,
+      baseRequired: effectiveBase.required,
       entry: params.entry,
       reasonCode: "TOOL_NOT_AVAILABLE",
       detail: probe.detail,
@@ -146,6 +153,7 @@ function evaluateSingleGateRule(params: {
     params.entry.notes ?? `Gate '${params.gateId}' is unsupported for this language.`;
   return resolveUnavailableOrUnsupportedRule({
     gateId: params.gateId,
+    baseRequired: effectiveBase.required,
     entry: params.entry,
     reasonCode: "UNSUPPORTED_BY_LANGUAGE",
     detail: unsupportedDetail,
@@ -167,6 +175,7 @@ export function resolveEffectiveVerificationPolicy(
     typecheck: basePolicy.gates.typecheck,
     public_api: basePolicy.gates.public_api,
     architecture_fitness: basePolicy.gates.architecture_fitness,
+    external_checks: basePolicy.gates.external_checks,
     project_tests: basePolicy.gates.project_tests,
   };
 

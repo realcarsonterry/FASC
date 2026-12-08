@@ -3,6 +3,7 @@ import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   STANDALONE_VERIFY_POLICY,
   aggregateVerificationDecision,
+  isExecutableConfigAuthorized,
   isValidExecutionAuthorization,
 } from "../../../src/modules/verification/public.js";
 import type {
@@ -170,6 +171,7 @@ describe("verification/domain/aggregateVerificationDecision", () => {
         typecheck: { enabled: true, required: false },
         public_api: { enabled: false, required: false },
         architecture_fitness: { enabled: false, required: false },
+        external_checks: { enabled: false, required: false },
         project_tests: { enabled: false, required: false },
       },
     };
@@ -195,5 +197,137 @@ describe("verification/domain/aggregateVerificationDecision", () => {
         grantedBy: "cli:--allow-exec",
       }),
     ).toBe(true);
+    expect(
+      isValidExecutionAuthorization({
+        granted: true,
+        scope: "project_test_and_executable_config",
+        grantedBy: "cli:--allow-exec",
+      }),
+    ).toBe(true);
+    expect(
+      isValidExecutionAuthorization({
+        granted: true,
+        scope: "executable_config_execution",
+        grantedBy: "cli:--allow-config-exec",
+      }),
+    ).toBe(false);
+  });
+
+  it("enforces strict scope isolation and fail-closed allowlists for isExecutableConfigAuthorized", () => {
+    expect(isExecutableConfigAuthorized(undefined, "depcruise")).toBe(false);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "   ",
+        },
+        "depcruise",
+      ),
+    ).toBe(false);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "cli:--allow-config-exec",
+        },
+        "   ",
+      ),
+    ).toBe(false);
+
+    // project_test_execution must NEVER cross-authorize executable configs, even if an allowlist is attached
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "project_test_execution",
+          grantedBy: "cli:--allow-exec",
+        },
+        "depcruise",
+      ),
+    ).toBe(false);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "project_test_execution",
+          grantedBy: "cli:--allow-exec",
+          allowedExecutableConfigTools: ["depcruise"],
+        },
+        "depcruise",
+      ),
+    ).toBe(false);
+
+    // Empty allowlist must fail-closed even under executable_config_execution
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "cli:--allow-config-exec",
+          allowedExecutableConfigTools: [],
+        },
+        "depcruise",
+      ),
+    ).toBe(false);
+
+    // Explicit allowlist permits only listed tools
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "cli:--allow-config-exec",
+          allowedExecutableConfigTools: ["depcruise"],
+        },
+        "depcruise",
+      ),
+    ).toBe(true);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "cli:--allow-config-exec",
+          allowedExecutableConfigTools: ["depcruise"],
+        },
+        "eslint",
+      ),
+    ).toBe(false);
+
+    // Unconstrained executable_config_execution and combined scope authorize any non-empty toolId
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "executable_config_execution",
+          grantedBy: "cli:--allow-config-exec",
+        },
+        "depcruise",
+      ),
+    ).toBe(true);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "project_test_and_executable_config",
+          grantedBy: "cli:--allow-all",
+          allowedExecutableConfigTools: ["depcruise"],
+        },
+        "depcruise",
+      ),
+    ).toBe(true);
+    expect(
+      isExecutableConfigAuthorized(
+        {
+          granted: true,
+          scope: "project_test_and_executable_config",
+          grantedBy: "cli:--allow-all",
+          allowedExecutableConfigTools: ["depcruise"],
+        },
+        "knip",
+      ),
+    ).toBe(false);
   });
 });

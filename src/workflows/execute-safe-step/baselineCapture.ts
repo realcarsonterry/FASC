@@ -5,13 +5,18 @@ import type {
   PublicApiSnapshot,
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
-import type { GateProviderError } from "../../modules/verification/public.js";
+import type {
+  ExecutionAuthorization,
+  GateProviderError,
+} from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
 import { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
 import type { ApprovalTargetStep } from "./approvalVerifier.js";
+import { prepareAndCollectBaselineExternalChecks } from "./externalChecksCollector.js";
+import type { ExternalChecksBaselinePlan } from "./externalChecksCollector.js";
 import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
 import type { SafeRefactorFailureDetail, UnknownApprovalRecord } from "./types.js";
 
@@ -21,6 +26,7 @@ export interface BaselineEvidence {
   readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
   readonly architectureFitness: ArchitectureFitnessSnapshot;
+  readonly externalChecks?: ExternalChecksBaselinePlan;
 }
 
 export interface MainWorkspaceInspectionInput {
@@ -30,6 +36,7 @@ export interface MainWorkspaceInspectionInput {
   readonly approvals: readonly UnknownApprovalRecord[];
   readonly dryRun: boolean;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly executionAuthorization?: ExecutionAuthorization;
   readonly signal?: AbortSignal;
 }
 
@@ -106,9 +113,25 @@ async function captureBaselineFromSession(
         failure: { code: fitnessResult.error.code, message: fitnessResult.error.message },
       };
     }
+    const providers = ports.getExternalCheckProviders?.(input.projectUnit.language) ?? [];
+    const externalChecks = await prepareAndCollectBaselineExternalChecks({
+      providers,
+      workspaceRootAbs: input.targetPath,
+      projectUnit: input.projectUnit,
+      touchedFiles: input.step.affectedFiles,
+      ...(input.executionAuthorization !== undefined
+        ? { authorization: input.executionAuthorization }
+        : {}),
+      ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    });
     return {
       ok: true,
-      baseline: { diagnostics, publicApi, architectureFitness: fitnessResult.value },
+      baseline: {
+        diagnostics,
+        publicApi,
+        architectureFitness: fitnessResult.value,
+        externalChecks,
+      },
     };
   } catch (error: unknown) {
     const message =

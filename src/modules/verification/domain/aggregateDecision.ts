@@ -11,6 +11,7 @@ const ALL_GATE_IDS: readonly VerificationGateId[] = [
   "typecheck",
   "public_api",
   "architecture_fitness",
+  "external_checks",
   "project_tests",
 ];
 
@@ -20,8 +21,38 @@ export function isValidExecutionAuthorization(
   return (
     authorization !== undefined &&
     authorization.granted === true &&
-    authorization.scope === "project_test_execution" &&
+    (authorization.scope === "project_test_execution" ||
+      authorization.scope === "project_test_and_executable_config") &&
     authorization.grantedBy.trim().length > 0
+  );
+}
+
+export function isExecutableConfigAuthorized(
+  authorization: ExecutionAuthorization | undefined,
+  toolId: string,
+): boolean {
+  if (
+    authorization === undefined ||
+    authorization.granted !== true ||
+    authorization.grantedBy.trim().length === 0
+  ) {
+    return false;
+  }
+  if (
+    authorization.scope !== "executable_config_execution" &&
+    authorization.scope !== "project_test_and_executable_config"
+  ) {
+    return false;
+  }
+  const normalizedToolId = toolId.trim();
+  if (normalizedToolId.length === 0) {
+    return false;
+  }
+  if (authorization.allowedExecutableConfigTools === undefined) {
+    return true;
+  }
+  return authorization.allowedExecutableConfigTools.some(
+    (allowedTool) => allowedTool.trim() === normalizedToolId,
   );
 }
 

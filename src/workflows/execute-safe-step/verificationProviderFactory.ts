@@ -1,0 +1,233 @@
+import type {
+  LanguageCapabilityMatrix,
+  ProjectUnitDescriptor,
+  RuntimeToolchainAvailability,
+  VerificationProviderPort,
+  WorktreeDependencyContextSummary,
+} from "../../languages/contracts/public.js";
+import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
+import type {
+  ArchitectureFitnessProviderPort,
+  ExecutionAuthorization as VerificationExecutionAuthorization,
+  ProjectTestCommandResolverPort,
+  PublicApiProviderPort,
+  RunVerificationPipelineInput,
+  TypeDiagnosticsProviderPort,
+  VerificationPolicy,
+} from "../../modules/verification/public.js";
+import { err, ok } from "../../shared/result.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { BaselineEvidence } from "./baselineCapture.js";
+import type { PreparedChangeExecution } from "./changeAdapter.js";
+import { createCandidateExternalChecksPort } from "./externalChecksCollector.js";
+import type {
+  ExecuteSafeRefactorPorts,
+  SafeRefactorAnalysisSessionPort,
+  SafeRefactorTransactionPort,
+} from "./ports.js";
+
+const DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS = 60_000;
+
+export interface RunCandidateInput {
+  readonly transaction: SafeRefactorTransactionPort;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly execution: PreparedChangeExecution;
+  readonly baseline: BaselineEvidence;
+  readonly languageDependencyContext?: WorktreeDependencyContextSummary;
+  readonly requireFullToolchain?: boolean;
+  readonly policy?: VerificationPolicy;
+  readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly executionAuthorization?: VerificationExecutionAuthorization;
+  readonly dependencyInstallTimeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+export interface BuildCandidatePipelineParams {
+  readonly ports: ExecuteSafeRefactorPorts;
+  readonly candidateSession: SafeRefactorAnalysisSessionPort;
+  readonly input: RunCandidateInput;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly readonlyLookupRoots: readonly string[];
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+}
+
+export function buildEffectiveVerificationPolicy(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+): VerificationPolicy {
+  const basePolicy =
+    input.execution.step.verificationPolicyOverride ??
+    input.policy ??
+    DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  const fitnessContext = input.execution.step.fitnessContext;
+  const syntaxSupport = ports.getSyntaxSupport?.(input.projectUnit.language) ?? ports.syntaxSupport;
+  const isTestFilePath =
+    basePolicy.architectureFitness.isTestFilePath ??
+    (syntaxSupport !== undefined
+      ? (filePath: WorkspacePath) =>
+          syntaxSupport.isTestFilePath(filePath, input.projectUnit.rootPath)
+      : undefined);
+
+  return {
+    ...basePolicy,
+    architectureFitness: {
+      ...basePolicy.architectureFitness,
+      touchedFiles: input.execution.step.affectedFiles,
+      requireCycleReduction:
+        basePolicy.architectureFitness.requireCycleReduction ||
+        fitnessContext?.patchIntent === "break_cycle",
+      ...(isTestFilePath !== undefined ? { isTestFilePath } : {}),
+      ...(fitnessContext?.mode !== undefined ? { mode: fitnessContext.mode } : {}),
+      ...(fitnessContext?.patchIntent !== undefined
+        ? { patchIntent: fitnessContext.patchIntent }
+        : {}),
+    },
+  };
+}
+
+function buildCandidateDiagnosticsProvider(params: {
+  readonly input: RunCandidateInput;
+  readonly candidateSession: SafeRefactorAnalysisSessionPort;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+}): TypeDiagnosticsProviderPort {
+  const {
+    input,
+    candidateSession,
+    capabilityMatrix,
+    verificationProvider,
+    runtimeAvailability,
+    mergedEnvOverrides,
+  } = params;
+  if (
+    capabilityMatrix?.typecheckSource === "external_toolchain" &&
+    verificationProvider !== null
+  ) {
+    return {
+      collectBaseline: () => input.baseline.diagnostics,
+      async collectCandidate() {
+        if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
+          return err({
+            code: "TOOL_NOT_AVAILABLE",
+            message: runtimeAvailability.typecheck.detail,
+          });
+        }
+        const collected = await verificationProvider.collectTypeDiagnostics({
+          workspaceRootAbs: input.transaction.worktreePath,
+          projectRootAbs: input.transaction.worktreePath,
+          projectUnit: input.projectUnit,
+          envOverrides: mergedEnvOverrides,
+          timeoutMs: DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS,
+          ...(input.signal !== undefined ? { signal: input.signal } : {}),
+        });
+        return collected.ok
+          ? ok(collected.value)
+          : err({ code: collected.error.code, message: collected.error.message });
+      },
+    };
+  }
+
+  return {
+    collectBaseline: () => input.baseline.diagnostics,
+    collectCandidate: () => candidateSession.collectTypeDiagnostics(),
+  };
+}
+
+function resolveCandidateTestCommandPort(
+  ports: ExecuteSafeRefactorPorts,
+  verificationProvider: VerificationProviderPort | null,
+  projectUnit: ProjectUnitDescriptor,
+  readonlyLookupRoots: readonly string[],
+): ProjectTestCommandResolverPort | undefined {
+  if (verificationProvider !== null) {
+    return ({ workspaceRootAbs, projectRootAbs }) =>
+      verificationProvider.resolveTestCommand({
+        workspaceRootAbs,
+        projectRootAbs,
+        projectUnit,
+        ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
+      });
+  }
+  return ports.testCommandResolver;
+}
+
+function buildStaticCandidateProviders(
+  params: BuildCandidatePipelineParams,
+  effectivePolicy: VerificationPolicy,
+) {
+  const { input, candidateSession, readonlyLookupRoots, mergedEnvOverrides } = params;
+  const externalChecksProvider = createCandidateExternalChecksPort({
+    plan: input.baseline.externalChecks,
+    worktreeRootAbs: input.transaction.worktreePath,
+    projectUnit: input.projectUnit,
+    touchedFiles: input.execution.step.affectedFiles,
+    readonlyLookupRoots,
+    envOverrides: mergedEnvOverrides,
+    timeoutMsPerTool: effectivePolicy.externalChecks.timeoutMsPerTool,
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+  return {
+    publicApiProvider: {
+      captureBaseline: () => input.baseline.publicApi,
+      captureCandidate: () =>
+        input.publicApiEntryFiles !== undefined
+          ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
+          : candidateSession.capturePublicApi(),
+    } satisfies PublicApiProviderPort,
+    architectureFitnessProvider: {
+      captureBaseline: () => ok(input.baseline.architectureFitness),
+      captureCandidate: () => candidateSession.captureArchitectureFitness(),
+    } satisfies ArchitectureFitnessProviderPort,
+    ...(externalChecksProvider !== undefined ? { externalChecksProvider } : {}),
+  };
+}
+
+export function buildCandidatePipelineInput(
+  params: BuildCandidatePipelineParams,
+): RunVerificationPipelineInput {
+  const { ports, candidateSession, input, capabilityMatrix, verificationProvider } = params;
+  const { runtimeAvailability, readonlyLookupRoots, mergedEnvOverrides } = params;
+  const effectivePolicy = buildEffectiveVerificationPolicy(ports, input);
+  const testCommandResolver = resolveCandidateTestCommandPort(
+    ports,
+    verificationProvider,
+    input.projectUnit,
+    readonlyLookupRoots,
+  );
+  return {
+    workspacePath: input.transaction.worktreePath,
+    projectRootPath: input.projectUnit.rootPath,
+    policy: effectivePolicy,
+    ...(capabilityMatrix !== null ? { capabilityMatrix } : {}),
+    ...(runtimeAvailability !== undefined ? { runtimeToolchainAvailability: runtimeAvailability } : {}),
+    policyResolutionOptions: {
+      mode: input.execution.step.fitnessContext?.mode ?? ("refactor" as const),
+      ...(input.requireFullToolchain !== undefined
+        ? { requireFullToolchain: input.requireFullToolchain }
+        : {}),
+    },
+    typeDiagnosticsProvider: buildCandidateDiagnosticsProvider({
+      input,
+      candidateSession,
+      capabilityMatrix,
+      verificationProvider,
+      runtimeAvailability,
+      mergedEnvOverrides,
+    }),
+    ...buildStaticCandidateProviders(params, effectivePolicy),
+    envOverrides: mergedEnvOverrides,
+    additionalLimitations: [
+      ...input.transaction.dependencyContext.limitations,
+      ...(input.languageDependencyContext?.limitations ?? []),
+      ...(input.execution.step.extraLimitations ?? []),
+    ],
+    ...(testCommandResolver !== undefined ? { testCommandResolver } : {}),
+    ...(input.executionAuthorization !== undefined ? { authorization: input.executionAuthorization } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+  };
+}

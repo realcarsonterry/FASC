@@ -1,5 +1,6 @@
 import type {
   ArchitectureFitnessGateDetails,
+  ExternalChecksGateDetails,
   ProjectTestGateDetails,
   TypeCheckGateDetails,
   VerificationFeedbackItem,
@@ -89,6 +90,35 @@ function sanitizeArchitectureFitnessDetails(
   };
 }
 
+function sanitizeExternalChecksDetails(
+  details: ExternalChecksGateDetails,
+  context?: PathSanitizationContext,
+): ExternalChecksGateDetails {
+  return {
+    kind: "external_checks",
+    mode: details.mode,
+    totalBaselineCount: details.totalBaselineCount,
+    totalCandidateCount: details.totalCandidateCount,
+    netNewCount: details.netNewCount,
+    byCategory: {
+      lint: { ...details.byCategory.lint },
+      security: { ...details.byCategory.security },
+      architecture_rule: { ...details.byCategory.architecture_rule },
+    },
+    tools: details.tools.map((tool) => ({
+      ...tool,
+      ...(tool.detail !== undefined
+        ? { detail: sanitizeTextForEvidence(tool.detail, context) }
+        : {}),
+    })),
+    netNewViolations: details.netNewViolations.map((item) => ({
+      ...item,
+      message: sanitizeTextForEvidence(item.message, context),
+    })),
+    limitations: details.limitations.map((item) => sanitizeTextForEvidence(item, context)),
+  };
+}
+
 function sanitizeActionableFeedback(
   items: readonly VerificationFeedbackItem[],
   context?: PathSanitizationContext,
@@ -122,6 +152,8 @@ function sanitizeGateDetails(
       };
     case "architecture_fitness":
       return sanitizeArchitectureFitnessDetails(details, context);
+    case "external_checks":
+      return sanitizeExternalChecksDetails(details, context);
     case "project_tests":
       return sanitizeProjectTestDetails(details, context);
   }

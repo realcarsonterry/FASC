@@ -1,3 +1,4 @@
+import { createEmptyExternalCheckCategorySummary } from "./domain/externalChecksTypes.js";
 import type {
   GateReasonCode,
   GateStatus,
@@ -39,6 +40,18 @@ export function createFallbackDetails(gateId: VerificationGateId): VerificationG
         cycleDelta: null,
         netEscapeHatchDeltas: {},
         violations: [],
+      };
+    case "external_checks":
+      return {
+        kind: "external_checks",
+        mode: "no_tools_available",
+        totalBaselineCount: null,
+        totalCandidateCount: null,
+        netNewCount: 0,
+        byCategory: createEmptyExternalCheckCategorySummary(),
+        tools: [],
+        netNewViolations: [],
+        limitations: [],
       };
     case "project_tests":
       return {

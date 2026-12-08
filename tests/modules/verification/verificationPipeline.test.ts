@@ -99,6 +99,7 @@ describe("verification/verificationPipeline", () => {
       ["typecheck", "failed", "NEW_TYPE_ERRORS"],
       ["public_api", "skipped", "SHORT_CIRCUITED"],
       ["architecture_fitness", "skipped", "SHORT_CIRCUITED"],
+      ["external_checks", "skipped", "SHORT_CIRCUITED"],
       ["project_tests", "skipped", "SHORT_CIRCUITED"],
     ]);
     expect(report.actionableFeedback).toHaveLength(1);
@@ -114,6 +115,7 @@ describe("verification/verificationPipeline", () => {
           typecheck: { enabled: true, required: true },
           public_api: { enabled: true, required: true },
           architecture_fitness: { enabled: false, required: false },
+          external_checks: { enabled: false, required: false },
           project_tests: { enabled: false, required: false },
         },
       },
@@ -145,6 +147,7 @@ describe("verification/verificationPipeline", () => {
           typecheck: { enabled: true, required: true },
           public_api: { enabled: true, required: true },
           architecture_fitness: { enabled: false, required: false },
+          external_checks: { enabled: false, required: false },
           project_tests: { enabled: false, required: false },
         },
       },

@@ -1,5 +1,6 @@
 import type {
   ApplyTransformPlanInput,
+  ExternalCheckProviderPort,
   LanguageCapabilityMatrix,
   MoveSymbolTransformPlan,
   NativeTransformProviderPort,
@@ -86,6 +87,7 @@ export interface PreparedChangeStep {
   readonly operationKind: EvidenceOperationKind;
   readonly projectId?: ProjectUnitId;
   readonly tsconfigPath?: WorkspacePath;
+  readonly projectConfigPath?: WorkspacePath;
   readonly planFingerprint: string;
   readonly affectedFiles: readonly WorkspacePath[];
   readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
@@ -171,6 +173,7 @@ export interface ExecuteSafeRefactorPorts {
   getSyntaxSupport?(languageId: LanguageId): SyntaxAndPatchSupportPort | null;
   getVerificationProvider?(languageId: LanguageId): VerificationProviderPort | null;
   getWorktreeDependencyProvider?(languageId: LanguageId): WorktreeDependencyProviderPort | null;
+  getExternalCheckProviders?(languageId: LanguageId): readonly ExternalCheckProviderPort[];
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
   planMoveSymbol?(
     input: PlanMoveSymbolInput,

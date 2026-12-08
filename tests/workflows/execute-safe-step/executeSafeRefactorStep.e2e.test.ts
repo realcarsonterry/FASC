@@ -176,6 +176,7 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
         ["typecheck", "passed"],
         ["public_api", "passed"],
         ["architecture_fitness", "passed"],
+        ["external_checks", "skipped"],
         ["project_tests", "passed"],
       ]);
       expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(outcome.mergedCommitSha);

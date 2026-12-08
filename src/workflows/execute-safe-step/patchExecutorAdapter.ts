@@ -37,6 +37,7 @@ function buildLockBehaviorVerificationPolicy(
       typecheck: { enabled: true, required: true },
       public_api: { enabled: true, required: true },
       architecture_fitness: { enabled: true, required: true },
+      external_checks: base.gates.external_checks,
       project_tests: { enabled: true, required: true },
     },
   };

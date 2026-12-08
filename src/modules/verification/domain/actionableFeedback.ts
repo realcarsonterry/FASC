@@ -1,5 +1,6 @@
 import type {
   ArchitectureFitnessGateDetails,
+  ExternalChecksGateDetails,
   ProjectTestGateDetails,
   PublicApiGateDetails,
   TypeCheckGateDetails,
@@ -105,6 +106,22 @@ function extractFirstFailureExcerpt(details: ProjectTestGateDetails): string {
     : lines;
 }
 
+function extractExternalChecksFeedback(
+  details: ExternalChecksGateDetails,
+  items: VerificationFeedbackItem[],
+): void {
+  for (const violation of details.netNewViolations) {
+    items.push({
+      gateId: "external_checks",
+      code: `${violation.tool}:${violation.ruleId}`,
+      file: violation.file,
+      line: violation.line,
+      message: `${violation.file}:${String(violation.line)}:${violation.ruleId} [${violation.tool}/${violation.category}] ${violation.message}`,
+      suggestedFix: `Resolve net-new ${violation.category} rule '${violation.ruleId}' reported by '${violation.tool}' in '${violation.file}' without adding suppressions.`,
+    });
+  }
+}
+
 function extractProjectTestFeedback(
   gate: VerificationGateReport,
   details: ProjectTestGateDetails,
@@ -151,6 +168,9 @@ export function buildActionableFeedback(
         break;
       case "architecture_fitness":
         extractArchitectureFitnessFeedback(details, items);
+        break;
+      case "external_checks":
+        extractExternalChecksFeedback(details, items);
         break;
       case "project_tests":
         extractProjectTestFeedback(gate, details, items);

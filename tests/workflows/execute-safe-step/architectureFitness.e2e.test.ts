@@ -396,12 +396,15 @@ describe("workflows/execute-safe-step ArchitectureFitnessGate E2E", () => {
     expect(broken.status).toBe("committed");
     if (broken.status === "committed") {
       expect(broken.gateReport.decision).toBe("safe_to_commit");
-      expect(broken.gateReport.gates.map((g) => [g.gateId, g.status])).toEqual([
+      const coreGates = broken.gateReport.gates.filter((g) => g.gateId !== "external_checks");
+      expect(coreGates.map((g) => [g.gateId, g.status])).toEqual([
         ["typecheck", "passed"],
         ["public_api", "passed"],
         ["architecture_fitness", "passed"],
         ["project_tests", "passed"],
       ]);
+      const extGate = broken.gateReport.gates.find((g) => g.gateId === "external_checks");
+      expect(["passed", "skipped"]).toContain(extGate?.status);
       expect(broken.gateReport.actionableFeedback).toEqual([]);
       expect(runGit(repoDir, ["rev-parse", "HEAD"])).toBe(broken.mergedCommitSha);
       expect(runGit(repoDir, ["rev-list", "--count", "HEAD"])).toBe("2");

@@ -4,9 +4,14 @@ export {
 } from "./domain/actionableFeedback.js";
 export {
   aggregateVerificationDecision,
+  isExecutableConfigAuthorized,
   isValidExecutionAuthorization,
 } from "./domain/aggregateDecision.js";
 export { evaluateArchitectureFitnessDiff } from "./domain/architectureFitnessDiff.js";
+export {
+  buildExternalDiagnosticKey,
+  diffExternalDiagnostics,
+} from "./domain/externalDiagnosticDiff.js";
 export { resolveEffectiveVerificationPolicy } from "./domain/capabilityPolicy.js";
 export type {
   EffectiveVerificationPolicyResult,
@@ -17,9 +22,11 @@ export { diffPublicApiSnapshots } from "./domain/publicApiDiff.js";
 export { diffTypeDiagnostics } from "./domain/typeCheckDiff.js";
 export {
   DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+  DEFAULT_EXTERNAL_CHECKS_POLICY,
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
   STANDALONE_VERIFY_POLICY,
   VERIFICATION_LIMITATIONS,
+  createEmptyExternalCheckCategorySummary,
 } from "./domain/verificationTypes.js";
 export type {
   ArchitectureFitnessDiffResult,
@@ -30,6 +37,15 @@ export type {
   CompilerMismatchInfo,
   DecisionAggregationResult,
   ExecutionAuthorization,
+  ExecutionAuthorizationScope,
+  ExternalCheckCategorySummary,
+  ExternalCheckDiffResult,
+  ExternalCheckSkippedReasonCode,
+  ExternalCheckSkippedToolNotice,
+  ExternalCheckToolStatus,
+  ExternalCheckToolSummary,
+  ExternalChecksGateDetails,
+  ExternalChecksGatePolicy,
   GatePolicyRule,
   GateReasonCode,
   GateStatus,
@@ -49,6 +65,7 @@ export type {
   VerificationDiagnosticsSummary,
   VerificationEscapeHatchFinding,
   VerificationExportCategory,
+  VerificationExternalChecksSnapshot,
   VerificationFeedbackItem,
   VerificationFileComplexityMetrics,
   VerificationGateDetails,
@@ -63,6 +80,8 @@ export type {
 } from "./domain/verificationTypes.js";
 export { runArchitectureFitnessGate } from "./gates/architectureFitnessGate.js";
 export type { ArchitectureFitnessGateInput } from "./gates/architectureFitnessGate.js";
+export { runExternalChecksGate } from "./gates/externalChecksGate.js";
+export type { ExternalChecksGateInput } from "./gates/externalChecksGate.js";
 export { runProjectTestGate } from "./gates/projectTestGate.js";
 export type { ProjectTestGateInput } from "./gates/projectTestGate.js";
 export { runPublicApiGate } from "./gates/publicApiGate.js";
@@ -74,6 +93,7 @@ export type {
   ControlledProcessError,
   ControlledProcessRequest,
   ControlledProcessResult,
+  ExternalChecksProviderPort,
   GateProviderError,
   MaybePromise,
   ProcessRunnerPort,

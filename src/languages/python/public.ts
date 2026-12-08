@@ -12,6 +12,10 @@ import {
   PYTHON_PUBLIC_API_LIMITATION,
   capturePythonPublicApiSnapshot,
 } from "./verification/pythonPublicApi.js";
+import { createPythonRuffCheckProvider } from "./verification/pythonRuffCheck.js";
+import type { PythonRuffCheckOptions } from "./verification/pythonRuffCheck.js";
+import { createPythonTachCheckProvider } from "./verification/pythonTachCheck.js";
+import type { PythonTachCheckOptions } from "./verification/pythonTachCheck.js";
 import { createPythonWorktreeDependencyProvider } from "./verification/pythonTestRunner.js";
 import type { PythonProcessRunner } from "./verification/pythonToolchainProbe.js";
 import { createPythonVerificationSupport } from "./verification/pythonVerificationSupport.js";
@@ -77,12 +81,27 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
       executionTier: "tier1_exec",
       requiredTools: ["pytest", "python"],
     },
+    gate_external_checks: {
+      id: "gate_external_checks",
+      status: "requires_toolchain",
+      executionTier: "tier1_exec",
+      requiredTools: ["ruff", "opengrep"],
+      notes: "Optional Tier 1 external lint and security checks via external toolchain.",
+    },
+    dead_code_analysis: {
+      id: "dead_code_analysis",
+      status: "unsupported",
+      executionTier: "tier1_exec",
+      notes: "No Tier 1 dead-code provider is currently registered for Python.",
+    },
   },
 };
 
 export interface PythonLanguageAdapterOptions {
   readonly treeSitterRuntime?: TreeSitterRuntime;
   readonly verification?: PythonVerificationSupportOptions;
+  readonly ruff?: PythonRuffCheckOptions;
+  readonly tach?: PythonTachCheckOptions;
 }
 
 export function createPythonLanguageAdapter(
@@ -100,6 +119,12 @@ export function createPythonLanguageAdapter(
     verification: createPythonVerificationSupport(options?.verification),
     worktreeDependency: createPythonWorktreeDependencyProvider(options?.verification?.platform),
     nativeTransform: null,
+    tier1Extensions: {
+      externalChecks: [
+        createPythonRuffCheckProvider(options?.ruff),
+        createPythonTachCheckProvider(options?.tach),
+      ],
+    },
   };
 }
 
@@ -108,8 +133,15 @@ export {
   PYTHON_PUBLIC_API_LIMITATION,
   createPythonPatchSupport,
   createPythonProjectDetector,
+  createPythonRuffCheckProvider,
   createPythonStaticAnalysisProvider,
+  createPythonTachCheckProvider,
   createPythonVerificationSupport,
   createPythonWorktreeDependencyProvider,
 };
-export type { PythonProcessRunner, PythonVerificationSupportOptions };
+export type {
+  PythonProcessRunner,
+  PythonRuffCheckOptions,
+  PythonTachCheckOptions,
+  PythonVerificationSupportOptions,
+};

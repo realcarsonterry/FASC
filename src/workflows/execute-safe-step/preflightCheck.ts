@@ -223,6 +223,9 @@ export async function runPreflightCheck(
       approvals: input.approvals ?? [],
       dryRun: input.dryRun === true,
       ...(input.publicApiEntryFiles !== undefined ? { publicApiEntryFiles: input.publicApiEntryFiles } : {}),
+      ...(input.executionAuthorization !== undefined
+        ? { executionAuthorization: input.executionAuthorization }
+        : {}),
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
     },
     cleanupDiagnostics,

@@ -3,6 +3,7 @@ import type { Result } from "../../shared/result.js";
 import type {
   VerificationArchitectureFitnessSnapshot,
   VerificationDiagnosticsSnapshot,
+  VerificationExternalChecksSnapshot,
   VerificationPublicApiSnapshot,
 } from "./domain/verificationTypes.js";
 
@@ -30,6 +31,11 @@ export interface ArchitectureFitnessProviderPort {
   captureCandidate(): MaybePromise<
     Result<VerificationArchitectureFitnessSnapshot, GateProviderError>
   >;
+}
+
+export interface ExternalChecksProviderPort {
+  collectBaseline?(): MaybePromise<Result<VerificationExternalChecksSnapshot, GateProviderError>>;
+  collectCandidate(): MaybePromise<Result<VerificationExternalChecksSnapshot, GateProviderError>>;
 }
 
 export interface ProjectTestCommandResolverInput {

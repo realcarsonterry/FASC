@@ -17,6 +17,11 @@ import type {
   ArchitectureFitnessGateDetails,
   ArchitectureFitnessGatePolicy,
 } from "./architectureFitnessTypes.js";
+import { DEFAULT_EXTERNAL_CHECKS_POLICY } from "./externalChecksTypes.js";
+import type {
+  ExternalChecksGateDetails,
+  ExternalChecksGatePolicy,
+} from "./externalChecksTypes.js";
 
 export type {
   ArchitectureFitnessDiffResult,
@@ -30,6 +35,21 @@ export type {
   VerificationFileComplexityMetrics,
 } from "./architectureFitnessTypes.js";
 export { DEFAULT_ARCHITECTURE_FITNESS_POLICY } from "./architectureFitnessTypes.js";
+export type {
+  ExternalCheckCategorySummary,
+  ExternalCheckDiffResult,
+  ExternalCheckSkippedReasonCode,
+  ExternalCheckSkippedToolNotice,
+  ExternalCheckToolStatus,
+  ExternalCheckToolSummary,
+  ExternalChecksGateDetails,
+  ExternalChecksGatePolicy,
+  VerificationExternalChecksSnapshot,
+} from "./externalChecksTypes.js";
+export {
+  DEFAULT_EXTERNAL_CHECKS_POLICY,
+  createEmptyExternalCheckCategorySummary,
+} from "./externalChecksTypes.js";
 
 export type VerificationSourcePosition = UnifiedSourcePosition;
 export type VerificationDiagnosticCategory = UnifiedDiagnosticCategory;
@@ -45,6 +65,7 @@ export type VerificationGateId =
   | "typecheck"
   | "public_api"
   | "architecture_fitness"
+  | "external_checks"
   | "project_tests";
 
 export type GateStatus = "passed" | "failed" | "skipped" | "needs_approval" | "inconclusive";
@@ -61,16 +82,23 @@ export type GateReasonCode =
   | "COMPILER_FINGERPRINT_MISMATCH" | "BREAKING_PUBLIC_API_CHANGE" | "PUBLIC_API_ADDED_EXPORTS"
   | "ANTI_CHEAT_ESCAPE_HATCH_ADDED" | "CYCLE_REGRESSION" | "CYCLE_NOT_REDUCED"
   | "COMPLEXITY_REGRESSION" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
+  | "NEW_EXTERNAL_CHECK_VIOLATIONS" | "EXECUTABLE_CONFIG_AUTHORIZATION_REQUIRED"
   | "NO_TEST_RUNNER" | "DEFAULT_PLACEHOLDER" | "INVALID_PROJECT_MANIFEST"
   | "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE" | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "TEST_EXIT_NON_ZERO" | "TEST_TIMEOUT" | "TEST_ABORTED" | "TEST_RUNNER_UNAVAILABLE"
   | "WORKSPACE_BOUNDARY_ERROR" | "SHORT_CIRCUITED" | "GATE_UNEXPECTED_ERROR";
 
+export type ExecutionAuthorizationScope =
+  | "project_test_execution"
+  | "executable_config_execution"
+  | "project_test_and_executable_config";
+
 export interface ExecutionAuthorization {
   readonly granted: true;
-  readonly scope: "project_test_execution";
+  readonly scope: ExecutionAuthorizationScope;
   readonly grantedBy: string;
   readonly reason?: string;
+  readonly allowedExecutableConfigTools?: readonly string[];
 }
 
 export interface GatePolicyRule {
@@ -84,6 +112,7 @@ export interface VerificationPolicy {
   readonly typecheck: { readonly failOnBaselineErrors: boolean };
   readonly publicApi: { readonly failOnAddedExports: boolean };
   readonly architectureFitness: ArchitectureFitnessGatePolicy;
+  readonly externalChecks: ExternalChecksGatePolicy;
   readonly projectTests: {
     readonly timeoutMs: number;
     readonly maxStdoutBytes: number;
@@ -97,12 +126,14 @@ export const DEFAULT_REFACTOR_VERIFICATION_POLICY: VerificationPolicy = {
     typecheck: { enabled: true, required: true },
     public_api: { enabled: true, required: true },
     architecture_fitness: { enabled: true, required: true },
+    external_checks: { enabled: true, required: false },
     project_tests: { enabled: true, required: true },
   },
   failFast: false,
   typecheck: { failOnBaselineErrors: false },
   publicApi: { failOnAddedExports: false },
   architectureFitness: DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+  externalChecks: DEFAULT_EXTERNAL_CHECKS_POLICY,
   projectTests: {
     timeoutMs: 60_000,
     maxStdoutBytes: 256 * 1024,
@@ -117,6 +148,7 @@ export const STANDALONE_VERIFY_POLICY: VerificationPolicy = {
     typecheck: { enabled: true, required: true },
     public_api: { enabled: true, required: false },
     architecture_fitness: { enabled: false, required: false },
+    external_checks: { enabled: false, required: false },
     project_tests: { enabled: true, required: true },
   },
 };
@@ -214,6 +246,7 @@ export type VerificationGateDetails =
   | TypeCheckGateDetails
   | PublicApiGateDetails
   | ArchitectureFitnessGateDetails
+  | ExternalChecksGateDetails
   | ProjectTestGateDetails;
 
 export interface VerificationFeedbackItem {
