@@ -305,6 +305,9 @@ export function buildRefactorPlan(input: BuildRefactorPlanInput): RefactorPlanRe
       ? { relatedTestFilesByFile: input.relatedTestFilesByFile }
       : {}),
     ...(input.evolution !== undefined ? { evolution: input.evolution } : {}),
+    ...(input.externalFindings !== undefined
+      ? { externalFindings: input.externalFindings }
+      : {}),
   });
 
   return {

@@ -13,8 +13,12 @@ import {
   formatJson,
 } from "./formatters.js";
 import { formatPlanReportText } from "./planFormatter.js";
-import { verifyCommandArgsSchema, workspaceCommandArgsSchema } from "./schemas.js";
-import type { VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import {
+  planCommandArgsSchema,
+  verifyCommandArgsSchema,
+  workspaceCommandArgsSchema,
+} from "./schemas.js";
+import type { PlanCommandArgs, VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { formatVerifyReportText } from "./verifyFormatter.js";
@@ -111,19 +115,50 @@ async function handleAnalyze(
   return EXIT_OK;
 }
 
+function parsePlanArgs(
+  rawWorkspace: unknown,
+  rawOptions: {
+    readonly project?: unknown;
+    readonly tsconfig?: unknown;
+    readonly sarif?: unknown;
+    readonly json?: unknown;
+  },
+  io: CliIo,
+): PlanCommandArgs | null {
+  const parsed = planCommandArgsSchema.safeParse({
+    workspace: rawWorkspace,
+    project: rawOptions.project,
+    tsconfig: rawOptions.tsconfig,
+    sarif: rawOptions.sarif,
+    json: Boolean(rawOptions.json),
+  });
+  if (!parsed.success) {
+    const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${issueMessage}\n`);
+    return null;
+  }
+  return parsed.data;
+}
+
 async function handlePlan(
   app: CliApplication,
   io: CliIo,
   rawWorkspace: string,
-  rawOptions: { readonly project?: string; readonly tsconfig?: string; readonly json?: boolean },
+  rawOptions: {
+    readonly project?: string;
+    readonly tsconfig?: string;
+    readonly sarif?: readonly string[];
+    readonly json?: boolean;
+  },
 ): Promise<number> {
-  const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
+  const args = parsePlanArgs(rawWorkspace, rawOptions, io);
   if (args === null) return EXIT_USAGE_ERROR;
 
   const input: PlanRefactorInput = {
     targetPath: args.workspace,
     ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+    ...(args.sarif !== undefined && args.sarif.length > 0 ? { sarifPaths: args.sarif } : {}),
   };
 
   const result = await app.planRefactor(input);
@@ -248,9 +283,13 @@ export function registerAnalysisCommands(
     .argument("<workspace>", "Path to target workspace")
     .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
+    .option("--sarif <path...>", "Optional workspace-relative SARIF 2.1.0 report path(s)")
     .option("--json", "Output JSON report")
     .action(
-      async (workspace: string, options: { project?: string; tsconfig?: string; json?: boolean }) => {
+      async (
+        workspace: string,
+        options: { project?: string; tsconfig?: string; sarif?: string[]; json?: boolean },
+      ) => {
         setExitCode(await handlePlan(app, io, workspace, options));
       },
     );

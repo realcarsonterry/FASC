@@ -32,10 +32,13 @@ async function handleGenerateRefactorPlan(
   const args = parsed.data;
 
   try {
+    const sarifPaths = args.sarifPaths;
+    const hasSarif = sarifPaths !== undefined && sarifPaths.length > 0;
     const planInput = {
       targetPath: args.workspacePath,
       ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
       ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+      ...(hasSarif ? { sarifPaths } : {}),
     };
 
     const cachedResult = await executeCachedRead(ctx, {
@@ -43,6 +46,7 @@ async function handleGenerateRefactorPlan(
       projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope: "planRefactor",
+      ...(hasSarif ? { bypassCache: true } : {}),
       signal,
       compute: () => ctx.app.planRefactor(planInput),
     });

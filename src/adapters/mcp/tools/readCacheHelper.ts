@@ -19,6 +19,7 @@ export interface ExecuteCachedReadParams<T> {
   readonly projectId?: string | undefined;
   readonly tsconfigPath: string | undefined;
   readonly scope: string;
+  readonly bypassCache?: boolean;
   readonly signal: AbortSignal | undefined;
   readonly compute: () => Promise<Result<T, CachedReadError>>;
 }
@@ -78,7 +79,7 @@ export async function executeCachedRead<T>(
     let cacheKey: ReadCacheKey | null = null;
     const projectKey = resolveCacheProjectKey(params, descriptor);
 
-    if (fingerprint === null) {
+    if (params.bypassCache === true || fingerprint === null) {
       ctx.readCache.recordBypass();
     } else if (projectKey !== null) {
       cacheKey = {

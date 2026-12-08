@@ -1,6 +1,7 @@
 import type { LanguageId, ProjectUnitId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { EvolutionEvidenceReport } from "./evolutionMetrics.js";
+import type { ExternalEvidenceFinding } from "./externalEvidenceTypes.js";
 import type { ArchitectureFitnessSnapshot } from "./fitnessTypes.js";
 import type { TypeDiagnosticsReport } from "./inspectionTypes.js";
 import type { DependencyGraphReport, UnknownScanReport } from "./types.js";
@@ -106,6 +107,7 @@ export interface BuildRefactorPlanInput {
   readonly architectureFitness?: ArchitectureFitnessSnapshot;
   readonly relatedTestFilesByFile?: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
   readonly evolution?: EvolutionEvidenceReport;
+  readonly externalFindings?: readonly ExternalEvidenceFinding[];
 }
 
 export interface RefactorPlanReport {

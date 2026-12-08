@@ -20,6 +20,7 @@ import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 import type { GitEvolutionPort } from "../shared/gitEvolutionPort.js";
+import type { SarifIngestionPort } from "../shared/sarifIngestionPort.js";
 
 export interface OpenPlanAnalysisSessionInput {
   readonly targetPath: string;
@@ -35,6 +36,7 @@ export interface PlanWorkspaceDoctorPort {
     input: DiscoverContractsInput,
   ): Promise<Result<ContractDiscoveryReport, ContractError>>;
   readonly gitEvolution?: GitEvolutionPort;
+  readonly sarifIngestion?: SarifIngestionPort;
 }
 
 export interface PlanAnalysisSessionPort {

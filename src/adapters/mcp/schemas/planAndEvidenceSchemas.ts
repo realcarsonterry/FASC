@@ -17,12 +17,14 @@ export const generateRefactorPlanWireSchema = z.strictObject({
   workspacePath: z.string(),
   projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
+  sarifPaths: z.array(z.string()).optional(),
 });
 
 export const generateRefactorPlanArgsSchema = z.strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
   projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+  sarifPaths: z.array(nonEmptyTrimmedString("sarifPaths[]")).max(20).optional(),
 });
 
 export const getRefactorSliceWireSchema = z.strictObject({

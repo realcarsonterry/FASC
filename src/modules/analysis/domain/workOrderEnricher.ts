@@ -1,15 +1,19 @@
-import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import type { EvolutionEvidenceReport, FileChurnMetrics } from "./evolutionMetrics.js";
+import type { EvolutionEvidenceReport } from "./evolutionMetrics.js";
+import type { ExternalEvidenceFinding } from "./externalEvidenceTypes.js";
+import { buildExternalWorkOrderGroups } from "./externalWorkOrderBuilder.js";
 import type { ArchitectureFitnessSnapshot, FileComplexityMetrics } from "./fitnessTypes.js";
-import type {
-  BlockedRefactorFile,
-  CycleBreakStep,
-  RefactorWorkOrder,
-  SafeRefactorStep,
-  WorkOrderIntent,
-} from "./planTypes.js";
-import type { DependencyGraphReport, FileMetrics } from "./types.js";
+import type { BlockedRefactorFile, CycleBreakStep, RefactorWorkOrder, SafeRefactorStep, WorkOrderIntent } from "./planTypes.js";
+import type { DependencyGraphReport } from "./types.js";
+import {
+  computeCalibratedScore,
+  createWorkOrderScoringContext,
+  flattenScoredGroups,
+  isTestLikePath,
+  makeLockOrder,
+  resolveRelatedTests,
+} from "./workOrderScoring.js";
+import type { DraftWorkOrder, ScoredOrderGroup, WorkOrderScoringContext } from "./workOrderScoring.js";
 
 const FN_LINES_HOTSPOT = 70;
 const FN_COMPLEXITY_HOTSPOT = 15;
@@ -23,125 +27,15 @@ export interface BuildWorkOrdersInput {
   readonly architectureFitness?: ArchitectureFitnessSnapshot;
   readonly relatedTestFilesByFile?: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
   readonly evolution?: EvolutionEvidenceReport;
-}
-
-type DraftWorkOrder = Omit<RefactorWorkOrder, "priority">;
-
-interface EvolutionIndex {
-  readonly available: boolean;
-  readonly churnByFile: ReadonlyMap<WorkspacePath, FileChurnMetrics>;
-  readonly maxCouplingByFile: ReadonlyMap<WorkspacePath, number>;
-}
-
-interface ScoredOrderGroup {
-  readonly score: number;
-  readonly originalIndex: number;
-  readonly orders: readonly DraftWorkOrder[];
-}
-
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function buildEvolutionIndex(evolution: EvolutionEvidenceReport | undefined): EvolutionIndex {
-  if (evolution === undefined || !evolution.available) {
-    return { available: false, churnByFile: new Map(), maxCouplingByFile: new Map() };
-  }
-  const maxCouplingByFile = new Map<WorkspacePath, number>();
-  for (const pair of evolution.coChangePairs) {
-    maxCouplingByFile.set(pair.fileA, Math.max(maxCouplingByFile.get(pair.fileA) ?? 0, pair.couplingRatio));
-    maxCouplingByFile.set(pair.fileB, Math.max(maxCouplingByFile.get(pair.fileB) ?? 0, pair.couplingRatio));
-  }
-  return {
-    available: true,
-    churnByFile: new Map(evolution.fileChurn.map((item) => [item.file, item])),
-    maxCouplingByFile,
-  };
-}
-
-function scoreFileStatic(
-  metrics: FileMetrics | undefined,
-  cx: FileComplexityMetrics | undefined,
-  relatedTestCount: number,
-): number {
-  const lines = cx?.effectiveLines ?? metrics?.effectiveLines ?? 0;
-  const maxCc = cx?.maxCyclomaticComplexity ?? 0;
-  const fanIn = metrics?.fanIn ?? 0;
-  const cycleBonus = metrics?.inCycle ? 12 : 0;
-  const untestedBonus = relatedTestCount === 0 ? 15 : 0;
-  return lines * 0.08 + maxCc * 1.5 + fanIn * 2 + cycleBonus + untestedBonus;
-}
-
-function scoreFileEvolution(file: WorkspacePath, evo: EvolutionIndex): { readonly boost: number; readonly commits: number } {
-  if (!evo.available) return { boost: 0, commits: 0 };
-  const churn = evo.churnByFile.get(file);
-  const commits = churn?.commitCount ?? 0;
-  const recency = churn?.recencyScore ?? 0;
-  const coupling = evo.maxCouplingByFile.get(file) ?? 0;
-  return { boost: commits * 8 + recency * 6 + coupling * 10, commits };
-}
-
-function computeCalibratedScore(
-  files: readonly WorkspacePath[],
-  relatedTestCount: number,
-  metricsByFile: ReadonlyMap<WorkspacePath, FileMetrics>,
-  cxByFile: ReadonlyMap<WorkspacePath, FileComplexityMetrics>,
-  evo: EvolutionIndex,
-): { readonly score: number; readonly maxChurnCommits: number } {
-  let maxStatic = 0;
-  let maxEvo = 0;
-  let maxChurnCommits = 0;
-  for (const file of files) {
-    maxStatic = Math.max(maxStatic, scoreFileStatic(metricsByFile.get(file), cxByFile.get(file), relatedTestCount));
-    const evoScore = scoreFileEvolution(file, evo);
-    maxEvo = Math.max(maxEvo, evoScore.boost);
-    maxChurnCommits = Math.max(maxChurnCommits, evoScore.commits);
-  }
-  return { score: round2(maxStatic + maxEvo), maxChurnCommits };
-}
-
-function flattenGroups(groups: readonly ScoredOrderGroup[], sortByScore: boolean): DraftWorkOrder[] {
-  const ordered = sortByScore
-    ? [...groups].sort((l, r) => (r.score !== l.score ? r.score - l.score : l.originalIndex - r.originalIndex))
-    : groups;
-  const result: DraftWorkOrder[] = [];
-  for (const group of ordered) result.push(...group.orders);
-  return result;
-}
-
-function isTestLikePath(filePath: WorkspacePath): boolean {
-  const segs = filePath.toLowerCase().split("/");
-  const base = segs[segs.length - 1] ?? "";
-  return (
-    segs.some((seg) => seg === "__tests__" || seg === "test" || seg === "tests") ||
-    /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) ||
-    /^test_.*\.py$/.test(base) ||
-    /_test\.(py|go)$/.test(base)
-  );
-}
-
-function resolveRelatedTests(
-  files: readonly WorkspacePath[],
-  explicitMap: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>> | undefined,
-  graph: DependencyGraphReport,
-): readonly WorkspacePath[] {
-  const found = new Set<WorkspacePath>();
-  for (const file of files) {
-    if (explicitMap !== undefined) {
-      for (const testFile of explicitMap[file] ?? []) found.add(testFile);
-      continue;
-    }
-    for (const edge of graph.edges) {
-      if (edge.to === file && isTestLikePath(edge.from)) found.add(edge.from);
-    }
-  }
-  return [...found].sort(compareWorkspacePaths);
+  readonly externalFindings?: readonly ExternalEvidenceFinding[];
+  readonly extraGroups?: readonly ScoredOrderGroup[];
 }
 
 function isHotspot(step: SafeRefactorStep, cx: FileComplexityMetrics | undefined): boolean {
   return (
     step.action === "extract_or_split_hotspot" ||
-    (cx !== undefined && (cx.maxFunctionLines >= FN_LINES_HOTSPOT || cx.maxCyclomaticComplexity >= FN_COMPLEXITY_HOTSPOT))
+    (cx !== undefined &&
+      (cx.maxFunctionLines >= FN_LINES_HOTSPOT || cx.maxCyclomaticComplexity >= FN_COMPLEXITY_HOTSPOT))
   );
 }
 
@@ -153,68 +47,40 @@ function chooseIntent(step: SafeRefactorStep, cx: FileComplexityMetrics | undefi
   return step.action === "extract_or_split_hotspot" ? "split_module" : "general_refactor";
 }
 
-function makeLockOrder(
-  orderId: string,
-  targetFiles: readonly WorkspacePath[],
-  lines: number,
-  rationale: string,
-  priorityScore?: number,
-): DraftWorkOrder {
-  return {
-    orderId,
-    ...(priorityScore !== undefined ? { priorityScore } : {}),
-    recommendedMode: "lock_behavior",
-    recommendedIntent: "add_characterization_tests",
-    targetFiles,
-    relatedTestFiles: [],
-    estimatedBlastRadius: {
-      fileCount: Math.max(1, targetFiles.length),
-      estimatedLines: Math.min(250, Math.max(40, Math.round(lines * 0.35))),
-      riskLevel: "low",
-    },
-    prerequisites: [],
-    requiresHumanApproval: false,
-    blockingUnknownIds: [],
-    acceptanceCriteria: [
-      `Add characterization tests covering exported behavior of ${targetFiles.join(", ")} in mode='lock_behavior'.`,
-      "Pass all 4 gates (typecheck, public_api, architecture_fitness, project_tests) before refactoring.",
-    ],
-    rationale,
-  };
-}
-
 function buildCycleGroups(
-  input: BuildWorkOrdersInput,
-  metricsByFile: ReadonlyMap<WorkspacePath, FileMetrics>,
-  cxByFile: ReadonlyMap<WorkspacePath, FileComplexityMetrics>,
-  evo: EvolutionIndex,
+  steps: readonly CycleBreakStep[],
+  ctx: WorkOrderScoringContext,
 ): readonly ScoredOrderGroup[] {
-  const totalCycles = input.cycleBreakSteps.length;
-  return input.cycleBreakSteps.map((step, idx) => {
-    const relatedTests = resolveRelatedTests(step.files, input.relatedTestFilesByFile, input.dependencyGraph);
-    const totalLines = step.files.reduce((s, f) => s + (metricsByFile.get(f)?.effectiveLines ?? 0), 0);
-    const { score, maxChurnCommits } = computeCalibratedScore(step.files, relatedTests.length, metricsByFile, cxByFile, evo);
-    const scoreOpt = evo.available ? { priorityScore: score } : {};
+  const totalCycles = steps.length;
+  return steps.map((step, idx) => {
+    const relatedTests = resolveRelatedTests(step.files, ctx);
+    const totalLines = step.files.reduce((sum, file) => sum + (ctx.metricsByFile.get(file)?.effectiveLines ?? 0), 0);
+    const { score, maxChurnCommits } = computeCalibratedScore(step.files, relatedTests.length, ctx);
     const groupOrders: DraftWorkOrder[] = [];
     const prerequisites: string[] = [];
     if (relatedTests.length === 0) {
       const lockId = `wo-lock-cycle-${idx + 1}`;
-      groupOrders.push(
-        makeLockOrder(lockId, step.files, totalLines, `Cycle '${step.cycleId}' has 0 discovered related test files; lock externally observable behavior before breaking the cycle.`, evo.available ? score : undefined),
-      );
+      const lockReason = `Cycle '${step.cycleId}' has 0 discovered related test files; lock externally observable behavior before breaking the cycle.`;
+      groupOrders.push(makeLockOrder(lockId, step.files, totalLines, lockReason, ctx.evo.available ? score : undefined));
       prerequisites.push(lockId);
     }
     const requiresHumanApproval = step.blockedUnknownIds.length > 0;
-    if (requiresHumanApproval) prerequisites.push(`Human approval required for blocking unknown(s): ${step.blockedUnknownIds.join(", ")}`);
+    if (requiresHumanApproval) {
+      prerequisites.push(`Human approval required for blocking unknown(s): ${step.blockedUnknownIds.join(", ")}`);
+    }
     const churnNote = maxChurnCommits > 0 ? ` Evolution evidence: ${maxChurnCommits} recent commit(s).` : "";
     groupOrders.push({
       orderId: `wo-cycle-${idx + 1}`,
-      ...scoreOpt,
+      ...(ctx.evo.available ? { priorityScore: score } : {}),
       recommendedMode: "refactor",
       recommendedIntent: "break_cycle",
       targetFiles: step.files,
       relatedTestFiles: relatedTests,
-      estimatedBlastRadius: { fileCount: step.files.length + 1, estimatedLines: totalLines, riskLevel: requiresHumanApproval ? "high" : "medium" },
+      estimatedBlastRadius: {
+        fileCount: step.files.length + 1,
+        estimatedLines: totalLines,
+        riskLevel: requiresHumanApproval ? "high" : "medium",
+      },
       prerequisites,
       requiresHumanApproval,
       blockingUnknownIds: step.blockedUnknownIds,
@@ -229,43 +95,47 @@ function buildCycleGroups(
 }
 
 function buildSafeGroups(
-  input: BuildWorkOrdersInput,
-  metricsByFile: ReadonlyMap<WorkspacePath, FileMetrics>,
-  cxByFile: ReadonlyMap<WorkspacePath, FileComplexityMetrics>,
-  evo: EvolutionIndex,
+  steps: readonly SafeRefactorStep[],
+  ctx: WorkOrderScoringContext,
 ): readonly ScoredOrderGroup[] {
   let lockSeq = 0;
   let refSeq = 0;
   const groups: ScoredOrderGroup[] = [];
-  for (const step of input.safeSteps) {
+  for (const step of steps) {
     if (isTestLikePath(step.file)) continue;
-    const cx = cxByFile.get(step.file);
-    const relatedTests = resolveRelatedTests([step.file], input.relatedTestFilesByFile, input.dependencyGraph);
-    const { score, maxChurnCommits } = computeCalibratedScore([step.file], relatedTests.length, metricsByFile, cxByFile, evo);
+    const cx = ctx.cxByFile.get(step.file);
+    const relatedTests = resolveRelatedTests([step.file], ctx);
+    const { score, maxChurnCommits } = computeCalibratedScore([step.file], relatedTests.length, ctx);
     const hotspot = isHotspot(step, cx) || maxChurnCommits >= 4;
     const groupOrders: DraftWorkOrder[] = [];
     const prerequisites: string[] = [];
     if (hotspot && relatedTests.length === 0) {
       const lockId = `wo-lock-hotspot-${++lockSeq}`;
-      groupOrders.push(
-        makeLockOrder(lockId, [step.file], step.metrics.effectiveLines, `Hotspot '${step.file}' (${step.metrics.effectiveLines} effective lines) has 0 discovered related test files; add characterization tests first.`, evo.available ? score : undefined),
-      );
+      const lockReason = `Hotspot '${step.file}' (${step.metrics.effectiveLines} effective lines) has 0 discovered related test files; add characterization tests first.`;
+      groupOrders.push(makeLockOrder(lockId, [step.file], step.metrics.effectiveLines, lockReason, ctx.evo.available ? score : undefined));
       prerequisites.push(lockId);
     }
     const churnNote = maxChurnCommits > 0 ? ` Evolution evidence: ${maxChurnCommits} recent commit(s).` : "";
+    const riskLevel = hotspot && (relatedTests.length === 0 || step.riskLevel === "medium") ? "medium" : step.riskLevel;
     groupOrders.push({
       orderId: `wo-refactor-${++refSeq}`,
-      ...(evo.available ? { priorityScore: score } : {}),
+      ...(ctx.evo.available ? { priorityScore: score } : {}),
       recommendedMode: "refactor",
       recommendedIntent: chooseIntent(step, cx),
       targetFiles: [step.file],
       relatedTestFiles: relatedTests,
-      estimatedBlastRadius: { fileCount: hotspot ? 2 : 1, estimatedLines: step.metrics.effectiveLines, riskLevel: hotspot && (relatedTests.length === 0 || step.riskLevel === "medium") ? "medium" : step.riskLevel },
+      estimatedBlastRadius: {
+        fileCount: hotspot ? 2 : 1,
+        estimatedLines: step.metrics.effectiveLines,
+        riskLevel,
+      },
       prerequisites,
       requiresHumanApproval: false,
       blockingUnknownIds: [],
       acceptanceCriteria: [
-        hotspot ? `Reduce effective lines/complexity of '${step.file}' with 0 new escape hatches.` : `Complete scoped cleanup of '${step.file}' with 0 new escape hatches.`,
+        hotspot
+          ? `Reduce effective lines/complexity of '${step.file}' with 0 new escape hatches.`
+          : `Complete scoped cleanup of '${step.file}' with 0 new escape hatches.`,
         "Preserve Public API and pass all required verification gates.",
       ],
       rationale: `${step.rationale}${churnNote}`,
@@ -276,50 +146,60 @@ function buildSafeGroups(
 }
 
 function buildBlockedGroups(
-  input: BuildWorkOrdersInput,
-  metricsByFile: ReadonlyMap<WorkspacePath, FileMetrics>,
-  cxByFile: ReadonlyMap<WorkspacePath, FileComplexityMetrics>,
-  evo: EvolutionIndex,
+  blockedFiles: readonly BlockedRefactorFile[],
+  ctx: WorkOrderScoringContext,
 ): readonly ScoredOrderGroup[] {
   let seq = 0;
   const groups: ScoredOrderGroup[] = [];
-  for (const blocked of input.blockedFiles) {
+  for (const blocked of blockedFiles) {
     if (blocked.inCycle) continue;
-    const relatedTests = resolveRelatedTests([blocked.file], input.relatedTestFilesByFile, input.dependencyGraph);
-    const { score } = computeCalibratedScore([blocked.file], relatedTests.length, metricsByFile, cxByFile, evo);
+    const relatedTests = resolveRelatedTests([blocked.file], ctx);
+    const { score } = computeCalibratedScore([blocked.file], relatedTests.length, ctx);
     groups.push({
       score,
       originalIndex: groups.length,
-      orders: [{
-        orderId: `wo-blocked-${++seq}`,
-        ...(evo.available ? { priorityScore: score } : {}),
-        recommendedMode: "refactor",
-        recommendedIntent: "general_refactor",
-        targetFiles: [blocked.file],
-        relatedTestFiles: relatedTests,
-        estimatedBlastRadius: { fileCount: 1, estimatedLines: metricsByFile.get(blocked.file)?.effectiveLines ?? 0, riskLevel: "high" },
-        prerequisites: [`Human review & explicit approval required for blocking unknown(s): ${blocked.blockingUnknownIds.join(", ")}`],
-        requiresHumanApproval: true,
-        blockingUnknownIds: blocked.blockingUnknownIds,
-        acceptanceCriteria: [
-          "Obtain explicit human approval bound to unknownId, sourceFingerprint, and scope before applying changes.",
-          "Pass all required verification gates with 0 new escape hatches.",
-        ],
-        rationale: blocked.reasons.join(" "),
-      }],
+      orders: [
+        {
+          orderId: `wo-blocked-${++seq}`,
+          ...(ctx.evo.available ? { priorityScore: score } : {}),
+          recommendedMode: "refactor",
+          recommendedIntent: "general_refactor",
+          targetFiles: [blocked.file],
+          relatedTestFiles: relatedTests,
+          estimatedBlastRadius: {
+            fileCount: 1,
+            estimatedLines: ctx.metricsByFile.get(blocked.file)?.effectiveLines ?? 0,
+            riskLevel: "high",
+          },
+          prerequisites: [
+            `Human review & explicit approval required for blocking unknown(s): ${blocked.blockingUnknownIds.join(", ")}`,
+          ],
+          requiresHumanApproval: true,
+          blockingUnknownIds: blocked.blockingUnknownIds,
+          acceptanceCriteria: [
+            "Obtain explicit human approval bound to unknownId, sourceFingerprint, and scope before applying changes.",
+            "Pass all required verification gates with 0 new escape hatches.",
+          ],
+          rationale: blocked.reasons.join(" "),
+        },
+      ],
     });
   }
   return groups;
 }
 
 export function buildRefactorWorkOrders(input: BuildWorkOrdersInput): readonly RefactorWorkOrder[] {
-  const metricsByFile = new Map(input.dependencyGraph.files.map((item) => [item.path, item]));
-  const cxByFile = new Map((input.architectureFitness?.fileComplexity ?? []).map((c) => [c.file, c]));
-  const evo = buildEvolutionIndex(input.evolution);
+  const ctx = createWorkOrderScoringContext(input);
+  const externalGroups =
+    input.externalFindings !== undefined && input.externalFindings.length > 0
+      ? buildExternalWorkOrderGroups(input.externalFindings, ctx)
+      : [];
   const drafts: DraftWorkOrder[] = [
-    ...flattenGroups(buildCycleGroups(input, metricsByFile, cxByFile, evo), evo.available),
-    ...flattenGroups(buildSafeGroups(input, metricsByFile, cxByFile, evo), evo.available),
-    ...flattenGroups(buildBlockedGroups(input, metricsByFile, cxByFile, evo), evo.available),
+    ...flattenScoredGroups(buildCycleGroups(input.cycleBreakSteps, ctx), ctx.evo.available),
+    ...(externalGroups.length > 0 ? flattenScoredGroups(externalGroups, true) : []),
+    ...flattenScoredGroups(buildSafeGroups(input.safeSteps, ctx), ctx.evo.available),
+    ...flattenScoredGroups(buildBlockedGroups(input.blockedFiles, ctx), ctx.evo.available),
+    ...(input.extraGroups !== undefined ? flattenScoredGroups(input.extraGroups, ctx.evo.available) : []),
   ];
   return drafts.map((order, idx) => ({ ...order, priority: idx + 1 }));
 }

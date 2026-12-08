@@ -9,6 +9,7 @@ import type {
   ContractDiscoveryReport,
   ContractErrorCode,
 } from "../../modules/contracts/public.js";
+import type { SarifErrorCode } from "../../modules/sarif/public.js";
 import type {
   WorkspaceDescriptor,
   WorkspaceErrorCode,
@@ -22,6 +23,7 @@ export type PlanWorkflowErrorCode =
   | WorkspaceErrorCode
   | AnalysisErrorCode
   | ContractErrorCode
+  | SarifErrorCode
   | ProjectUnitResolutionErrorCode;
 
 export interface PlanWorkflowError {
@@ -33,6 +35,7 @@ export interface PlanRefactorInput {
   readonly targetPath: string;
   readonly projectId?: string;
   readonly tsconfigPath?: string;
+  readonly sarifPaths?: readonly string[];
 }
 
 export interface WorkspacePlanSummary {

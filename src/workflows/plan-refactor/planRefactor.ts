@@ -15,6 +15,8 @@ import {
 } from "../shared/analysisSnapshotCachePort.js";
 import type { CachedProjectAnalysisSnapshot } from "../shared/analysisSnapshotCachePort.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import { loadOptionalSarifEvidence } from "../shared/sarifIngestionPort.js";
+import type { LoadedSarifEvidence } from "../shared/sarifIngestionPort.js";
 import { runMultiProjectPlan } from "./multiProjectPlanner.js";
 import type { PlanSnapshotData } from "./multiProjectPlanner.js";
 import type { PlanAnalysisSessionPort, PlanRefactorPorts } from "./ports.js";
@@ -168,6 +170,7 @@ async function runSingleProjectPlan(
   input: PlanRefactorInput,
   doctorReport: WorkspaceDoctorReport,
   evolution: EvolutionEvidenceReport | undefined,
+  sarifEvidence: LoadedSarifEvidence | undefined,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
   const projectResult = resolveProjectUnit(
     doctorReport.descriptor.projects,
@@ -192,6 +195,16 @@ async function runSingleProjectPlan(
   }
 
   const snapshot = snapshotResult.value;
+  const projectRoot = projectResult.value.rootPath;
+  const graphFileSet = new Set(snapshot.dependencyGraph.files.map((item) => item.path));
+  const scopedFindings =
+    sarifEvidence === undefined
+      ? undefined
+      : projectRoot === "."
+        ? sarifEvidence.externalFindings
+        : sarifEvidence.externalFindings.filter(
+            (item) => graphFileSet.has(item.file) || item.file.startsWith(`${projectRoot}/`),
+          );
   const plan = buildRefactorPlan({
     dependencyGraph: snapshot.dependencyGraph,
     unknowns: snapshot.unknowns,
@@ -199,6 +212,9 @@ async function runSingleProjectPlan(
     architectureFitness: snapshot.architectureFitness,
     relatedTestFilesByFile: snapshot.relatedTestFilesByFile,
     ...(evolution !== undefined ? { evolution } : {}),
+    ...(scopedFindings !== undefined && scopedFindings.length > 0
+      ? { externalFindings: scopedFindings }
+      : {}),
   });
 
   const limitations = [
@@ -207,6 +223,7 @@ async function runSingleProjectPlan(
       ...plan.limitations,
       ...snapshot.extraLimitations,
       ...(evolution?.limitations ?? []),
+      ...(sarifEvidence?.report.limitations ?? []),
     ]),
   ];
 
@@ -237,6 +254,16 @@ export async function runPlanRefactor(
     return err({ code: workspaceResult.error.code, message: workspaceResult.error.message });
   }
 
+  const sarifRes = await loadOptionalSarifEvidence(
+    ports.sarifIngestion,
+    input.targetPath,
+    input.sarifPaths,
+  );
+  if (!sarifRes.ok) {
+    return err({ code: sarifRes.error.code, message: sarifRes.error.message });
+  }
+  const sarifEvidence = sarifRes.value;
+
   const evolution =
     ports.gitEvolution !== undefined
       ? computeEvolutionMetrics(await ports.gitEvolution.readCommitHistory(input.targetPath))
@@ -254,8 +281,9 @@ export async function runPlanRefactor(
       doctorReport,
       (unit) => resolvePlanSnapshotWithCache(ports, input.targetPath, doctorReport.descriptor, unit),
       evolution,
+      sarifEvidence,
     );
   }
 
-  return runSingleProjectPlan(ports, input, doctorReport, evolution);
+  return runSingleProjectPlan(ports, input, doctorReport, evolution, sarifEvidence);
 }
