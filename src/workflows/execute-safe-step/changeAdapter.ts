@@ -137,6 +137,7 @@ export function adaptTransformPlanToPreparedStep(
     operationKind: plan.operation,
     ...(projectUnit !== undefined ? { projectId: projectUnit.projectId } : {}),
     tsconfigPath: plan.tsconfigPath,
+    ...(plan.projectConfigPath !== undefined ? { projectConfigPath: plan.projectConfigPath } : {}),
     planFingerprint: plan.planFingerprint,
     affectedFiles: plan.fileChanges.map((change) => change.file),
     expectedFileFingerprints: buildExpectedFingerprints(plan),
@@ -198,12 +199,16 @@ async function prepareNativeTransform(
   input: ExecuteSafeRefactorStepInput,
   projectUnit: ProjectUnitDescriptor,
 ): Promise<Result<PreparedChangeExecution, SafeRefactorFailureDetail>> {
-  const tsconfigPath = projectUnit.configFiles[0];
+  const configPath = projectUnit.configFiles[0];
+  const configOptions =
+    configPath !== undefined
+      ? { tsconfigPath: configPath, projectConfigPath: configPath }
+      : {};
   const planResult =
     input.transform.kind === "moveSymbol"
       ? await provider.planMoveSymbol({
           workspaceRoot: input.targetPath,
-          ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
+          ...configOptions,
           symbolId: input.transform.symbolId,
           targetPath: input.transform.targetFile,
           ...(input.transform.preserveReExport !== undefined
@@ -213,7 +218,7 @@ async function prepareNativeTransform(
       : input.transform.kind === "renameSymbol"
         ? await provider.planRenameSymbol({
             workspaceRoot: input.targetPath,
-            ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
+            ...configOptions,
             symbolId: input.transform.symbolId,
             newName: input.transform.newName,
             publicExportPolicy: resolveRenamePublicExportPolicy(

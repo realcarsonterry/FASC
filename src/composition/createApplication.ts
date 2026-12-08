@@ -100,52 +100,40 @@ export interface CreateApplicationOptions {
 }
 
 export interface Application {
-  doctorWorkspace(
-    input: DoctorWorkspaceInput,
-  ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
-  discoverWorkspace(
-    input: DiscoverWorkspaceInput,
-  ): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;
-  analyzeWorkspace(
-    input: AnalyzeWorkspaceInput,
-  ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
-  assessArchitecture(
-    input: AssessArchitectureInput,
-  ): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;
-  listSymbols(
-    input: ListSymbolsWorkflowInput,
-  ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;
-  findReferences(
-    input: FindReferencesWorkflowInput,
-  ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
-  getRefactorSlice(
-    input: GetRefactorSliceWorkflowInput,
-  ): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>>;
-  planRefactor(
-    input: PlanRefactorInput,
-  ): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
-  verifyWorkspace(
-    input: VerifyWorkspaceInput,
-  ): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;
-  executeSafeRefactorStep(
-    input: ExecuteSafeRefactorStepInput,
-  ): Promise<SafeRefactorOutcome>;
-  getEvidence(
-    input: GetEvidenceInput,
-  ): Promise<Result<RefactorEvidenceRecord, EvidenceError>>;
-  listEvidenceSummaries(
-    input?: ListEvidenceSummaryInput,
-  ): Promise<Result<EvidenceSummaryPage, EvidenceError>>;
-  sandboxStatus(
-    input: SandboxStatusInput,
-  ): Promise<Result<SandboxStatusReport, SandboxMaintenanceError>>;
-  sandboxRecover(
-    input: SandboxRecoverInput,
-  ): Promise<Result<SandboxRecoverWorkflowReport, SandboxMaintenanceError>>;
-  safeRollback(
-    input: SafeRollbackInput,
-  ): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
+  doctorWorkspace(input: DoctorWorkspaceInput): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  discoverWorkspace(input: DiscoverWorkspaceInput): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;
+  analyzeWorkspace(input: AnalyzeWorkspaceInput): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
+  assessArchitecture(input: AssessArchitectureInput): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;
+  listSymbols(input: ListSymbolsWorkflowInput): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>>;
+  findReferences(input: FindReferencesWorkflowInput): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>>;
+  getRefactorSlice(input: GetRefactorSliceWorkflowInput): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>>;
+  planRefactor(input: PlanRefactorInput): Promise<Result<PlanRefactorReport, PlanWorkflowError>>;
+  verifyWorkspace(input: VerifyWorkspaceInput): Promise<Result<VerifyWorkspaceReport, VerifyWorkflowError>>;
+  executeSafeRefactorStep(input: ExecuteSafeRefactorStepInput): Promise<SafeRefactorOutcome>;
+  getEvidence(input: GetEvidenceInput): Promise<Result<RefactorEvidenceRecord, EvidenceError>>;
+  listEvidenceSummaries(input?: ListEvidenceSummaryInput): Promise<Result<EvidenceSummaryPage, EvidenceError>>;
+  sandboxStatus(input: SandboxStatusInput): Promise<Result<SandboxStatusReport, SandboxMaintenanceError>>;
+  sandboxRecover(input: SandboxRecoverInput): Promise<Result<SandboxRecoverWorkflowReport, SandboxMaintenanceError>>;
+  safeRollback(input: SafeRollbackInput): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
   setupClient(input: SetupClientInput): SetupClientReport;
+  dispose(): Promise<void>;
+}
+
+export async function withOwnedApplication<TApp extends Pick<Application, "dispose">, TResult>(
+  createApp: () => TApp,
+  run: (app: TApp) => Promise<TResult>,
+  onDisposeError?: (error: unknown) => void,
+): Promise<TResult> {
+  const app = createApp();
+  try {
+    return await run(app);
+  } finally {
+    try {
+      await app.dispose();
+    } catch (disposeError: unknown) {
+      onDisposeError?.(disposeError);
+    }
+  }
 }
 
 export function createApplication(options?: CreateApplicationOptions): Application {
@@ -161,6 +149,13 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     evidenceStore,
     analysisSnapshotCache,
   });
+  let disposePromise: Promise<void> | null = null;
+  const dispose = (): Promise<void> => {
+    if (disposePromise === null) {
+      disposePromise = Promise.resolve();
+    }
+    return disposePromise;
+  };
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(ports.analyzePorts, input),
@@ -179,5 +174,6 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     sandboxRecover: (input) => runSandboxRecover(ports.maintenancePorts, input),
     safeRollback: (input) => runSafeRollback(ports.rollbackPorts, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
+    dispose,
   };
 }

@@ -1,8 +1,5 @@
 import type { SymbolKind } from "../../../shared/symbolId.js";
-import {
-  SUPPORTED_MOVE_SYMBOL_KINDS,
-  SUPPORTED_RENAME_SYMBOL_KINDS,
-} from "../../contracts/public.js";
+import { SUPPORTED_MOVE_SYMBOL_KINDS } from "../../contracts/public.js";
 import type {
   MoveSymbolPlanPayload,
   RefactoringErrorCode,
@@ -18,8 +15,16 @@ export interface RejectionRuleDescriptor {
   readonly summary: string;
 }
 
+const TS_SUPPORTED_RENAME_SYMBOL_KINDS = [
+  "function",
+  "class",
+  "interface",
+  "type",
+  "variable",
+] as const;
+
 const SUPPORTED_MOVE_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_MOVE_SYMBOL_KINDS);
-const SUPPORTED_RENAME_KIND_SET: ReadonlySet<string> = new Set(SUPPORTED_RENAME_SYMBOL_KINDS);
+const SUPPORTED_RENAME_KIND_SET: ReadonlySet<string> = new Set(TS_SUPPORTED_RENAME_SYMBOL_KINDS);
 
 export const V1_MOVE_SYMBOL_REJECTION_MATRIX: readonly RejectionRuleDescriptor[] = [
   {

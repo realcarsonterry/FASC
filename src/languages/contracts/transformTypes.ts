@@ -17,6 +17,9 @@ export const SUPPORTED_RENAME_SYMBOL_KINDS = [
   "interface",
   "type",
   "variable",
+  "struct",
+  "method",
+  "constant",
 ] as const;
 
 export type SupportedRenameSymbolKind = (typeof SUPPORTED_RENAME_SYMBOL_KINDS)[number];
@@ -57,7 +60,12 @@ export type RefactoringErrorCode =
   | "TOP_LEVEL_SIDE_EFFECT_BLOCKED"
   | "UNSAFE_REFERENCE_PATTERN"
   | "FS_WRITE_FAILED"
-  | "POST_WRITE_PARSE_FAILED";
+  | "POST_WRITE_PARSE_FAILED"
+  | "TOOLCHAIN_UNAVAILABLE"
+  | "TRANSFORM_UNSUPPORTED"
+  | "SYMLINK_ESCAPE"
+  | "OUTSIDE_PROJECT_BOUNDARY"
+  | "UNSAFE_DYNAMIC_USAGE";
 
 export interface RefactoringSourcePosition {
   readonly line: number;
@@ -91,6 +99,7 @@ export interface RefactoringError {
 export interface PlanMoveSymbolInput {
   readonly workspaceRoot: string;
   readonly tsconfigPath?: WorkspacePath;
+  readonly projectConfigPath?: WorkspacePath;
   readonly symbolId: string;
   readonly targetPath: string;
   readonly preserveReExport?: boolean;
@@ -100,6 +109,7 @@ export interface PlanMoveSymbolInput {
 export interface PlanRenameSymbolInput {
   readonly workspaceRoot: string;
   readonly tsconfigPath?: WorkspacePath;
+  readonly projectConfigPath?: WorkspacePath;
   readonly symbolId: string;
   readonly newName: string;
   readonly expectedSourceFingerprint?: string;
@@ -167,6 +177,7 @@ export interface MoveSymbolPlanPayload {
   readonly schemaVersion: "1.0";
   readonly operation: "moveSymbol";
   readonly tsconfigPath: WorkspacePath;
+  readonly projectConfigPath?: WorkspacePath;
   readonly symbolId: SymbolId;
   readonly symbolName: string;
   readonly symbolKind: SupportedMoveSymbolKind;
@@ -193,6 +204,7 @@ export interface RenameSymbolPlanPayload {
   readonly schemaVersion: "1.0";
   readonly operation: "renameSymbol";
   readonly tsconfigPath: WorkspacePath;
+  readonly projectConfigPath?: WorkspacePath;
   readonly symbolId: SymbolId;
   readonly newSymbolId: SymbolId;
   readonly symbolName: string;

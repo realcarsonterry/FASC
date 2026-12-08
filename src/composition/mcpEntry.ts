@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 import { createStderrLogger, startMcpStdioServer } from "../adapters/mcp/index.js";
-import { createApplication } from "./createApplication.js";
+import { createApplication, withOwnedApplication } from "./createApplication.js";
 
 async function main(): Promise<void> {
-  const app = createApplication();
-  const exitCode = await startMcpStdioServer(app);
+  const logger = createStderrLogger();
+  const exitCode = await withOwnedApplication(
+    () => createApplication(),
+    (app) => startMcpStdioServer(app),
+    (disposeError) => {
+      const detail = disposeError instanceof Error ? disposeError.message : "Unknown dispose error.";
+      logger.warn(`Application dispose failed: ${detail}`);
+    },
+  );
   process.exitCode = exitCode;
 }
 

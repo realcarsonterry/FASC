@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 import { EXIT_OPERATIONAL_ERROR, runCli } from "../adapters/cli/runCli.js";
 import { startMcpStdioServer } from "../adapters/mcp/index.js";
-import { createApplication } from "./createApplication.js";
+import { createApplication, withOwnedApplication } from "./createApplication.js";
 
 async function main(): Promise<void> {
-  const app = createApplication();
-  const exitCode = await runCli(process.argv, app, undefined, {
-    serveMcp: () => startMcpStdioServer(app),
-  });
+  const exitCode = await withOwnedApplication(
+    () => createApplication(),
+    (app) =>
+      runCli(process.argv, app, undefined, {
+        serveMcp: () => startMcpStdioServer(app),
+      }),
+    (disposeError) => {
+      const detail = disposeError instanceof Error ? disposeError.message : "Unknown dispose error.";
+      process.stderr.write(`Warning [DISPOSE]: Application dispose failed: ${detail}\n`);
+    },
+  );
   process.exitCode = exitCode;
 }
 
