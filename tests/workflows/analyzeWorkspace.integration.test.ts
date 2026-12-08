@@ -155,7 +155,7 @@ describe("analyzeWorkspace integration", () => {
     expect(categories.has("eval_call")).toBe(true);
   });
 
-  it("fails closed when tsconfig.json is missing", async () => {
+  it("fails closed when no supported project unit or explicit tsconfig.json exists", async () => {
     const tempWorkspace = createTempDir("refact-no-tsconfig-");
     const app = createApplication();
 
@@ -169,7 +169,16 @@ describe("analyzeWorkspace integration", () => {
     const analyzeResult = await app.analyzeWorkspace({ targetPath: tempWorkspace });
     expect(analyzeResult.ok).toBe(false);
     if (!analyzeResult.ok) {
-      expect(analyzeResult.error.code).toBe("TSCONFIG_NOT_FOUND");
+      expect(analyzeResult.error.code).toBe("NO_SUPPORTED_PROJECT_UNIT");
+    }
+
+    const explicitTsconfigResult = await app.analyzeWorkspace({
+      targetPath: tempWorkspace,
+      tsconfigPath: "tsconfig.json",
+    });
+    expect(explicitTsconfigResult.ok).toBe(false);
+    if (!explicitTsconfigResult.ok) {
+      expect(explicitTsconfigResult.error.code).toBe("TSCONFIG_NOT_FOUND");
     }
   });
 

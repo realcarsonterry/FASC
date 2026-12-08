@@ -1,0 +1,11 @@
+[project]
+name = "messy-python-monolith"
+version = "0.1.0"
+description = "Synthetic complex Python monolith fixture for fasc L1 analysis tests."
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

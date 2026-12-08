@@ -14,11 +14,13 @@ src/
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
 │   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
 │   ├── config/             # 客户端配置文件读写与备份
-│   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+│   ├── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+│   └── treesitter/         # 纯 JS/WASM Tree-sitter 运行时（显式工厂缓存、幂等 dispose）与只读 AST 原语
 ├── languages/              # 多语言契约真相源、显式注册表与语言包（跨包仅允许经由 public.ts 访问）
 │   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实、原生变换契约与 5+1 异步窄端口（仅依赖 shared/）
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
-│   └── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
+│   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
+│   └── python/             # Python 语言包（P4 已交付 L1 只读事实分析：runtime/ + detector/ + analysis/；L2 留待 P5）
 ├── modules/                # 5 个高内聚业务模块（跨模块仅允许经由 public.ts 访问；全语言无关）
 │   ├── workspace/          # 工作区身份、多语言项目发现聚合、健康检查、revision 指纹
 │   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、切片聚类建议）
@@ -55,9 +57,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M18 / P3）：**无**（`modules/workspace`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 5 个业务模块彼此零直接耦合；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M19A / P4）：**无**（`modules/workspace`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 5 个业务模块彼此零直接耦合，且本阶段零修改 `src/modules/`；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M18 / P3）
+### 当前真实模块依赖图（M19A / P4）
 
 ```mermaid
 flowchart LR
@@ -71,6 +73,7 @@ flowchart LR
   createApp --> storageBackends["composition/createStorageBackends"]
   langAdapters --> langReg["languages/registry/public.ts"]
   langAdapters --> tsLang["languages/typescript/public.ts"]
+  langAdapters --> pyLang["languages/python/public.ts"]
   wfPorts --> wsPub["modules/workspace/public.ts"]
   wfPorts --> anPub["modules/analysis/public.ts"]
   wfPorts --> ptPub["modules/patching/public.ts"]
@@ -112,6 +115,10 @@ flowchart LR
   tsLang --> platFs
   tsLang --> platProc
   tsRuntime --> platFs
+  pyLang --> pyRuntime["languages/python/runtime"]
+  pyLang --> platTs["platform/treesitter"]
+  pyRuntime --> platFs
+  pyRuntime --> platTs
   langReg --> contracts["languages/contracts/public.ts"]
   contracts --> shared["shared"]
 ```
@@ -128,12 +135,17 @@ flowchart LR
       - `patchSupport/`（异步 `SyntaxAndPatchSupportPort`）；
       - `verification/`（`package.json#scripts.test` 与无 shell `npm-cli.js` 探测）；
       - `transforms/`（迁自原 `modules/refactoring/` 的 TS `moveSymbol`/`renameSymbol` 规划、重写、本地逆序回滚与异步 `NativeTransformProviderPort`）。
+    - `python/`（P4 / M19A 交付 L1 零执行只读事实分析闭环，`public.ts` 导出 `PYTHON_LANGUAGE_ID`、`PYTHON_CAPABILITY_MATRIX` 与 `createPythonLanguageAdapter()`，严守 `no-language-subdomain-mesh`、`no-cross-language-import` 与 `no-language-import-modules`）：
+      - `runtime/`（`pythonConfigParser.ts` 基于 `smol-toml` 解析 `pyproject.toml` 与 `src/`/扁平布局、`pythonFileScanner.ts` 有界防符号链接逃逸扫描与严格 UTF-8 解码、`pythonProjectContext.ts` 集中管理与幂等释放 `ManagedSyntaxTree`、`pythonPhase4StubPorts.ts` P4 诚实 fail-closed 写后/验证桩端口）；
+      - `detector/`（`pythonProjectDetector.ts`：`pyproject.toml` > `setup.cfg` > `setup.py` > `requirements.txt` 按目录去重、忽略虚拟环境与缓存目录）；
+      - `analysis/`（`pythonModuleResolver.ts`、`pythonImportFactExtractor.ts`、`pythonComplexityAndEscapeHatches.ts`、`pythonSymbolExtractor.ts`、`pythonReferenceFinder.ts`、`pythonSliceConsumers.ts`、`pythonSymbolAndSliceFacts.ts`、`pythonUnknownScanner.ts`、`pythonTestDiscovery.ts`、`pythonAnalysisSession.ts`：严格 Tier 0 零子进程，AST 注释节点免疫字符串/docstring 伪注释误报，支持 5 类逃生舱、7 类 `ResidualUnknown`、`Owner.method` `SymbolId` 与切片事实）。
   - `src/platform/`：
     - `fs/workspaceBoundary.ts` + `fs/projectRootResolver.ts` + `fs/retryFs.ts` + `fs/atomicWrite.ts`（`realpath` + `path.relative` 边界与符号链接逃逸校验、双路径坐标系 `resolveProjectRoot`、仅对瞬态锁错的有界指数退避重试、行尾保真、安全删除与原子写入）；
     - `process/`（`runProcess.ts` + `envSanitizer.ts` + `killProcessTree.ts` + `packageManagerRunner.ts`：`spawn(..., { shell: false })`、进程树强杀、输出截断与环境变量白名单隔离）；
     - `git-cli/`（纯 Git 只读/写/revert 命令封装）；
     - `config/`（`claude`/`cursor` 客户端配置读写与原子替换）；
-    - `storage/`（OS 状态根目录、无共享索引原子持久化 `FileAtomicRecordStore` 与跨进程文件写锁 `createFileRepoWriteLock`）。
+    - `storage/`（OS 状态根目录、无共享索引原子持久化 `FileAtomicRecordStore` 与跨进程文件写锁 `createFileRepoWriteLock`）；
+    - `treesitter/`（`wasmRuntime.ts` 显式工厂 `createTreeSitterRuntime()` 隔离 `Language` 句柄缓存、经 `createRequire` 精准定位 `tree-sitter.wasm` 零依赖 `process.cwd()`、优先从打包同级 `./wasm/` 加载单语言 `.wasm` 与幂等释放 `ManagedSyntaxTree` + `astUtils.ts` 迭代 `TreeCursor` 遍历、1-based 位置换算、有效行数与 `ERROR`/`MISSING` 扫描原语）。
   - `src/modules/workspace/`：`inspectWorkspace`（经注入的 `projectDetectors` 发现多语言项目单元，零隐式 TS 回退）、不可变 `WorkspaceDescriptor`（含 `projects`、`unmanagedPaths`、过渡投影 `tsconfigPath` 与只读 `submodulePaths`）、`WorkspaceDoctorReport`（含已发现项目能力矩阵）与判别联合 `WorkspaceRevision`。
   - `src/modules/analysis/`（100% 语言无关、零 `ts-morph` 导入）：纯领域层（确定性 Tarjan SCC、文件指标与 `hotspotScore`、统一 DTO `domain/fitnessTypes.ts`/`inspectionTypes.ts`/`types.ts`/`unknowns.ts`、自底向上微重构规划 `buildRefactorPlan` + `domain/workOrderEnricher.ts` 覆盖感知工单、外科手术切片纯领域建议与组装器 `domain/refactorSliceAdvisor.ts` + `domain/refactorSliceAssembler.ts`（`projectConfigSummary: ProjectConfigSliceSummary` + TS 可选兼容投影 `tsconfigSummary?`））+ 异步编排器 `analysisEngine.ts`（消费任意语言异步 `LanguageAnalysisFactsSession`，统一运行 Core Tarjan 并向 `extractSliceFacts` 传入 `knownCycles`，暴露带幂等异步 `dispose()` 的 `AnalysisSession`）。
   - `src/modules/patching/`：语言无关受控多文件补丁引擎（`refactor`/`lock_behavior` 双模式、异步 `SyntaxAndPatchSupportPort` 写后语法校验与失败逆序本地回滚）。

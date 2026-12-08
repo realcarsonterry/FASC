@@ -32,6 +32,10 @@ export default function globalSetup(): () => void {
     cwd: REPO_ROOT,
     stdio: "pipe",
   });
+  execFileSync(process.execPath, [path.join(REPO_ROOT, "scripts", "copy-wasm-assets.mjs")], {
+    cwd: REPO_ROOT,
+    stdio: "pipe",
+  });
 
   return () => {
     fs.rmSync(tempStateDir, { recursive: true, force: true });

@@ -29,6 +29,38 @@
 | M17A | P1：多语言纯增量底座（`shared/` 泛化 + 唯一契约真相源 `languages/{contracts,registry}/` + 架构守卫） | 已完成 | 237 模块 0 架构违规、251 项测试（+15 项新增单测与架构沙箱测试，既有 236 项零改动全绿）、零修改 `modules/`/`workflows/`/`adapters/`/`composition/`、所有新增生产文件 ≤ 235 有效行、`languages/registry` 100% 覆盖率、`npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M17B | P2：零过渡债切净 Core 4 模块 + 建立 `src/languages/typescript/` 基础 4 端口 | 已完成 | 243 模块 0 架构违规、262 项测试（+11 项新增跨语言/双路径/能力策略测试，既有全部用例零削弱全绿）、`projectTestGate.ts` 329 → 225 有效行、`verificationTypes.ts` → 241 有效行、`patchApplier.ts` 279 → 251 有效行、全部新建/改造生产文件 ≤ 258 有效行、`modules/patching` 零依赖 `platform/ts-project`、`npm run clean && npm run check && npm run test:coverage`（全局 82.23% 行 / `capabilityPolicy.ts` 97.36% 行）全绿 |
 | M18 | P3：`analysis` 事实与算法彻底分离 + `refactoring` 去空壳收敛 + 全链路异步化 + 异步 `FakeLanguageAdapter` E2E 验收 | 已完成 | 245 模块 0 架构违规（启用 `no-ts-morph-outside-ts-language`，全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入）、62 文件 267 项测试全绿（+5 项新增测试，既有 262 项零削弱断言）、删除 `src/modules/refactoring/` 与 `src/platform/ts-project/`、覆盖率门槛平移至 `src/languages/typescript/transforms/**`（84.36% 行 / 74.16% 分支 / 96.59% 函数）、`createApplication.ts` 150 行、全量 `npm run clean && npm run check && npm run test:coverage`（全局 82.62% 行 / 90.28% 函数）全绿 |
+| M19A | P4：纯 JS/WASM Tree-sitter 底座 + Python L1 只读事实分析闭环（零修改 `src/modules/`） | 已完成 | 268 模块 0 架构违规（`git diff --stat src/modules/` 严格为空）、64 文件 276 项测试全绿（+9 项新增测试，含 `messy-python-monolith` 全链路分析、5 类逃生舱 docstring/字符串零误报、负向矩阵与外部 `cwd` 编译产物 CLI/MCP 冒烟）、全部新增生产文件 ≤ 234 有效行、`npm pack --dry-run --json` 精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 且零泄漏、`npm run clean && npm run check && npm run test:coverage`（全局 83.17% 行 / 90.43% 函数、`platform/treesitter` 83.12% 行、`languages/python/analysis` 88.94% 行）全绿 |
+
+---
+
+## M19A（P4）：纯 JS/WASM Tree-sitter 底座 + Python L1 只读事实分析闭环
+
+### 交付范围
+- **切片 1：纯 JS/WASM 底座 `src/platform/treesitter/`（零原生编译、零模块级全局可变状态、≤ 207 有效行）**：
+  - 引入纯 JS/WASM 运行时依赖 `web-tree-sitter@0.25.10`、`smol-toml@^1.9.1` 与开发依赖 `@vscode/tree-sitter-wasm@0.3.1`（零 `node-gyp`/C++ 编译器、零 `install` 脚本），新增 `scripts/copy-wasm-assets.mjs` 仅在 `npm run build`（与 `tests/globalSetup.ts`）按需复制单语言 `tree-sitter-python.wasm` 至 `dist/platform/treesitter/wasm/`（不入 `package.json#files` 亦不提交二进制至 Git）；
+  - `wasmRuntime.ts`（207 有效行）：显式工厂 `createTreeSitterRuntime()` 隔离实例级不可变 `Language` 缓存，经 `createRequire(import.meta.url)` 精确定位 `web-tree-sitter/tree-sitter.wasm`（零依赖 `process.cwd()`），优先加载打包同级 `./wasm/` 并封装幂等 `dispose()` 的 `ManagedSyntaxTree`（自动 `tree.delete()` / `parser.delete()` 防 WASM 堆泄漏）；
+  - `astUtils.ts`（183 有效行）+ `index.ts`（28 有效行）：基于迭代 `TreeCursor`（`finally` 确定性释放）提供只读遍历、1-based `SourcePosition`、注释提取、有效行数统计与 `ERROR`/`MISSING` 语法错扫描原语。
+- **切片 2：新建 `src/languages/python/` L1 只读语言包（严守 `runtime/ ← {detector, analysis}/ ← public.ts`，全部 ≤ 234 有效行，零修改 `src/modules/`）**：
+  - `runtime/`：`pythonConfigParser.ts`（231 有效行，基于 `smol-toml` 解析 `pyproject.toml` 的 `[project]`/`[tool.poetry]`/`[tool.setuptools]`/`[tool.pytest]`、`src/` 与扁平布局及 `setup.cfg`/`setup.py`/`requirements.txt` 探测）、`pythonFileScanner.ts`（190 有效行，有界防符号链接逃逸 `SYMLINK_ESCAPE` fail-closed + 严格 UTF-8 解码 fail-closed，强制跳过 `.venv`/`venv`/`__pycache__`/`.mypy_cache`/`.pytest_cache`/`.git`/`build`/`dist`/`*.egg-info`）、`pythonProjectContext.ts`（133 有效行，集中管理与幂等释放会话全部 `ManagedSyntaxTree`）、`pythonPhase4StubPorts.ts`（88 有效行，P4 诚实 fail-closed 写后语法与验证桩端口）；
+  - `detector/pythonProjectDetector.ts`（232 有效行）：实现 `ProjectDetectorPort`（`pyproject.toml` > `setup.cfg` > `setup.py` > `requirements.txt` 按目录去重、忽略虚拟环境嵌套、非 Python `explicitConfigPath` 静默返回空数组）；
+  - `analysis/`（严格 Tier 0 零执行、零子进程）：`pythonModuleResolver.ts`（81 有效行）+ `pythonImportFactExtractor.ts`（219 有效行，支持绝对/相对导入、`__init__.py`、`src/` 映射、`if TYPE_CHECKING:` 与未解析内部导入记入 `ResidualUnknown`）、`pythonComplexityAndEscapeHatches.ts`（234 有效行，有效行数、最大函数/方法行数与圈复杂度 + AST `comment`/类型注解/`except_clause` 精准扫描 5 类逃生舱：`py_any_annotation -> type_bypass`、`py_type_ignore -> checker_suppression`、`py_noqa`/`py_pylint_disable -> linter_suppression`、`py_bare_except_pass -> swallowed_error`，100% 免疫字符串与三引号 docstring 伪注释误报）、`pythonSymbolExtractor.ts`（196 有效行）+ `pythonReferenceFinder.ts`（131 有效行）+ `pythonSliceConsumers.ts`（117 有效行）+ `pythonSymbolAndSliceFacts.ts`（230 有效行，顶层符号与 `Owner.method` `SymbolId`、L1 AST 引用查找、模块级可变全局变量/顶层副作用/内部边/环内符号边/外部消费方与 `ProjectConfigSliceSummary`）、`pythonUnknownScanner.ts`（203 有效行，捕获 `exec`/`eval`/`__import__`/`importlib.import_module`/`getattr`/`setattr`/`delattr`/`from x import *` 与语法错误）、`pythonTestDiscovery.ts`（75 有效行）与 `pythonAnalysisSession.ts`（158 有效行）；
+  - `public.ts`（99 有效行）：导出 `PYTHON_LANGUAGE_ID`、`PYTHON_CAPABILITY_MATRIX`（诚实标注 `symbols_and_references: "partial"`，`verified_patch`/`gate_typecheck`/`gate_public_api`/`gate_project_tests`/`native_*` 均为 `"unsupported"`）与 `createPythonLanguageAdapter()`。
+- **切片 3：组合根接线 + `fixtures/messy-python-monolith/` + 正负向与编译产物 CLI/MCP 冒烟测试**：
+  - `src/composition/createLanguageAdapters.ts` 仅 1 行注册 `createPythonLanguageAdapter()`；`git diff --stat src/modules/` 严格为空；
+  - 新建 `fixtures/messy-python-monolith/`（`pyproject.toml`、`src/` 布局、`billing.py <-> ledger.py` 循环导入、200+ 行上帝函数 `process_enterprise_billing_cycle` 与上帝类 `BillingEngine`、可变全局 `INVOICE_CACHE`/`PENDING_QUEUE`、5 类逃生舱 + docstring/字符串伪注释防误报样本、`importlib`/`eval`/`exec`/`__import__`/`getattr`/`setattr`/`from .utils import *`/未解析内部导入、0 测试热点与带测试叶模块 `reporting.py`）；
+  - 新增 `tests/platform/treesitter/wasmRuntime.test.ts`（4 项）与 `tests/languages/python/pythonAnalysis.integration.test.ts`（5 项，含正负向矩阵与从外部 `cwd` 执行 `dist/` CLI `doctor`/`analyze`/`plan`/`slice` 及 MCP stdio 冒烟测试）；同步更新 `tests/workflows/analyzeWorkspace.integration.test.ts` 覆盖多语言空工作区返回 `NO_SUPPORTED_PROJECT_UNIT` 及显式 `tsconfigPath` 返回 `TSCONFIG_NOT_FOUND`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (268 modules, 1540 dependencies)；`src/**/public.ts` 0 errors；`git diff --stat src/modules/` 为空 |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零豁免、全部新增生产文件 ≤ 234 有效行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 64 files, 276 passed（+9 项新增测试，52.45s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 64 files, 276 passed（74.87s）；全局 83.17% 行 / 82.48% 语句 / 70.34% 分支 / 90.43% 函数；`platform/treesitter` 83.12% 行 / 81.48% 分支、`languages/python/analysis` 88.94% 行 / 97.32% 函数，全目录阈值均达标 |
+| `npm pack --dry-run --json` | PASSED | 1018 个文件（591 KB 压缩 / 3.05 MB 解压），精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm`，零 `tests/`/`fixtures/`/`scripts/`/`.git/` 泄漏 |
 
 ---
 

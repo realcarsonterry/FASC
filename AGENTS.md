@@ -29,11 +29,13 @@ src/
 │   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
 │   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
 │   ├── config/             # 客户端配置文件读写与备份
-│   └── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+│   ├── storage/            # OS 状态根目录、无共享索引原子持久化与跨进程文件写锁
+│   └── treesitter/         # 纯 JS/WASM Tree-sitter 运行时（无模块级全局可变状态、幂等 dispose）与通用 AST 遍历原语
 ├── languages/              # 多语言契约真相源、显式注册表与语言包（仅经 public.ts 访问）
 │   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实、原生变换契约与 5+1 异步窄端口（仅依赖 shared/）
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
-│   └── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
+│   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
+│   └── python/             # Python 语言包（P4 已交付 L1 只读事实分析：runtime/ + detector/ + analysis/；L2 验证与写后校验留待 P5）
 ├── modules/                # 5 个高内聚业务模块（仅允许通过 public.ts 跨模块访问；全语言无关）
 │   ├── workspace/          # 工作区身份、多语言项目发现聚合、健康检查、revision 指纹
 │   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、切片聚类建议）
