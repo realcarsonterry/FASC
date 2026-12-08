@@ -9,6 +9,15 @@ import {
 } from "./detector/tsProjectDetector.js";
 import { createTypeScriptPatchSupport } from "./patchSupport/tsPatchSupport.js";
 import { createTypeScriptNativeTransformProvider } from "./transforms/tsNativeTransformProvider.js";
+import { createTsDeadCodeProvider } from "./verification/tsDeadCodeProvider.js";
+import type { TsDeadCodeProviderOptions } from "./verification/tsDeadCodeProvider.js";
+import { createTsDepcruiseCheckProvider } from "./verification/tsDepcruiseCheck.js";
+import type { TsDepcruiseCheckOptions } from "./verification/tsDepcruiseCheck.js";
+import { createTsExternalLintCheckProvider } from "./verification/tsExternalLintCheck.js";
+import type {
+  TsExternalLintCheckOptions,
+  TsExternalProcessRunner,
+} from "./verification/tsExternalLintCheck.js";
 import { createTypeScriptVerificationSupport } from "./verification/tsVerificationSupport.js";
 import type {
   NpmCommandSpec,
@@ -72,11 +81,28 @@ export const TYPESCRIPT_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
       executionTier: "tier1_exec",
       requiredTools: ["node", "npm"],
     },
+    gate_external_checks: {
+      id: "gate_external_checks",
+      status: "requires_toolchain",
+      executionTier: "tier1_exec",
+      requiredTools: ["oxlint", "opengrep", "depcruise"],
+      notes: "Optional Tier 1 external lint, security, and architecture-rule checks; executable configs require explicit authorization.",
+    },
+    dead_code_analysis: {
+      id: "dead_code_analysis",
+      status: "requires_toolchain",
+      executionTier: "tier1_exec",
+      requiredTools: ["knip"],
+      notes: "Optional Tier 1 dead-code and unused-export analysis via external toolchain.",
+    },
   },
 };
 
 export interface TypeScriptLanguageAdapterOptions {
   readonly verification?: TypeScriptVerificationSupportOptions;
+  readonly externalLint?: TsExternalLintCheckOptions;
+  readonly depcruise?: TsDepcruiseCheckOptions;
+  readonly deadCode?: TsDeadCodeProviderOptions;
 }
 
 export function createTypeScriptLanguageAdapter(
@@ -91,15 +117,32 @@ export function createTypeScriptLanguageAdapter(
     verification: createTypeScriptVerificationSupport(options?.verification),
     worktreeDependency: null,
     nativeTransform: createTypeScriptNativeTransformProvider(),
+    tier1Extensions: {
+      externalChecks: [
+        createTsExternalLintCheckProvider(options?.externalLint),
+        createTsDepcruiseCheckProvider(options?.depcruise),
+      ],
+      deadCode: createTsDeadCodeProvider(options?.deadCode),
+    },
   };
 }
 
 export {
   TYPESCRIPT_LANGUAGE_ID,
+  createTsDeadCodeProvider,
+  createTsDepcruiseCheckProvider,
+  createTsExternalLintCheckProvider,
   createTypeScriptNativeTransformProvider,
   createTypeScriptPatchSupport,
   createTypeScriptProjectDetector,
   createTypeScriptStaticAnalysisProvider,
   createTypeScriptVerificationSupport,
 };
-export type { NpmCommandSpec, TypeScriptVerificationSupportOptions };
+export type {
+  NpmCommandSpec,
+  TsDeadCodeProviderOptions,
+  TsDepcruiseCheckOptions,
+  TsExternalLintCheckOptions,
+  TsExternalProcessRunner,
+  TypeScriptVerificationSupportOptions,
+};

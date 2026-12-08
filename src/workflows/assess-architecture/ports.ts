@@ -1,4 +1,7 @@
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import type {
+  DeadCodeProviderPort,
+  ProjectUnitDescriptor,
+} from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
@@ -15,10 +18,12 @@ import type {
   WorkspaceDoctorReport,
   WorkspaceError,
 } from "../../modules/workspace/public.js";
+import type { LanguageId } from "../../shared/languageId.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
 import type { GitEvolutionPort } from "../shared/gitEvolutionPort.js";
+import type { SarifIngestionPort } from "../shared/sarifIngestionPort.js";
 
 export interface OpenAssessSessionInput {
   readonly targetPath: string;
@@ -49,6 +54,8 @@ export interface AssessArchitecturePorts {
     input: DiscoverContractsInput,
   ): Promise<Result<ContractDiscoveryReport, ContractError>>;
   readonly gitEvolution?: GitEvolutionPort;
+  readonly sarifIngestion?: SarifIngestionPort;
   readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
+  getDeadCodeProvider?(languageId: LanguageId): DeadCodeProviderPort | null;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }

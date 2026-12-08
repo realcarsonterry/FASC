@@ -141,4 +141,11 @@ export type {
   ModuleDependencyMapSummary,
   ModuleDependencyNode,
 } from "./domain/moduleDependencyRollup.js";
+export type {
+  DeadCodeAssessmentSummary,
+  ExternalEvidenceCategory,
+  ExternalEvidenceFinding,
+  ExternalEvidenceSeverity,
+  ExternalFindingsSummary,
+} from "./domain/externalEvidenceTypes.js";
 export { ANALYSIS_LIMITATIONS } from "./domain/unknowns.js";

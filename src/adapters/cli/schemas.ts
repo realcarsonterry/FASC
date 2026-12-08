@@ -24,15 +24,28 @@ export const workspaceCommandArgsSchema = z.object({
 
 export type WorkspaceCommandArgs = z.infer<typeof workspaceCommandArgsSchema>;
 
+const sarifOptionSchema = z
+  .array(z.string().trim().min(1, "SARIF path (--sarif) must be a non-empty string."))
+  .max(20)
+  .optional();
+
 export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
   allowExec: z.boolean().default(false),
 });
 
 export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;
 
+export const planCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  sarif: sarifOptionSchema,
+});
+
+export type PlanCommandArgs = z.infer<typeof planCommandArgsSchema>;
+
 export const assessCommandArgsSchema = workspaceCommandArgsSchema.extend({
   sinceDays: z.number().int().min(1).max(3650).optional(),
   moduleDepth: z.number().int().min(1).max(6).optional(),
+  sarif: sarifOptionSchema,
+  includeDeadCode: z.boolean().default(false),
 });
 
 export type AssessCommandArgs = z.infer<typeof assessCommandArgsSchema>;

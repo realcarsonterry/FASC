@@ -20,6 +20,8 @@ function parseAssessArgs(
     readonly tsconfig?: unknown;
     readonly sinceDays?: string;
     readonly moduleDepth?: string;
+    readonly sarif?: unknown;
+    readonly includeDeadCode?: unknown;
     readonly json?: unknown;
   },
   io: CliIo,
@@ -30,6 +32,8 @@ function parseAssessArgs(
     tsconfig: rawOptions.tsconfig,
     sinceDays: parseOptionalInt(rawOptions.sinceDays),
     moduleDepth: parseOptionalInt(rawOptions.moduleDepth),
+    sarif: rawOptions.sarif,
+    includeDeadCode: Boolean(rawOptions.includeDeadCode),
     json: Boolean(rawOptions.json),
   });
   if (!parsed.success) {
@@ -49,6 +53,8 @@ async function handleAssess(
     readonly tsconfig?: string;
     readonly sinceDays?: string;
     readonly moduleDepth?: string;
+    readonly sarif?: readonly string[];
+    readonly includeDeadCode?: boolean;
     readonly json?: boolean;
   },
 ): Promise<number> {
@@ -61,6 +67,8 @@ async function handleAssess(
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.sinceDays !== undefined ? { sinceDays: args.sinceDays } : {}),
     ...(args.moduleDepth !== undefined ? { moduleDepth: args.moduleDepth } : {}),
+    ...(args.sarif !== undefined && args.sarif.length > 0 ? { sarifPaths: args.sarif } : {}),
+    ...(args.includeDeadCode ? { includeDeadCode: true } : {}),
   };
 
   const result = await app.assessArchitecture(input);
@@ -89,11 +97,21 @@ export function registerAssessCommand(
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--since-days <n>", "Bounded Git evolution lookback window in days (default: 90)")
     .option("--module-depth <n>", "Module topology rollup depth inside source roots (default: 2)")
+    .option("--sarif <path...>", "Optional workspace-relative SARIF 2.1.0 report path(s)")
+    .option("--include-dead-code", "Opt-in read-only Tier 1 dead-code scan (knip / Go deadcode)")
     .option("--json", "Output JSON report")
     .action(
       async (
         workspace: string,
-        options: { project?: string; tsconfig?: string; sinceDays?: string; moduleDepth?: string; json?: boolean },
+        options: {
+          project?: string;
+          tsconfig?: string;
+          sinceDays?: string;
+          moduleDepth?: string;
+          sarif?: string[];
+          includeDeadCode?: boolean;
+          json?: boolean;
+        },
       ) => {
         setExitCode(await handleAssess(app, io, workspace, options));
       },

@@ -67,6 +67,8 @@ export const assessArchitectureWireSchema = z.strictObject({
   tsconfigPath: z.string().optional(),
   sinceDays: z.number().int().optional(),
   moduleDepth: z.number().int().optional(),
+  sarifPaths: z.array(z.string()).optional(),
+  includeDeadCode: z.boolean().optional(),
 });
 
 export const assessArchitectureArgsSchema = z.strictObject({
@@ -75,6 +77,8 @@ export const assessArchitectureArgsSchema = z.strictObject({
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   sinceDays: z.number().int().min(1).max(3650).optional(),
   moduleDepth: z.number().int().min(1).max(6).optional(),
+  sarifPaths: z.array(nonEmptyTrimmedString("sarifPaths[]")).max(20).optional(),
+  includeDeadCode: z.boolean().optional(),
 });
 
 export type OpenWorkspaceArgs = z.infer<typeof openWorkspaceArgsSchema>;

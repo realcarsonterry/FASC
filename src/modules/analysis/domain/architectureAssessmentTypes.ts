@@ -1,5 +1,11 @@
+import type { DeadCodeFinding, DeadCodeFindingKind } from "../../../languages/contracts/public.js";
 import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type {
+  DeadCodeAssessmentSummary,
+  ExternalEvidenceFinding,
+  ExternalFindingsSummary,
+} from "./externalEvidenceTypes.js";
 import type { ArchitectureFitnessSnapshot } from "./fitnessTypes.js";
 import type { DependencyEdge, DependencyGraphReport, FileMetrics, UnknownScanReport } from "./types.js";
 
@@ -120,7 +126,7 @@ export interface ModuleDependencyMap {
   readonly summary: ModuleDependencyMapSummary;
 }
 
-export const ARCHITECTURE_DEBT_CATEGORIES = [
+export const CORE_ARCHITECTURE_DEBT_CATEGORIES = [
   "cyclic_architecture",
   "complexity_hotspot",
   "evolution_churn_coupling",
@@ -129,7 +135,23 @@ export const ARCHITECTURE_DEBT_CATEGORIES = [
   "shared_contract_risk",
 ] as const;
 
-export type ArchitectureDebtCategory = (typeof ARCHITECTURE_DEBT_CATEGORIES)[number];
+export const OPTIONAL_ARCHITECTURE_DEBT_CATEGORIES = [
+  "external_finding",
+  "dead_code_bloat",
+] as const;
+
+export const ARCHITECTURE_DEBT_CATEGORIES = [
+  ...CORE_ARCHITECTURE_DEBT_CATEGORIES,
+  ...OPTIONAL_ARCHITECTURE_DEBT_CATEGORIES,
+] as const;
+
+export type CoreArchitectureDebtCategory =
+  (typeof CORE_ARCHITECTURE_DEBT_CATEGORIES)[number];
+export type OptionalArchitectureDebtCategory =
+  (typeof OPTIONAL_ARCHITECTURE_DEBT_CATEGORIES)[number];
+export type ArchitectureDebtCategory =
+  | CoreArchitectureDebtCategory
+  | OptionalArchitectureDebtCategory;
 export type ArchitectureDebtSeverity = "critical" | "high" | "medium" | "low";
 
 export const ASSESSMENT_PRIORITY_FORMULA =
@@ -158,6 +180,8 @@ export interface AssessArchitectureInput {
   readonly moduleDependencies: ModuleDependencyMap;
   readonly contractImpacts?: readonly SharedContractImpactSignal[];
   readonly projectByFile?: Readonly<Record<WorkspacePath, FileProjectOwner>>;
+  readonly externalFindings?: readonly ExternalEvidenceFinding[];
+  readonly deadCodeFindings?: readonly DeadCodeFinding[];
 }
 
 export interface ArchitectureDebtEvidence {
@@ -175,6 +199,14 @@ export interface ArchitectureDebtEvidence {
   readonly relatedTestCount?: number;
   readonly contractAssetPath?: WorkspacePath;
   readonly impactedProjectCount?: number;
+  readonly externalFindingCount?: number;
+  readonly externalTools?: readonly string[];
+  readonly externalRuleIds?: readonly string[];
+  readonly deadCodeFindingCount?: number;
+  readonly deadCodeKinds?: readonly DeadCodeFindingKind[];
+  readonly deadCodeTools?: readonly string[];
+  readonly deadCodeSymbols?: readonly string[];
+  readonly dormantInEvolutionWindow?: boolean;
 }
 
 export interface ArchitectureDebtFinding {
@@ -191,7 +223,10 @@ export interface ArchitectureDebtFinding {
 
 export interface ArchitectureAssessmentSummary {
   readonly totalFindings: number;
-  readonly byCategory: Readonly<Record<ArchitectureDebtCategory, number>>;
+  readonly byCategory: Readonly<
+    Record<CoreArchitectureDebtCategory, number> &
+      Partial<Record<OptionalArchitectureDebtCategory, number>>
+  >;
   readonly bySeverity: Readonly<Record<ArchitectureDebtSeverity, number>>;
   readonly overallRiskScore: number;
   readonly evolutionAvailable: boolean;
@@ -201,5 +236,7 @@ export interface ArchitectureAssessmentReport {
   readonly priorityFormula: string;
   readonly summary: ArchitectureAssessmentSummary;
   readonly findings: readonly ArchitectureDebtFinding[];
+  readonly externalFindingsSummary?: ExternalFindingsSummary;
+  readonly deadCodeSummary?: DeadCodeAssessmentSummary;
   readonly limitations: readonly string[];
 }

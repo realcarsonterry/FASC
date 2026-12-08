@@ -12,6 +12,10 @@ import {
   GO_PUBLIC_API_LIMITATION,
   captureGoPublicApiSnapshot,
 } from "./verification/goPublicApi.js";
+import { createGoDeadCodeProvider } from "./verification/goDeadCodeProvider.js";
+import type { GoDeadCodeProviderOptions } from "./verification/goDeadCodeProvider.js";
+import { createGoLintCheckProvider } from "./verification/goLintCheck.js";
+import type { GoLintCheckOptions } from "./verification/goLintCheck.js";
 import type { GoProcessRunner } from "./verification/goToolchainProbe.js";
 import {
   createGoVerificationSupport,
@@ -80,12 +84,28 @@ export const GO_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
       executionTier: "tier1_exec",
       requiredTools: ["go"],
     },
+    gate_external_checks: {
+      id: "gate_external_checks",
+      status: "requires_toolchain",
+      executionTier: "tier1_exec",
+      requiredTools: ["golangci-lint", "opengrep"],
+      notes: "Optional Tier 1 external lint and security checks via external toolchain.",
+    },
+    dead_code_analysis: {
+      id: "dead_code_analysis",
+      status: "requires_toolchain",
+      executionTier: "tier1_exec",
+      requiredTools: ["deadcode"],
+      notes: "Optional Tier 1 reachability-based dead-code analysis via external toolchain.",
+    },
   },
 };
 
 export interface GoLanguageAdapterOptions {
   readonly treeSitterRuntime?: TreeSitterRuntime;
   readonly verification?: GoVerificationSupportOptions;
+  readonly lint?: GoLintCheckOptions;
+  readonly deadCode?: GoDeadCodeProviderOptions;
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -104,16 +124,27 @@ export function createGoLanguageAdapter(
     verification: createGoVerificationSupport(options?.verification),
     worktreeDependency: createGoWorktreeDependencyProvider(options?.env),
     nativeTransform: null,
+    tier1Extensions: {
+      externalChecks: [createGoLintCheckProvider(options?.lint)],
+      deadCode: createGoDeadCodeProvider(options?.deadCode),
+    },
   };
 }
 
 export {
   GO_LANGUAGE_ID,
   GO_PUBLIC_API_LIMITATION,
+  createGoDeadCodeProvider,
+  createGoLintCheckProvider,
   createGoPatchSupport,
   createGoProjectDetector,
   createGoStaticAnalysisProvider,
   createGoVerificationSupport,
   createGoWorktreeDependencyProvider,
 };
-export type { GoProcessRunner, GoVerificationSupportOptions };
+export type {
+  GoDeadCodeProviderOptions,
+  GoLintCheckOptions,
+  GoProcessRunner,
+  GoVerificationSupportOptions,
+};

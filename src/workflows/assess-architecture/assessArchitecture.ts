@@ -6,6 +6,7 @@ import {
 } from "../../modules/analysis/public.js";
 import type {
   EvolutionHistoryInput,
+  ExternalEvidenceFinding,
   SharedContractImpactSignal,
 } from "../../modules/analysis/public.js";
 import type { ContractDiscoveryReport } from "../../modules/contracts/public.js";
@@ -14,6 +15,9 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import { loadOptionalSarifEvidence } from "../shared/sarifIngestionPort.js";
+import { collectOptionalDeadCodeEvidence } from "./assessDeadCodeRunner.js";
+import type { CollectedDeadCodeEvidence } from "./assessDeadCodeRunner.js";
 import {
   collectProjectAssessmentSnapshots,
   mergeCollectedSnapshots,
@@ -96,6 +100,74 @@ function mapContractSignals(contractSummary: ContractDiscoveryReport | undefined
   }));
 }
 
+function scopeExternalFindings(
+  findings: readonly ExternalEvidenceFinding[] | undefined,
+  targetUnits: readonly ProjectUnitDescriptor[],
+  isWorkspaceScope: boolean,
+  graphFiles: ReadonlySet<WorkspacePath>,
+): readonly ExternalEvidenceFinding[] | undefined {
+  if (findings === undefined) return undefined;
+  const singleRoot = !isWorkspaceScope && targetUnits.length === 1 ? targetUnits[0]?.rootPath : undefined;
+  if (singleRoot === undefined || singleRoot === ".") return findings;
+  const prefix = `${singleRoot}/`;
+  return findings.filter((item) => graphFiles.has(item.file) || item.file.startsWith(prefix));
+}
+
+function assembleAssessReport(params: {
+  readonly merged: ReturnType<typeof mergeCollectedSnapshots>;
+  readonly evolution: ReturnType<typeof computeEvolutionMetrics>;
+  readonly targetUnits: readonly ProjectUnitDescriptor[];
+  readonly isWorkspaceScope: boolean;
+  readonly moduleDepth?: number;
+  readonly contractSummary: ContractDiscoveryReport | undefined;
+  readonly sarifFindings: readonly ExternalEvidenceFinding[] | undefined;
+  readonly sarifLimitations: readonly string[];
+  readonly deadCode: CollectedDeadCodeEvidence | undefined;
+  readonly extraLimitations: readonly string[];
+}): {
+  readonly moduleDependencies: ReturnType<typeof computeModuleDependencyMap>;
+  readonly assessment: ReturnType<typeof assessArchitecture>;
+  readonly limitations: readonly string[];
+} {
+  const projectRoots: readonly ProjectRootPath[] = params.targetUnits.map((u) => u.rootPath);
+  const moduleDependencies = computeModuleDependencyMap({
+    files: params.merged.graph.files,
+    edges: params.merged.graph.edges,
+    projectRoots,
+    sourceRoots: collectSourceRoots(params.targetUnits),
+    ...(params.moduleDepth !== undefined ? { moduleDepth: params.moduleDepth } : {}),
+  });
+  const graphFileSet = new Set(params.merged.graph.files.map((item) => item.path));
+  const externalFindings = scopeExternalFindings(
+    params.sarifFindings,
+    params.targetUnits,
+    params.isWorkspaceScope,
+    graphFileSet,
+  );
+  const assessment = assessArchitecture({
+    dependencyGraph: params.merged.graph,
+    unknowns: params.merged.unknowns,
+    architectureFitness: params.merged.fitness,
+    relatedTestFilesByFile: params.merged.relatedTests,
+    evolution: params.evolution,
+    moduleDependencies,
+    contractImpacts: mapContractSignals(params.contractSummary),
+    projectByFile: params.merged.projectByFile,
+    ...(externalFindings !== undefined ? { externalFindings } : {}),
+    ...(params.deadCode !== undefined ? { deadCodeFindings: params.deadCode.findings } : {}),
+  });
+  const limitations = [
+    ...new Set([
+      ...assessment.limitations,
+      ...(params.contractSummary?.limitations ?? []),
+      ...params.sarifLimitations,
+      ...(params.deadCode?.limitations ?? []),
+      ...params.extraLimitations,
+    ]),
+  ];
+  return { moduleDependencies, assessment, limitations };
+}
+
 export async function runAssessArchitecture(
   ports: AssessArchitecturePorts,
   input: AssessArchitectureInput,
@@ -113,6 +185,9 @@ export async function runAssessArchitecture(
   if (!targetRes.ok) return targetRes;
   const { units: targetUnits, isWorkspaceScope } = targetRes.value;
 
+  const sarifRes = await loadOptionalSarifEvidence(ports.sarifIngestion, input.targetPath, input.sarifPaths);
+  if (!sarifRes.ok) return err({ code: sarifRes.error.code, message: sarifRes.error.message });
+
   const collectedRes = await collectProjectAssessmentSnapshots(
     ports,
     input.targetPath,
@@ -121,34 +196,31 @@ export async function runAssessArchitecture(
     isWorkspaceScope,
   );
   if (!collectedRes.ok) return collectedRes;
-  const { snapshots, byProject, extraLimitations } = collectedRes.value;
 
   const contractRes = await discoverOptionalContracts(ports, input.targetPath, allProjects);
   if (!contractRes.ok) return contractRes;
-  const contractSummary = contractRes.value;
 
-  const merged = mergeCollectedSnapshots(snapshots, contractSummary);
+  const merged = mergeCollectedSnapshots(collectedRes.value.snapshots, contractRes.value);
   const evolution = computeEvolutionMetrics(await readEvolutionHistory(ports, input));
-  const projectRoots: readonly ProjectRootPath[] = targetUnits.map((u) => u.rootPath);
-  const moduleDependencies = computeModuleDependencyMap({
-    files: merged.graph.files,
-    edges: merged.graph.edges,
-    projectRoots,
-    sourceRoots: collectSourceRoots(targetUnits),
-    ...(input.moduleDepth !== undefined ? { moduleDepth: input.moduleDepth } : {}),
+  const deadCode = await collectOptionalDeadCodeEvidence({
+    ports,
+    targetPath: input.targetPath,
+    targetUnits,
+    includeDeadCode: input.includeDeadCode === true,
   });
-  const assessment = assessArchitecture({
-    dependencyGraph: merged.graph,
-    unknowns: merged.unknowns,
-    architectureFitness: merged.fitness,
-    relatedTestFilesByFile: merged.relatedTests,
+  const { moduleDependencies, assessment, limitations } = assembleAssessReport({
+    merged,
     evolution,
-    moduleDependencies,
-    contractImpacts: mapContractSignals(contractSummary),
-    projectByFile: merged.projectByFile,
+    targetUnits,
+    isWorkspaceScope,
+    ...(input.moduleDepth !== undefined ? { moduleDepth: input.moduleDepth } : {}),
+    contractSummary: contractRes.value,
+    sarifFindings: sarifRes.value?.externalFindings,
+    sarifLimitations: sarifRes.value?.report.limitations ?? [],
+    deadCode,
+    extraLimitations: collectedRes.value.extraLimitations,
   });
 
-  const limitations = [...new Set([...assessment.limitations, ...(contractSummary?.limitations ?? []), ...extraLimitations])];
   return ok({
     schemaVersion: "1.0",
     projectScope: isWorkspaceScope ? "workspace" : "single",
@@ -157,8 +229,8 @@ export async function runAssessArchitecture(
     evolution,
     moduleDependencies,
     assessment,
-    byProject,
-    ...(contractSummary !== undefined ? { contractSummary } : {}),
+    byProject: collectedRes.value.byProject,
+    ...(contractRes.value !== undefined ? { contractSummary: contractRes.value } : {}),
     limitations,
   });
 }

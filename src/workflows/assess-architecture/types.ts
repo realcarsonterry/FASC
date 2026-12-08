@@ -8,6 +8,7 @@ import type {
   ContractDiscoveryReport,
   ContractErrorCode,
 } from "../../modules/contracts/public.js";
+import type { SarifErrorCode } from "../../modules/sarif/public.js";
 import type {
   WorkspaceDescriptor,
   WorkspaceErrorCode,
@@ -21,6 +22,7 @@ export type AssessWorkflowErrorCode =
   | WorkspaceErrorCode
   | AnalysisErrorCode
   | ContractErrorCode
+  | SarifErrorCode
   | ProjectUnitResolutionErrorCode;
 
 export interface AssessWorkflowError {
@@ -34,6 +36,8 @@ export interface AssessArchitectureInput {
   readonly tsconfigPath?: string;
   readonly sinceDays?: number;
   readonly moduleDepth?: number;
+  readonly sarifPaths?: readonly string[];
+  readonly includeDeadCode?: boolean;
 }
 
 export type ProjectUnitAssessmentEntry =

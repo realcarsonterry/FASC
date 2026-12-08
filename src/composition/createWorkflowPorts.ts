@@ -1,10 +1,15 @@
-import type { ProjectUnitDescriptor } from "../languages/contracts/public.js";
+import { createOpengrepExternalCheckProvider } from "../integrations/opengrep/public.js";
+import type {
+  ExternalCheckProviderPort,
+  ProjectUnitDescriptor,
+} from "../languages/contracts/public.js";
 import type { LanguageRegistry } from "../languages/registry/public.js";
 import { openAnalysisSession } from "../modules/analysis/public.js";
 import type { AnalysisError, AnalysisSession } from "../modules/analysis/public.js";
 import { discoverWorkspaceContracts } from "../modules/contracts/public.js";
 import { applyVerifiedPatch, planVerifiedPatch } from "../modules/patching/public.js";
 import type { SandboxManager } from "../modules/sandbox/public.js";
+import { ingestSarifFiles } from "../modules/sarif/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { InspectWorkspaceInput } from "../modules/workspace/public.js";
@@ -69,6 +74,9 @@ function createRegistrySessionOpener(registry: LanguageRegistry) {
 }
 
 function createLanguagePortAccessors(registry: LanguageRegistry) {
+  const crossLanguageChecks: readonly ExternalCheckProviderPort[] = [
+    createOpengrepExternalCheckProvider(),
+  ];
   return {
     getLanguageCapabilities: (languageId: ProjectUnitDescriptor["language"]) =>
       registry.getAdapter(languageId)?.capabilities ?? null,
@@ -80,6 +88,12 @@ function createLanguagePortAccessors(registry: LanguageRegistry) {
       registry.getAdapter(languageId)?.verification ?? null,
     getWorktreeDependencyProvider: (languageId: ProjectUnitDescriptor["language"]) =>
       registry.getAdapter(languageId)?.worktreeDependency ?? null,
+    getExternalCheckProviders: (languageId: ProjectUnitDescriptor["language"]) => [
+      ...(registry.getAdapter(languageId)?.tier1Extensions?.externalChecks ?? []),
+      ...crossLanguageChecks,
+    ],
+    getDeadCodeProvider: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.tier1Extensions?.deadCode ?? null,
   };
 }
 
@@ -107,6 +121,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       runControlledPackageOrProcess(request),
   };
   const gitEvolution = createGitEvolutionPort();
+  const sarifIngestion = { ingestSarifFiles };
   const cacheOpt =
     analysisSnapshotCache !== undefined ? { analysisSnapshotCache } : {};
   const sharedReadPorts = {
@@ -127,6 +142,8 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
       gitEvolution,
+      sarifIngestion,
+      getDeadCodeProvider: langAccessors.getDeadCodeProvider,
     },
     inspectSymbolsPorts: sharedReadPorts,
     planPorts: {
@@ -134,6 +151,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
       gitEvolution,
+      sarifIngestion,
     },
     verifyPorts: {
       ...sharedReadPorts,

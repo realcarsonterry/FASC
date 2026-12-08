@@ -19,6 +19,18 @@ export function formatAssessReportText(report: AssessArchitectureReport): string
   lines.push(
     `Module Topology (depth=${moduleDependencies.moduleDepth}): ${moduleDependencies.summary.moduleCount} module(s), ${moduleDependencies.summary.crossModuleEdgeCount} cross-module edge(s), ${moduleDependencies.summary.moduleCycleCount} module cycle(s), avg instability=${moduleDependencies.summary.averageInstability}`,
   );
+  if (assessment.externalFindingsSummary !== undefined) {
+    const ext = assessment.externalFindingsSummary;
+    lines.push(
+      `External Findings: ${ext.totalFindings} finding(s) across ${ext.affectedFiles} file(s) (error=${ext.bySeverity.error}, warning=${ext.bySeverity.warning}, note=${ext.bySeverity.note})`,
+    );
+  }
+  if (assessment.deadCodeSummary !== undefined) {
+    const dc = assessment.deadCodeSummary;
+    lines.push(
+      `Dead Code: ${dc.totalFindings} finding(s) across ${dc.affectedFiles} file(s) (unused_file=${dc.byKind.unused_file}, unused_export=${dc.byKind.unused_export}, unused_symbol=${dc.byKind.unused_symbol}, unused_dependency=${dc.byKind.unused_dependency})`,
+    );
+  }
 
   if (evolution.coChangePairs.length > 0) {
     lines.push("Top Co-change Coupling Pairs:");
