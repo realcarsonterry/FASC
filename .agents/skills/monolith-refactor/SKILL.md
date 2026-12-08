@@ -3,13 +3,13 @@ name: monolith-refactor
 description: Safe, incremental TypeScript, Python, and Go monolith analysis and rollback-safe micro-refactoring workflow using fasc MCP tools. Use when discovering polyglot stacks/contracts, running evidence-driven architecture assessments, inspecting capability matrices/dependency cycles/hotspots/unknowns, extracting surgical refactor slices, locking behavior with characterization tests, or applying verified patches (and TS atomic moveSymbol/renameSymbol steps) under four-gate verification.
 ---
 
-# Monolith Refactor Skill (`fasc` v2.1 — TypeScript, Python & Go)
+# Monolith Refactor Skill (`fasc` v2.2 — TypeScript, Python & Go + External Tooling Control Plane)
 
 This skill defines the mandatory **8-Step Control Plane SOP** and **3-Round Stop-Loss Rule** for using `fasc` against real-world **TypeScript**, **Python**, **Go**, and **polyglot multi-project** repositories.
 
 ---
 
-## Three-Language Capability Matrix (Exact Runtime Contract)
+## Three-Language Capability Matrix (12 Capabilities — Exact Runtime Contract)
 
 Always read `capabilities` from `open_workspace` / `discover_workspace` before planning writes. Never assume a capability is supported if the matrix reports `partial`, `requires_toolchain`, or `unsupported`.
 
@@ -24,6 +24,8 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 | `gate_public_api` | `supported` | `supported` | `supported` | Tier 0 format-agnostic AST signatures (Python `__all__`/non-`_`; Go uppercase-exported `func`/`method`/`struct`/`interface`/`type`/`const`/`var`) |
 | `gate_architecture_fitness` | `supported` | `supported` | `supported` | Tier 0 anti-cheat (escape hatches, cycles, complexity) |
 | `gate_project_tests` | `requires_toolchain` (`node`, `npm`) | `requires_toolchain` (`pytest`, `python` `unittest`) | `requires_toolchain` (`go test`) | Tier 1 **explicit authorization required** (`allowProjectTestExecution: true` / `--allow-exec`) |
+| `gate_external_checks` | `requires_toolchain` (`oxlint`/`biome`/`depcruise`/`opengrep`) | `requires_toolchain` (`ruff`/`tach`/`opengrep`) | `requires_toolchain` (`golangci-lint`/`opengrep`) | Tier 1 net-new delta gate; executable target configs require explicit authorization; missing tools degrade honestly to `TOOL_NOT_AVAILABLE` |
+| `dead_code_analysis` | `requires_toolchain` (`knip`) | `unsupported` | `requires_toolchain` (`deadcode`) | Tier 1 opt-in (`includeDeadCode: true` / `--include-dead-code`); 0 subprocesses by default |
 
 ---
 
@@ -32,13 +34,13 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 | Tool | Mode | Key Parameters |
 |---|---|---|
 | `discover_workspace` | Read-only | `workspacePath` — full-repo `stackInventory` (`full_control_plane` vs `inventory_only`), `projects[]`, `unmanagedPaths`, and OpenAPI/Protobuf/SQL `contracts` |
-| `assess_architecture` | Read-only | `workspacePath`, `projectId?`, `sinceDays?` (default `90`), `moduleDepth?` (default `2`), `tsconfigPath?` — Git evolution churn/co-change + module dependency rollup + 6-category prioritized tech-debt findings |
+| `assess_architecture` | Read-only (opt-in L2 dead code) | `workspacePath`, `projectId?`, `sinceDays?` (default `90`), `moduleDepth?` (default `2`), `sarifPaths?` (Tier 0 SARIF 2.1 files), `includeDeadCode?` (opt-in L2 `knip`/`deadcode`), `tsconfigPath?` — Git evolution churn/co-change + module dependency rollup + 6+2 category prioritized tech-debt findings |
 | `open_workspace` | Read-only | `workspacePath`, `tsconfigPath?` — workspace health, `projects[]`, capability matrices, Git cleanliness, and `revision.value` |
 | `get_dependency_summary` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `topHotspotsLimit?` (`1..100`), `includeEdges?` (`boolean`) |
 | `list_symbols` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `file?`, `kind?`, `exportedOnly?`, `offset?`, `limit?` (`1..500`) |
 | `find_references` | Read-only | `workspacePath`, `symbolId`, `projectId?`, `tsconfigPath?`, `includeDeclaration?` |
 | `list_unknowns` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `severity?` (`blocking\|warning\|info`), `file?`, `offset?`, `limit?` (`1..500`) |
-| `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?` — evolution-calibrated bottom-up steps + ordered `workOrders` |
+| `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `sarifPaths?`, `tsconfigPath?` — evolution-calibrated bottom-up steps + ordered `workOrders` (including SARIF-fused `wo-lock-ext-*`/`wo-ext-*`) |
 | `get_refactor_slice` | Read-only | `workspacePath`, `file`, `projectId?`, `symbolId?`, `maxConsumers?` (`1..200`, default `50`), `tsconfigPath?` |
 | `apply_verified_patch` | **Write** (`dryRun: true` preview) | `workspacePath`, `projectId?`, `mode?` (`"refactor" \| "lock_behavior"`), `intent?`, `operations`, `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `apply_safe_refactor_step` | **Write** (`dryRun: true` preview) | `workspacePath`, `operation` (`"moveSymbol" \| "renameSymbol"`, **TypeScript only**), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
@@ -55,16 +57,16 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 2. In multi-project repos, always note the exact `projectId` for subsequent scoped operations (`CROSS_PROJECT_PATCH_BLOCKED` blocks edits spanning ≥ 2 projects, and `CONTRACT_IMPACT_WARNING` requires explicit approval before editing shared contracts).
 
 ### Step 2: Assess Architecture & Tech Debt With Real Evidence (`assess_architecture`)
-1. Call `assess_architecture` (optionally scoped by `projectId`, `sinceDays`, `moduleDepth`) to obtain Git evolution churn/co-change coupling, module-level topology (`Ca`/`Ce`/`instability` and cross-module cycles), and 6-category prioritized findings (`cyclic_architecture`, `complexity_hotspot`, `evolution_churn_coupling`, `untested_risk`, `escape_hatch_erosion`, `shared_contract_risk`).
+1. Call `assess_architecture` (optionally scoped by `projectId`, `sinceDays`, `moduleDepth`, `sarifPaths`, or opt-in `includeDeadCode: true`) to obtain Git evolution churn/co-change coupling, module-level topology (`Ca`/`Ce`/`instability` and cross-module cycles), 6 core tech-debt categories (`cyclic_architecture`, `complexity_hotspot`, `evolution_churn_coupling`, `untested_risk`, `escape_hatch_erosion`, `shared_contract_risk`), plus optional `external_finding` (from SARIF 2.1) and `dead_code_bloat` (opt-in L2 `knip`/`deadcode`).
 2. Use the ranked findings and `whyPrioritize` evidence to choose the highest-leverage subsystem before diving into file-level work.
 
 ### Step 3: Analyze Dependency Graph & Static Blind Spots (`get_dependency_summary` / `list_unknowns`)
 1. Call `open_workspace` + `get_dependency_summary` (CLI: `fasc analyze`) and `list_unknowns` to inspect exact `graphGranularity` (`file` for TS/Python, `package` for Go), Tarjan SCC cycles, hotspots, capability matrices, Git cleanliness, and `revision.value` (`expectedRevision`).
-2. Remember: persistent read-only snapshots are cached strictly under `<stateRoot>/cache/<repoHash>/` (never in the target repo) and automatically bypassed on dirty Git worktrees.
+2. Remember: persistent read-only snapshots are cached strictly under `<stateRoot>/cache/<repoHash>/` (never in the target repo) and automatically bypassed on dirty Git worktrees; passing `sarifPaths` bypasses MCP read cache and `includeDeadCode` is strictly isolated in cache keys.
 
 ### Step 4: Generate Evolution-Calibrated Work Orders (`generate_refactor_plan`)
-1. Call `generate_refactor_plan` to fetch ordered `plan.workOrders`, `cycleBreakSteps`, `safeSteps`, and `blockedFiles`.
-2. Execute `workOrders` strictly in ascending `priority`, honoring `prerequisites` (`wo-lock-*` before refactor/cycle-break orders) and pausing for human approval whenever `requiresHumanApproval: true` (e.g., `eval`, `exec`, `importlib`, `import "C"`, `reflect.MethodByName`, dynamic `import()`).
+1. Call `generate_refactor_plan` (optionally passing `sarifPaths`) to fetch ordered `plan.workOrders`, `cycleBreakSteps`, `safeSteps`, and `blockedFiles`.
+2. Execute `workOrders` strictly in ascending `priority`, honoring `prerequisites` (`wo-lock-*` and `wo-lock-ext-*` before refactor/cycle-break/`wo-ext-*` orders) and pausing for human approval whenever `requiresHumanApproval: true` (e.g., `eval`, `exec`, `importlib`, `import "C"`, `reflect.MethodByName`, dynamic `import()`).
 
 ### Step 5: Lock Behavior First When Untested (`mode="lock_behavior"`)
 1. Whenever `relatedTestFiles.length === 0` or the work order specifies `recommendedMode: "lock_behavior"`, **do not refactor production code yet**.
@@ -81,10 +83,11 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 1. Choose the right write tool:
    - **TypeScript**: `apply_safe_refactor_step` (`moveSymbol`/`renameSymbol`) or `apply_verified_patch`;
    - **Python & Go**: always use `apply_verified_patch` (one atomic transaction at a time; preview with `dryRun: true` + `expectedRevision` first).
-2. All 4 gates run inside an isolated temporary Git worktree before fast-forward merge:
+2. All enabled gates run inside an isolated temporary Git worktree before fast-forward merge:
    - **TypeCheckGate**: zero new TS / Pyright / Mypy / `go vet` diagnostics (missing optional L2 tool degrades honestly to `skipped (TOOL_NOT_AVAILABLE)` unless `requireFullToolchain: true`);
    - **PublicApiGate**: zero removed exports or breaking AST signatures;
-   - **ArchitectureFitnessGate**: blocks net-new escape hatches (`any`, `typing.Any`, `interface{}`/`any`, `@ts-ignore`, `# type: ignore`, `# noqa`, `//nolint`, `eslint-disable`, `as unknown as`, `unsafe.Pointer`, empty `catch`, bare `except: pass`, empty `if err != nil {}`, `_ = call()`), blocks cycle regressions (`break_cycle` requires strict reduction), and enforces complexity monotonicity;
+   - **ArchitectureFitnessGate**: Tier 0 anti-cheat — blocks net-new escape hatches (`any`, `typing.Any`, `interface{}`/`any`, `@ts-ignore`, `# type: ignore`, `# noqa`, `//nolint`, `eslint-disable`, `as unknown as`, `unsafe.Pointer`, empty `catch`, bare `except: pass`, empty `if err != nil {}`, `_ = call()`), blocks cycle regressions (`break_cycle` requires strict reduction), and enforces complexity monotonicity;
+   - **ExternalChecksGate**: unified L2 net-new delta gate (`oxlint`/`biome`/`depcruise`/`ruff`/`tach`/`golangci-lint`/`opengrep`) — ignores shifted legacy debt and metric improvements, blocks net-new violations, refuses unauthorized executable configs (`.dependency-cruiser.{cjs,js,mjs}`) with 0 spawn, and degrades honestly to `TOOL_NOT_AVAILABLE` when tools are absent;
    - **ProjectTestGate**: authorized tests pass (read-only `.venv` for Python, read-only `GOMODCACHE`/`GOPATH`/`GOCACHE`/`GOROOT` for Go).
 3. **Hard 3-round stop-loss rule**: On `rolled_back` / `blocked` / `failed`, read `gateReport.actionableFeedback` and fix only the root cause (never add escape hatches or bypass gates). After **at most 3 retry rounds** on the same work order, **STOP immediately** and report verbatim gate diagnostics and `limitations` to the human.
 

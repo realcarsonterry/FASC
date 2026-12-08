@@ -8,14 +8,14 @@
 
 ## 1. 产品定位与诚实边界
 
-- **目标：** 面向工程项目的只读架构分析与保守式、可回滚微重构控制平面，提供 CLI 和 MCP 两种薄入口。当前 v2.1 已按 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 完整交付多语言高内聚控制平面（TypeScript + Python + Go 三语言、多项目混合仓聚合、Git 演化证据与 `assess_architecture`、持久化只读分析快照缓存）。
+- **目标：** 面向工程项目的只读架构分析与保守式、可回滚微重构控制平面，提供 CLI 和 MCP 两种薄入口。当前 v2.2 已按 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 与 [ADR-0003](./docs/adr/ADR-0003-external-tooling-orchestration.md) 完整交付多语言高内聚控制平面与外部工具编排闭环（TypeScript + Python + Go 三语言、多项目混合仓聚合、Git 演化证据与 `assess_architecture`、持久化只读分析快照缓存、Tier 0 通用 SARIF 2.1 消费融合、统一 L2 `external_checks` 净新增门禁与 Opt-in 只读死代码体检）。
 - **分级执行与诚实边界（禁止私自扩 scope）：**
   - **L1（Tier 0）零执行静态分析**与 **L2（Tier 1）受控子进程执行**严格分离；仅对声明支持的语言提供控制平面能力（不支持的语言/语法不确定即 fail-closed 拒绝或仅作只读栈盘点，严禁虚报支持）。
   - 不声称子进程/Git Worktree 是操作系统级安全沙箱。
   - 不声称有限测试/API 对比能数学证明“100% 零行为变化”。
   - 不做 Golden Master 独立 Worker、不做跨大版本 Evidence 文件格式自动迁移、不做带指纹的 Cursor 分页（暂不纳入当前 v2 范围）。
-  - 未经显式授权，绝不运行目标仓库的测试套件、依赖安装或 lifecycle scripts，绝不自动 `git push` 或破坏性清理用户仓库。
-  - 多语言演进的所有端口、DTO 单一真相源、依赖门禁扩展与目录收敛细则以 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 为冻结契约；在对应波次落地前，保持下方第 2 节当前真实目录拓扑与门禁完全同步。
+  - 未经显式授权，绝不运行目标仓库的测试套件、依赖安装、lifecycle scripts 或任何会加载执行目标仓库 `.js`/`.cjs`/`.mjs`/`.ts` 配置文件的外部工具（如 `.dependency-cruiser.{cjs,js,mjs}`、`knip.{ts,js,mjs,cjs}`），绝不自动 `git push` 或破坏性清理用户仓库。
+  - 多语言与外部工具编排的所有端口、DTO 单一真相源、依赖门禁扩展与目录收敛细则以 [ADR-0002](./docs/adr/ADR-0002-multilanguage-architecture.md) 和 [ADR-0003](./docs/adr/ADR-0003-external-tooling-orchestration.md) 为冻结契约，保持下方第 2 节当前真实目录拓扑与门禁完全同步。
 
 ---
 
@@ -26,24 +26,27 @@ src/
 ├── shared/                 # 极小值对象（WorkspacePath, SymbolId, LanguageId, ProjectUnitId, Result），零外部依赖
 ├── platform/               # 纯技术底座（无业务规则，可被多模块 adapter 复用）
 │   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、双路径坐标系、原子写入
-│   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单）
+│   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单、CLI 探活原语）
 │   ├── git-cli/            # 纯 git 命令封装（不含事务状态机与业务策略）
 │   ├── config/             # 客户端配置文件读写与备份
 │   ├── storage/            # OS 状态根目录、无共享索引原子持久化、持久化分析快照缓存与跨进程文件写锁
 │   └── treesitter/         # 纯 JS/WASM Tree-sitter 运行时（无模块级全局可变状态、幂等 dispose）与通用 AST 遍历原语
 ├── languages/              # 多语言契约真相源、显式注册表与语言包（仅经 public.ts 访问）
-│   ├── contracts/          # 唯一跨语言只读 DTO、能力矩阵、原始事实、原生变换契约与 5+1 异步窄端口（仅依赖 shared/）
+│   ├── contracts/          # 唯一跨语言只读 DTO、12 项能力矩阵、原始事实、外部工具/变换契约与 5+1 异步窄端口（仅依赖 shared/）
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 │   ├── python/             # Python 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
 │   └── go/                 # Go 双粒度语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
-├── modules/                # 6 个高内聚业务模块（仅允许通过 public.ts 跨模块访问；全语言无关）
+├── integrations/           # 跨语言只读外部工具集成子包（仅经 <pkg>/public.ts 由 composition/ 装配）
+│   └── opengrep/           # Opengrep / Semgrep 本地安全规则只读检查器（零联网、零目标仓缓存污染）
+├── modules/                # 7 个高内聚业务模块（仅允许通过 public.ts 跨模块访问；全语言无关）
 │   ├── workspace/          # 工作区身份、多语言项目发现聚合、全仓语言/技术栈指纹盘点、健康检查、revision 指纹
 │   ├── contracts/          # Tier 0 确定性跨语言契约解析（OpenAPI / Protobuf / SQL DDL）与影响链接扫描（零跨模块耦合）
-│   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、切片聚类建议）
+│   ├── sarif/              # Tier 0 通用 SARIF 2.1.0 报告消费与工作区路径脱敏（零跨模块耦合）
+│   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、外部发现与死代码融合、切片聚类建议）
 │   ├── patching/           # 语言无关受控多文件补丁引擎（refactor / lock_behavior 双模式与异步语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
-│   └── verification/       # 能力感知验证策略、Typecheck / Public API / Fitness / Project Test 门禁与报告
+│   └── verification/       # 能力感知验证策略、Typecheck / Public API / Fitness / External Checks / Project Test 门禁与报告
 ├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（消费者，拥有窄端口）
 ├── adapters/
 │   ├── cli/                # 薄 CLI 入口（只做参数校验、调 workflows、格式化、退出码）
@@ -63,10 +66,11 @@ src/
 1. **全局零循环依赖**（含通过 `public.ts` 形成的隐式环）。
 2. **`shared/`** 零依赖（不得依赖 `platform/`、`modules/`、`workflows/`、`adapters/`、`composition/` 及 Node I/O）。
 3. **`modules/*/domain/`** 纯净：仅允许导入 `src/shared/`、同模块 `domain/`，以及对 `src/languages/contracts/public.ts` 做 `type-only` 导入；禁止导入 `node:fs`、`node:child_process`、`ts-morph`、`zod`、`commander`、`@modelcontextprotocol/sdk`、`platform/`、`adapters/`、`composition/` 及任何运行期契约值。
-4. **跨模块与语言包封装**：任何外部访问 `modules/<x>` 或 `languages/<x>` 只能导入对应 `public.ts`；禁止 deep import。
+4. **跨模块、语言包与集成子包封装**：任何外部访问 `modules/<x>`、`languages/<x>` 或 `integrations/<x>` 只能导入对应 `public.ts`；禁止 deep import。
 5. **层间隔离**：
-   - `platform/` 不得依赖 `modules/`、`workflows/`、`adapters/`、`composition/` 或具体语言包。
-   - `languages/contracts/` 仅允许依赖 `shared/` 与自身；`languages/registry/` 仅允许依赖 `shared/`、`languages/contracts/public.ts` 与自身；具体语言包严禁导入 `modules/`/`workflows/`/`adapters/`/`composition/` 及其他具体语言包；单语言包内部强制 `runtime/` 垫底、任意非 `runtime/` 子域互不网状互导；仅 `composition/` 允许导入具体语言包。
+   - `platform/` 不得依赖 `modules/`、`workflows/`、`adapters/`、`composition/`、`integrations/` 或具体语言包。
+   - `languages/contracts/` 仅允许依赖 `shared/` 与自身；`languages/registry/` 仅允许依赖 `shared/`、`languages/contracts/public.ts` 与自身；具体语言包严禁导入 `modules/`/`workflows/`/`adapters/`/`composition/`/`integrations/` 及其他具体语言包；单语言包内部强制 `runtime/` 垫底、任意非 `runtime/` 子域互不网状互导；仅 `composition/` 允许导入具体语言包。
+   - **`integrations/` 强隔离守卫**（`integrations-isolation`、`integrations-root-isolation`、`no-core-import-integrations`、`no-integrations-deep-import`）：`src/integrations/<pkg>/` 仅允许依赖自身、`shared/`、`platform/` 与 `languages/contracts/public.ts`；禁止跨集成子包互导或导入业务层；除 `composition/` 外全仓严禁导入 `src/integrations/`，且外部仅允许导入 `src/integrations/<pkg>/public.ts`。
    - `modules/` 之间优先通过 `workflows/` 协调；如确需依赖 `workspace/public.ts`，必须在 `ARCHITECTURE.md` 登记为单向依赖。
    - `adapters/cli` 与 `adapters/mcp` 严禁互相导入，均只能调用 `workflows/` 公开用例或 `composition/` 注入的应用接口。
    - `composition/` 是唯一允许装配具体基础设施实现的位置；任何业务模块禁止导入 `composition/`。

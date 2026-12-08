@@ -52,9 +52,10 @@ jobs:
           node dist/composition/cliEntry.js assess fixtures/messy-go-monolith --json > /dev/null
           node dist/composition/cliEntry.js plan fixtures/messy-go-monolith --json > /dev/null
           node dist/composition/cliEntry.js slice fixtures/messy-go-monolith --file internal/billing/engine.go --json > /dev/null
-          # Polyglot fixture discover & assess smoke
+          # Polyglot fixture discover & assess smoke (default + opt-in dead code)
           node dist/composition/cliEntry.js discover fixtures/polyglot-ecommerce-sample --json > /dev/null
           node dist/composition/cliEntry.js assess fixtures/polyglot-ecommerce-sample --json > /dev/null
+          node dist/composition/cliEntry.js assess fixtures/polyglot-ecommerce-sample --include-dead-code --json > /dev/null
           # Sandbox & setup dry-run smoke
           node dist/composition/cliEntry.js sandbox status . --tsconfig tsconfig.build.json --json > /dev/null
           node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null

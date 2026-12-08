@@ -1,6 +1,6 @@
-# Supported Transformations & Patching (v2.1)
+# Supported Transformations & Patching (v2.2)
 
-> 本文档定义 `fasc` v2.1（TypeScript + Python + Go）的**通用受控补丁引擎（`src/modules/patching/`）**与 **TypeScript 保守式原生 AST 原子变换引擎（`src/languages/typescript/transforms/`）**的支持/拒绝矩阵与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
+> 本文档定义 `fasc` v2.2（TypeScript + Python + Go）的**通用受控补丁引擎（`src/modules/patching/`）**与 **TypeScript 保守式原生 AST 原子变换引擎（`src/languages/typescript/transforms/`）**的支持/拒绝矩阵与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
 
 ---
 
@@ -83,6 +83,7 @@
 | `lock_behavior` 模式下试图修改非测试文件（TS 非 `*.test.*`/`tests/`；Python 非 `tests/`/`test_*.py`/`*_test.py`/`conftest.py`；Go 非 `*_test.go`） | `LOCK_BEHAVIOR_NON_TEST_FILE_FORBIDDEN` | `file` |
 | 经 `platform/fs` 原子写入失败（自动逆序本地回滚） | `FS_WRITE_FAILED` | `file`, `writtenFilesBeforeFailure`, `localRollbackWarnings?` |
 | 落盘后重读并重新解析受影响文件 AST 发现语法或 Python 缩进错误（自动逆序本地回滚） | `POST_WRITE_PARSE_FAILED` | `syntaxErrors` / `syntaxDiagnostics` (`file:line:column`) |
+| 外部工具需加载目标仓库可执行配置文件（`.dependency-cruiser.{cjs,js,mjs}` / `knip.{ts,js,mjs,cjs}`）且未携带显式 `ExecutionAuthorization` | `EXECUTABLE_CONFIG_AUTH_REQUIRED` | `toolId`, `limitations`（0 spawn 拦截并透传顶层报告） |
 
 ---
 

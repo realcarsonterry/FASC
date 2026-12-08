@@ -34,6 +34,201 @@
 | M20A | P6：全仓技术栈指纹盘点 + 多子项目混合仓聚合 + 确定性跨语言契约模块 + 跨子项目写边界防线 | 已完成 | 289 模块 0 架构违规（同步为 6 个高内聚业务模块，`modules/contracts` 零跨模块耦合）、70 文件 298 项测试全绿（+16 项新增单测与混合仓 5 项硬断言 E2E）、全局 V8 覆盖率 84.23% 行 / 91.48% 函数（`projectBoundaryGuard.ts` 98.83% 行 / 84.88% 分支 / 100% 函数）、本仓自分析 `273 files / 1524 edges / 0 cycles / 0 unknowns` 与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M20B | P7：Git 演化真实证据 + 模块级依赖拓扑聚合 + 证据驱动的架构质量与技术债体检报告 | 已完成 | 303 模块 0 架构违规（零新增跨业务模块耦合、100% 语言无关、全部新生产文件 ≤ 232 有效行）、74 文件 308 项测试全绿（+10 项新增纯领域与真实 Git 混合仓 E2E + MCP 14 工具缓存/写失效闭环）、全局 V8 覆盖率升至 84.73% 行 / 91.71% 函数（`modules/analysis/domain` 98.25% 行、`assessArchitecture.ts` 97.29% 行）、本仓 Dogfooding `assess`（`30 modules / 138 cross-module edges / 0 module cycles / 27 commits`）与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M21 | P8：Go 语言双粒度适配 + 持久化只读分析缓存 + v2.1 终版收口 | 已完成 | 322 模块 0 架构违规（`git diff --stat src/modules/{patching,sandbox,verification}/` 严格为空）、77 文件 317 项测试全绿（+9 项新增持久化缓存、Go 双粒度/验证单测与真实 Go 屎山控制平面 E2E）、全局 V8 覆盖率升至 85.09% 行 / 91.77% 函数（新增 `src/languages/go/**` 78/78/65/85 硬门槛一次过线，核心子域 80.88%–91.93% 行）、`npm pack --dry-run --json` 洁净打包 1235 文件（含 `tree-sitter-python.wasm` + `tree-sitter-go.wasm` 零测试/夹具污染）、本仓 Dogfooding `306 files / 1794 edges / 0 cycles / 0 unknowns` 与 `31 modules / 0 module cycles` 全绿 |
+| M22 | 纯结构整备、门禁调度/策略前瞻加固与全泛化变换契约 | 已完成 | 329 模块 0 架构违规（`modules/analysis/public.ts`、`adapters/mcp/` 与规则配置零改动）、79 文件 324 项测试全绿（+5 项新增单测，既有测试零削弱）、4 大高压核心文件拆解全部达标（`architectureAssessment.ts` 85 / `workOrderEnricher.ts` 189 / `candidateRunner.ts` 168 / `verificationPipeline.ts` 137 有效行）、修复 `capabilityPolicy.ts` 可选门禁不变量、跨语言泛化 `transformTypes.ts` 并锁死 TS 5 类 rename 符号、接入单所有权幂等 `Application.dispose()` |
+| M23 | 外部工具编排契约冻结（`ADR-0003`）、`integrations/` 隔离守卫与分组扩展端口 | 已完成 | 331 模块 0 架构违规（新增 4 条 `src/integrations/` 强隔离规则含顶层文件封口）、79 文件 327 项测试全绿（+3 项正负向架构/授权/12 能力矩阵测试）、冻结 `ADR-0003` 与 `externalToolTypes.ts`（168 有效行）+ 单分组 `tier1Extensions?`、扩展严格作用域隔离的 `ExecutionAuthorizationScope` 与 `isExecutableConfigAuthorized`、未提前创建 `src/platform/lsp/` 或空壳 `src/integrations/` |
+| M24 | Tier 0 通用 SARIF 2.1 消费模块与零耦合体检/规划融合 | 已完成 | 341 模块 0 架构违规（7 个业务模块彼此零直接耦合）、82 文件 333 项测试全绿（+6 项单测/融合/混合仓 CLI+MCP E2E）、全部新生产文件 ≤ 226 有效行、`modules/analysis/public.ts` 仅增量导出 4 个只读 DTO、未传 `--sarif`/`sarifPaths` 时逐字节零变化、MCP 14 工具不变且携带 `sarifPaths` 直接旁路 `readCache` 杜绝 `.gitignore` 脏读 |
+| M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
+| M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
+| M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+
+---
+
+## M27：v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口
+
+### 交付范围
+- **V8 覆盖率硬门槛扩展（`vitest.config.ts`）**：
+  - 新增 `src/modules/sarif/**`、`src/integrations/**`、`src/modules/verification/**` 三项核心目录阈值（均 `lines: 78, statements: 78, branches: 65, functions: 85`），使核心覆盖率守卫目录扩展至 **10 个**；
+  - 首次跑覆盖率暴露 `src/integrations/**` 分支覆盖率 `60.6%` 未达 `65%`，在 `tests/integrations/opengrep/opengrepCheck.test.ts` 补齐畸形 JSON、非对象根、各严重级别映射、输出截断、空 `targetFiles` 快路径与缺失工具/失败返回等真实边界与负向单测，将 `src/integrations/**` 提升至 `97.44% 行 / 95.56% 语句 / 87.88% 分支 / 100.00% 函数`。
+- **v2.2 4 场景全链路 E2E 套件（`tests/e2e/externalToolingControlPlane.e2e.test.ts`）**：
+  - **场景 1（SARIF → Assess → Plan 闭环）**：在 `fixtures/polyglot-ecommerce-sample` 临时 Git 仓验证跨语言告警融合、前置 `wo-lock-ext-*` 生成、越界/路径穿越 URI 丢弃且 0 宿主机路径泄漏、MCP 14 工具数不变及 `.gitignore` 内 SARIF 更新后 MCP `readCache` 旁路不返脏读；
+  - **场景 2（统一 `external_checks` 净新增 + 安全授权闭环）**：验证旧债平移 +20 行与复杂度改善（`18 -> 16`）0 净新增提交成功、偷加 1 条新 lint 违例拦截并 0 字节回滚、`.dependency-cruiser.cjs` 未授权 0 spawn 拦截并透传顶层 `limitations`、拔除全部外部工具诚实降级 `TOOL_NOT_AVAILABLE` 优雅提交；
+  - **场景 3（Opt-in 死代码闭环）**：验证默认 `assess` 0 死代码子进程、启用 `includeDeadCode: true` 产出 `dead_code_bloat` 且缺工具诚实记入 `limitations`；
+  - **场景 4（条件真实工具只读冒烟）**：探活本机 `oxlint` / `ruff` / `golangci-lint` 均返回 `ENOENT`（未安装），经 `it.skipIf(INSTALLED_REAL_TOOLS.length === 0)` 诚实标记为 `1 skipped`（零空断言冒充通过）。
+- **全仓静态结构与安全体检**：
+  - 全仓 343 个 `src/**/*.ts`：0 文件 > 350 有效行；M22–M26 全部 36 个新增生产文件最大 230 有效行（0 文件 > 230）；0 同行多语句压缩劣化；0 模块级可变全局 `let`；0 `public.ts` `export *`；0 宿主机绝对路径泄漏；0 向目标仓写缓存。
+- **文档、Skill 与 CI 同步**：
+  - 同步 `AGENTS.md`（补齐 `src/integrations/` 拓扑与 4 条 `depcruise` 守卫）、`ARCHITECTURE.md`（Mermaid 依赖图与实测 `depcruise` 100% 对齐，含 `modules/sarif` 与 `integrations/opengrep`，同步 12 项能力矩阵与 10 目录覆盖率门禁）、`README.md`、`.agents/skills/monolith-refactor/SKILL.md`、`docs/security-and-limitations.md`、`docs/supported-transformations.md` 与 `.github/workflows/ci.yml`。
+
+### 终版验收硬门禁记录
+| 命令 | 结果 | 真实输出摘要 |
+|---|---|---|
+| `npm run clean` | PASSED | 清理 `dist/` 成功 |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (360 modules, 2258 dependencies cruised)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm test` | PASSED | `vitest run`: 93 files passed, `363 passed \| 1 skipped (364)`（66.07s；1 skipped 为场景 4 本机无 `oxlint`/`ruff`/`golangci-lint`） |
+| `npm run test:coverage` | PASSED | 全局 `85.90%` Lines / `84.08%` Stmts / `71.20%` Branches / `92.60%` Funcs（85.47s），全部 10 核心目录门槛全绿 |
+| `npm pack --dry-run --json` | PASSED | `fasc-0.1.0.tgz`：1383 文件，打包 `865,957 B`（845.7 KB），解压 `4,477,187 B`（4.27 MB），0 禁包文件，包含 `cliEntry.js` / `mcpEntry.js` / `tree-sitter-python.wasm` / `tree-sitter-go.wasm` |
+
+### 10 核心目录 V8 覆盖率实测
+| 目录 | Lines | Statements | Branches | Functions |
+|---|---|---|---|---|
+| `src/modules/sandbox/**` | 82.23% | 82.38% | 69.80% | 92.94% |
+| `src/modules/patching/**` | 90.50% | 90.67% | 83.53% | 97.67% |
+| `src/languages/typescript/transforms/**` | 84.37% | 84.46% | 74.17% | 96.59% |
+| `src/workflows/execute-safe-step/**` | 88.63% | 87.56% | 77.96% | 94.55% |
+| `src/languages/registry/**` | 100.00% | 100.00% | 100.00% | 100.00% |
+| `src/languages/python/**` | 87.78% | 83.44% | 66.18% | 95.75% |
+| `src/languages/go/**` | 89.49% | 84.63% | 67.20% | 95.36% |
+| `src/modules/sarif/**` | 88.01% | 84.44% | 70.88% | 100.00% |
+| `src/integrations/**` | 97.44% | 95.56% | 87.88% | 100.00% |
+| `src/modules/verification/**` | 92.85% | 91.70% | 80.57% | 96.64% |
+
+### 本仓 Dogfooding 结果（`--tsconfig tsconfig.build.json`）
+- `doctor .`: `healthy`
+- `analyze .`: `343 files`, `2036 edges`（`833` runtime + `1203` type-only）, **`0 cycles`**, **`0 unknowns`**
+- `assess .`: `33 modules`, `159 cross-module edges`, **`0 module cycles`**, `29 analyzed commits`（`34 scanned` / `5 bulk skipped`）, `cyclic_architecture: 0`, `escape_hatch_erosion: 0`
+
+---
+
+## M26：Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat`
+
+### 交付范围
+- **切片 1：第 7 类可选技术债 `dead_code_bloat` 与纯领域收集器（`src/modules/analysis/domain/`）**：
+  - 在 `externalEvidenceTypes.ts`（33 有效行）新增 `DeadCodeAssessmentSummary`（消除环依赖并保持 `architectureAssessmentTypes.ts` 仅 218 有效行）；`OPTIONAL_ARCHITECTURE_DEBT_CATEGORIES` 追加 `"dead_code_bloat"`；`modules/analysis/public.ts` 仅增量具名导出 `DeadCodeAssessmentSummary`；
+  - 新建 `assessment/deadCodeCollector.ts`（203 有效行，仅对 `languages/contracts/public.ts` 做 `type-only` 导入）：按文件聚合 `DeadCodeFinding[]`，量化结合 Git 演化窗口“0 提交长期静止”信号、静态 `fanIn=0` 与文件规模生成 `dead_code_bloat` 债务项与 `whyPrioritize`；接入 `architectureAssessment.ts`（120 有效行），无输入时既有 6 类输出逐键零变化；
+  - 新增 `tests/modules/analysis/deadCodeCollector.test.ts`（2 项纯单测）。
+- **切片 2：TS `knip` 与 Go `deadcode` 只读 L2 探测器（挂载至 `tier1Extensions.deadCode`）**：
+  - **TS**：新建 `src/languages/typescript/verification/tsKnipParser.ts`（130 有效行）与 `tsDeadCodeProvider.ts`（222 有效行）：优先探测本地 `node_modules/knip/bin/knip.js` → `node_modules/.bin/knip` → `PATH`（严禁 `npx`/联网），主动拦截未授权可执行 `knip.{ts,js,mjs,cjs}` / `knip.config.{ts,js,mjs,cjs}` 配置（0 spawn 返 `EXECUTABLE_CONFIG_AUTH_REQUIRED`），正确处理 `knip --reporter json` 的 `exitCode === 0 || exitCode === 1` 正常发现输出与路径边界防逃逸脱敏；
+  - **Go**：新建 `src/languages/go/verification/goDeadCodeProvider.ts`（226 有效行）：经 `deadcode -help` 探活（过滤 WindowsApps stub），透传 `GO_ALLOWED_ENV_KEYS` 执行 `deadcode -json ./...` 并做工作区路径边界脱敏；
+  - 于 `src/languages/{typescript,go}/public.ts` 挂载 `tier1Extensions.deadCode`，新增 `tests/languages/typescript/deadCodeProvider.test.ts`（3 项）与 `tests/languages/go/deadCodeProvider.test.ts`（2 项）Mock CLI 正负向单测。
+- **切片 3：工作流、组合根、薄 CLI / MCP 接线与 `readCache` 隔离**：
+  - 新建 `src/workflows/assess-architecture/assessDeadCodeRunner.ts`（61 有效行，零 `platform/` 依赖），更新 `ports.ts` / `types.ts` / `assessArchitecture.ts`（222 有效行）与 `src/composition/createWorkflowPorts.ts`（170 有效行）：仅 `includeDeadCode === true` 时按子项目运行死代码探测，单项目缺工具/不支持/未授权局部降级记入 `limitations`（含 `TOOL_NOT_AVAILABLE` 标识）绝不中断整仓体检；
+  - CLI 新增 `assess --include-dead-code` 与 `Dead Code:` 文本摘要；MCP `assess_architecture`（工具总数保持 **14 个**不变）新增可选 `includeDeadCode?: boolean`、更新诚实分级描述，并在 `buildCanonicalCacheScope` 中归一化写入 `includeDeadCode: includeDeadCode ? true : undefined`（使省略与 `false` 共享 Tier 0 缓存、与 `true` 严格隔离）；
+  - 新增 `tests/e2e/deadCodeAssessment.e2e.test.ts`（真实 TS+Go 混合 Git 仓验证默认 0 子进程、开启后 TS 产出 `dead_code_bloat` + Go 缺工具局部降级、CLI 文本/JSON 与 MCP 14 工具 `readCache` 隔离闭环）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (360 modules, 2258 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 92 files, 359 passed（+8 项 M26 新增测试，68.50s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+
+---
+
+## M25：统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则）
+
+### 交付范围
+- **切片 1：防膨胀类型拆分、抗行号平移/去度量噪声 Diff 与统一 `external_checks` 门禁（`src/modules/verification/`）**：
+  - 新建 `domain/externalChecksTypes.ts`（82 有效行）、`domain/externalDiagnosticDiff.ts`（194 有效行）与 `gates/externalChecksGate.ts`（177 有效行）；`ArchitectureFitnessGate`（`architectureFitnessGate.ts` / `architectureFitnessDiff.ts`）零改动保持 100% 纯 Tier 0；
+  - `GATE_EXECUTION_ORDER` 将 `"external_checks"` 置于 `"architecture_fitness"` 之后、`"project_tests"` 之前；`DEFAULT_REFACTOR_VERIFICATION_POLICY.gates.external_checks = { enabled: true, required: false }`、`STANDALONE_VERIFY_POLICY.gates.external_checks = { enabled: false, required: false }`；`externalChecksProvider === undefined` 诚实返回 `skipped (TOOL_NOT_AVAILABLE)`（不返 `inconclusive`）；
+  - `capabilityPolicy.ts` 对 `required: false` 的 `external_checks` 绝不因 `requireFullToolchain: true` 升级阻断，且零污染既有 4 门禁 `degradations`；`verificationPipeline.ts` 强制将 `external_checks` 中部分工具跳过/未授权的 `details.limitations` 透传至顶层 `VerificationReport.limitations`（即使门禁因其他工具通过而呈 `passed`）；同步 `verificationSanitizer.ts` 与 `patchExecutorAdapter.ts`；
+  - 新增 `tests/modules/verification/externalChecksGate.test.ts`（6 项套件，验证 ±30 行平移、复杂度 `18 -> 16` 去数值噪声、净新增 1 条拦截并生成 `file:line:ruleId` `actionableFeedback`、缺省/全缺失不阻断、部分跳过顶层 `limitations` 透传与 `requireFullToolchain` 不误杀），既有 625 态矩阵与 `capabilityPolicy.test.ts` 零削弱全绿。
+- **切片 2：6 个只读外部检查器适配器 + 纯技术 CLI 探活原语**：
+  - 在 `src/platform/process/cliProbePrimitives.ts`（183 有效行，零业务规则）沉淀 `--version` 活体探测（过滤 WindowsApps / Microsoft Store stub）、有界子进程封装、工作区边界路径归一化与安全 JSON 解析；`src/languages/contracts/externalToolTypes.ts` 仅向 `RunExternalCheckInput` 增补可选 `readonlyLookupRoots` 保证检查器 100% 无状态；
+  - **TS**：`tsExternalCheckParsers.ts`（149 有效行）、`tsExternalLintCheck.ts`（177 有效行，`oxlint --format json` / `biome check --reporter=json`）、`tsDepcruiseCheck.ts`（216 有效行，`--no-cache`，`.json` 静默只读执行，`.cjs`/`.js`/`.mjs` 未授权 0 spawn 拒执行返 `EXECUTABLE_CONFIG_AUTH_REQUIRED`）；
+  - **Python**：`pythonRuffCheck.ts`（202 有效行，`ruff check --output-format json --no-fix --no-cache`）与 `pythonTachCheck.ts`（223 有效行，检测 `tach.toml`），复用 `pythonToolchainProbe.ts`；
+  - **Go**：`goLintCheck.ts`（194 有效行，`golangci-lint run --output.json.path stdout`，透传 `GO_ALLOWED_ENV_KEYS` 并将 `GOLANGCI_LINT_CACHE` 指向 OS 临时目录防目标仓缓存污染）；
+  - **跨语言安全**：`src/integrations/opengrep/{opengrepParser,opengrepCheck,public}.ts`（71 / 197 / 2 有效行，优先 `opengrep` 其次 `semgrep`，强制 `--json --metrics=off` 与仅跑本地规则，无本地规则即跳过严禁联网，缓存落 OS 临时目录）；
+  - 经各语言 `public.ts` 的 `tier1Extensions.externalChecks` 注册，并新增 4 组 Mock CLI 正负向测试套件（9 项用例）。
+- **切片 3：工作流采集器、双通道组合根接线与真实临时 Git 仓 E2E**：
+  - 新建 `src/workflows/execute-safe-step/externalChecksCollector.ts`（230 有效行）：统一探活与 `isExecutableConfigAuthorized` 鉴权、零工具 0ms 快路径、按 `touchedFiles` 范围收敛并透传 `readonlyLookupRoots`；更新 `ports.ts`、`preflightCheck.ts`、`baselineCapture.ts`（228 有效行）、`verificationProviderFactory.ts`（223 有效行）；
+  - `src/composition/createWorkflowPorts.ts`（167 有效行）合并语言级 `tier1Extensions?.externalChecks` 与跨语言 `src/integrations/opengrep/public.ts` 经单一窄函数 `getExternalCheckProviders(languageId)` 注入；
+  - 新增 `tests/e2e/externalChecks.e2e.test.ts`（3 项真实临时 Git 仓集成用例：旧债平移 +30 行提交成功、偷加 1 条新 lint 违例拦截并 0 字节回滚、`.cjs` 未授权 0 调用并透传 `limitations` vs 显式授权拦截回滚、零工具 0ms 优雅降级提交）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (355 modules, 2214 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 88 files, 351 passed（+18 项 M25 新增测试，62.78s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+
+---
+
+## M24：Tier 0 通用 SARIF 2.1 消费模块与零耦合体检/规划融合
+
+### 交付范围
+- **切片 1：第 7 个零跨模块耦合 Tier 0 业务模块 `src/modules/sarif/`**：
+  - 新建 `domain/sarifTypes.ts`（63 有效行）、`domain/sarifRuleClassifier.ts`（158 有效行）、`domain/sarifParser.ts`（226 有效行）、`sarifLoader.ts`（221 有效行，无未使用的 `contentDigest` 死代码）与 `public.ts`（19 有效行，显式命名导出零 `export *`）；
+  - 纯 Tier 0 零子进程解析 SARIF 2.1.0 多 `runs[]`、`rules` 元数据查表与 CWE 提取、非空 `suppressions` 跳过、确定性去重键与排序；经 `platform/fs/workspaceBoundary.ts` 强制工作区边界校验（单文件硬上限 16 MiB 防 OOM、严格 UTF-8 解码、`file://` 与相对 URI 安全归一化，越界/穿越/宿主机绝对路径/符号链接逃逸 URI 静默丢弃并仅在 `limitations` 报告脱敏计数，0 宿主机路径泄漏）；
+  - 新增 `tests/modules/sarif/sarifLoader.test.ts`（3 项正负向套件，覆盖 CodeQL/SonarQube/Opengrep/Ruff 4 种结构、越界 0 泄漏、畸形 JSON、非法 UTF-8、不支持版本、超 16 MiB 与缺失文件 `SARIF_FILE_NOT_FOUND`）。
+- **切片 2：格式无关外部发现体检融合与按文件去重工单生成（`src/modules/analysis/domain/`）**：
+  - 新建 `externalEvidenceTypes.ts`（26 有效行）、`assessment/externalFindingCollector.ts`（153 有效行）与 `externalWorkOrderBuilder.ts`（136 有效行），零依赖 `modules/sarif`；
+  - 将 `ArchitectureDebtCategory` 拆分为 `CoreArchitectureDebtCategory`（既有 6 类）与 `OptionalArchitectureDebtCategory`（`"external_finding"`），`summary.byCategory` 精确建模为 `Readonly<Record<CoreArchitectureDebtCategory, number> & Partial<Record<OptionalArchitectureDebtCategory, number>>>`，在 `exactOptionalPropertyTypes` 下仅存在外部债务项时写入 `external_finding` 键；`modules/analysis/public.ts` 保持最小公开面，仅增量导出 4 个只读 DTO 类型；`refactorPlan.ts` 仅 3 行透传；
+  - 新增 `tests/modules/analysis/externalFindings.test.ts`（2 项套件，验证同严重度告警落在高频变更 0 测试高 fanIn 文件时严格优先于低变更已测叶文件、0 测试高危文件自动前置 `wo-lock-ext-*`、同文件多告警去重为单 `wo-ext-*`，以及无外部输入时输出与 M22 逐字节一致）。
+- **切片 3：工作流窄端口、组合根、CLI/MCP 接线与混合仓 E2E**：
+  - 新建 `src/workflows/shared/sarifIngestionPort.ts`（54 有效行）隔离 `modules/sarif` 与 `modules/analysis`；在 `assess-architecture` / `plan-refactor` 透传可选 `sarifPaths`（多项目按文件归属切分防跨项目重复），经 `composition/createWorkflowPorts.ts` 注入；
+  - CLI `assess` 与 `plan` 新增可选 `--sarif <path...>`；MCP `assess_architecture` 与 `generate_refactor_plan` 新增可选 `sarifPaths?: string[]`（工具总数保持 14 个不变）；`executeCachedRead` 新增可选 `bypassCache?: boolean`，携带非空 `sarifPaths` 时直接调用 `ctx.readCache.recordBypass()`，同时持久化单项目静态快照缓存 `analysisSnapshotCache` 照常命中；
+  - 新增 `tests/e2e/sarifIntegration.e2e.test.ts`（基于 `fixtures/polyglot-ecommerce-sample` 临时 Git 仓验证 CLI `assess`/`plan --sarif`、0 测试 `wo-lock-ext-*` vs 已测 `wo-ext-*`、MCP 14 工具数不变，以及修改 `.gitignore` 内 SARIF 文件后第二次 MCP 调用直接旁路 `readCache` 反映最新告警）；同步更新 `AGENTS.md` 与 `ARCHITECTURE.md`（登记 7 个零跨模块耦合业务模块）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (341 modules, 2103 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 82 files, 333 passed（+6 项 M24 新增测试，60.91s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+
+---
+
+## M23：外部工具编排契约冻结（`ADR-0003`）、`integrations/` 隔离守卫与分组扩展端口
+
+### 交付范围
+- **切片 1：`ADR-0003` 契约冻结 + `src/integrations/` 强隔离架构守卫**：
+  - 新建 `docs/adr/ADR-0003-external-tooling-orchestration.md`：冻结 Tier 0/1 严格分离、外部检查器安全信任分级（`static_binary_data_config` vs `executable_repo_config`）与显式授权防 RCE、单门禁 `external_checks` 抗平移/去数值 Diff、`src/integrations/` 隔离边界、`LanguageTier1Extensions` 单分组端口与 v2.3 按需受管 LSP 池单所有权原则；
+  - 更新 `.dependency-cruiser.cjs`：新增 `integrations-isolation`、`integrations-root-isolation`（封口 `src/integrations/` 根目录散落文件）、`no-core-import-integrations` 与 `no-integrations-deep-import` 4 条 `error` 规则；
+  - 更新 `tests/architecture/arch-guard.test.ts`：新增真实 `depcruise` 临时工作区正负向测试，锁死业务模块/语言包/工作流导入 `src/integrations/`、组合根 deep import / 根文件导入及子包/顶层文件越权依赖。
+- **切片 2：外部检查/死代码/语义升级契约 + 12 项能力矩阵 + 严格作用域隔离授权校验**：
+  - 新建 `src/languages/contracts/portErrorTypes.ts`（22 有效行，追加 `EXECUTABLE_CONFIG_AUTH_REQUIRED` 与 `EXTERNAL_CHECK_FAILED`）与 `src/languages/contracts/externalToolTypes.ts`（168 有效行，冻结 `ExternalCheckProviderPort`、`DeadCodeProviderPort`、精简无二级会话层的 `SemanticUpgradeProviderPort` 与 `LanguageTier1Extensions`）；
+  - 更新 `src/languages/contracts/{capabilityTypes,languagePorts,public}.ts`：`CAPABILITY_IDS` 增量注册 `gate_external_checks` 与 `dead_code_analysis`（共 12 项）、`NativeTransformProviderPort.executionTier` 泛化为 `ExecutionTier`、`LanguageAdapter` 仅新增单个可选分组字段 `tier1Extensions?: LanguageTier1Extensions`、`languagePorts.ts` 瘦身至 195 有效行、`public.ts` 全量显式命名导出（零 `export *`）；
+  - 更新 `src/languages/{typescript,python,go}/public.ts`：三套 `CAPABILITY_MATRIX` 诚实登记 `gate_external_checks`（`requires_toolchain`/`tier1_exec`）与 `dead_code_analysis`（TS/Go `requires_toolchain`，Python `unsupported`）；
+  - 更新 `src/modules/verification/domain/{verificationTypes,aggregateDecision}.ts` 与 `src/modules/verification/public.ts`：扩展 `ExecutionAuthorizationScope`（`project_test_execution` / `executable_config_execution` / `project_test_and_executable_config`）与 `allowedExecutableConfigTools?`，实现严格防串权的 `isValidExecutionAuthorization` 与 `isExecutableConfigAuthorized`（`project_test_execution` 恒返回 `false`、空白名单 `[]` 恒 fail-closed）；补齐 `aggregateDecision.test.ts` 与 `languageRegistry.test.ts` 正负向测试，并同步 `ARCHITECTURE.md`。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (331 modules, 2047 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 79 files, 327 passed（+3 项 M23 新增测试，53.52s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+
+---
+
+## M22：纯结构整备、门禁调度/策略前瞻加固与全泛化变换契约
+
+### 交付范围
+- **切片 1：拆分 `architectureAssessment.ts`（零修改 `src/modules/analysis/public.ts`）**：
+  - 新建 `src/modules/analysis/domain/assessment/assessmentContext.ts`（143 有效行）：沉淀 `AssessmentIndex`、`buildAssessmentIndex`、`readFileSignals`、`computeFileEvolutionBoost`、`toSeverity`、`resolveProjects`、`isTestLikeFile`、`round2` 与 `createDebtFinding`；
+  - 新建 `src/modules/analysis/domain/assessment/structuralDebtCollectors.ts`（149 有效行）与 `debtCollectors.ts`（153 有效行）：声明 `ArchitectureDebtCollector` 策略接口与 6 类内置纯收集器，彻底消除原同行多语句/对象压缩写法；
+  - 重构 `src/modules/analysis/domain/architectureAssessment.ts`（85 有效行 ≤ 110）：作为精简协调器遍历内置收集器与可选 `options.extraCollectors`，保持逐字段/逐顺序 100% 等价输出。
+- **切片 2：拆分 `workOrderEnricher.ts`**：
+  - 新建 `src/modules/analysis/domain/workOrderScoring.ts`（168 有效行 ≤ 170）：沉淀 `DraftWorkOrder`、`EvolutionIndex`、`ScoredOrderGroup`、`WorkOrderScoringContext`、`buildEvolutionIndex`、`computeCalibratedScore`、`resolveRelatedTests`、`flattenScoredGroups` 与 `makeLockOrder`；
+  - 重构 `src/modules/analysis/domain/workOrderEnricher.ts`（189 有效行 ≤ 195）：精简为 cycle / safe / blocked 三类工单编排器并预留可选 `extraGroups?` 注入点。
+- **切片 3：拆分 `candidateRunner.ts` 与 `verificationPipeline.ts` + 修复 `capabilityPolicy.ts` 可选门禁不变量**：
+  - 新建 `src/workflows/execute-safe-step/verificationProviderFactory.ts`（209 有效行）负责有效 `VerificationPolicy`、诊断/测试端口与 `RunVerificationPipelineInput` 构造；`src/workflows/execute-safe-step/candidateRunner.ts` 瘦身至 168 有效行（≤ 170）；
+  - 新建 `src/modules/verification/gateDispatcher.ts`（118 有效行）沉淀 `RunVerificationPipelineInput`、`executeSingleGate` 与 `runGateSafely`；`src/modules/verification/verificationPipeline.ts` 瘦身至 137 有效行（≤ 155）；
+  - 修复 `src/modules/verification/domain/capabilityPolicy.ts`（180 有效行）：向 `resolveUnavailableOrUnsupportedRule` 传入 `baseRequired: effectiveBase.required`，返回 `{ enabled: true, required: params.baseRequired && strictFailClosed }`，当 `baseRequired === false` 时输出 `remains optional` 文案；于 `tests/modules/verification/capabilityPolicy.test.ts` 新增 1 项回归单测。
+- **切片 4：全泛化变换契约、TS 5 类 rename 锁死与单所有权 `Application.dispose()`**：
+  - `src/languages/contracts/transformTypes.ts`（254 有效行 ≤ 295）：`SUPPORTED_RENAME_SYMBOL_KINDS` 追加 `"struct" | "method" | "constant"`；`RefactoringErrorCode` 追加 `TOOLCHAIN_UNAVAILABLE` / `TRANSFORM_UNSUPPORTED` / `SYMLINK_ESCAPE` / `OUTSIDE_PROJECT_BOUNDARY` / `UNSAFE_DYNAMIC_USAGE`；4 处输入/计划载荷追加可选 `projectConfigPath?: WorkspacePath`（保留 `tsconfigPath` 兼容）；
+  - `src/languages/typescript/transforms/supportMatrix.ts`：将 `SUPPORTED_RENAME_KIND_SET` 锁死于 TS 专属 5 类符号常量并新增 `tests/languages/typescript/supportMatrix.test.ts`；
+  - `src/workflows/execute-safe-step/{ports,changeAdapter}.ts`：透传 `projectConfigPath` 并保留 `tsconfigPath` 兼容；
+  - `src/composition/{createApplication,cliEntry,mcpEntry}.ts`：`Application` 新增实例级幂等非抛错 `dispose(): Promise<void>` 与 `withOwnedApplication`，仅在创建方 `cliEntry.ts`/`mcpEntry.ts` 的 `try ... finally` 中确定性释放（独立 `try/catch` 绝不吞主异常，零修改 `McpApplication` 与 `adapters/mcp/server.ts`），新增 `tests/composition/applicationLifecycle.test.ts`（3 项单测）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (329 modules, 2035 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm test` | PASSED | `vitest run`: 79 files, 324 passed（+5 项新增单测，既有测试零削弱；首跑出现 1 次 Windows 既有 `projectTestGate.test.ts` 临时目录瞬时 `EPERM`，复跑 79/79 全绿，58.89s） |
 
 ---
 

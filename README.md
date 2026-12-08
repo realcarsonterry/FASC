@@ -2,25 +2,25 @@
 
 Read-only architecture analysis and conservative, rollback-safe micro-refactoring control plane for **TypeScript**, **Python**, and **Go** repositories (including polyglot multi-project workspaces), with thin **CLI** and **MCP** interfaces.
 
-## Positioning & Explicit Non-Goals (v2.1)
+## Positioning & Explicit Non-Goals (v2.2)
 
 **What `fasc` does:**
 - **Zero-execution L1 static analysis (Tier 0)** for **TypeScript** (in-process `ts-morph`), **Python** (pure JS/WASM `web-tree-sitter`, zero `node-gyp`), and **Go** (pure JS/WASM `web-tree-sitter`, package/file dual granularity):
   - Full-repo stack & contract discovery (`discover_workspace` / `fasc discover`): language ratios, framework fingerprints, `full_control_plane` vs `inventory_only` honesty, and deterministic OpenAPI / Protobuf / SQL DDL contract impact links.
-  - Evidence-driven architecture assessment (`assess_architecture` / `fasc assess`): bounded read-only Git evolution (`churn` & temporal `co-change`), module-level dependency rollup (`Ca`/`Ce`/`instability` & cross-module cycles), and 6-category prioritized tech-debt findings.
-  - Dependency graphs (`file` granularity for TS/Python, `package` granularity for Go with zero false intra-package file cycles), Tarjan SCC cycles, hotspots, surgical single-file slices (`get_refactor_slice`), line-independent `SymbolId` index (`Owner.method`), Public API snapshots, static blind spots (`ResidualUnknown`), and evolution-calibrated bottom-up refactor plans with executable `workOrders`.
-- **Rollback-safe control plane**: Applies bounded multi-file verified patches (`apply_verified_patch` with `refactor` and `lock_behavior` modes for **TypeScript**, **Python**, and **Go**) and conservative native AST transforms (`moveSymbol`, `renameSymbol` for **TypeScript**) inside an isolated temporary Git worktree protected by a cross-process file lock, verified by four hard gates (`TypeCheckGate`, `PublicApiGate`, anti-cheat `ArchitectureFitnessGate`, and opt-in `ProjectTestGate`) before fast-forward merging back to the main branch—or rolling back cleanly on failure.
+  - Evidence-driven architecture assessment (`assess_architecture` / `fasc assess`): bounded read-only Git evolution (`churn` & temporal `co-change`), module-level dependency rollup (`Ca`/`Ce`/`instability` & cross-module cycles), 6 core tech-debt categories plus optional **SARIF 2.1 external findings** (`--sarif` / `sarifPaths`, zero subprocesses) and opt-in **dead-code bloat** (`--include-dead-code` / `includeDeadCode: true` via `knip` / `deadcode`).
+  - Dependency graphs (`file` granularity for TS/Python, `package` granularity for Go with zero false intra-package file cycles), Tarjan SCC cycles, hotspots, surgical single-file slices (`get_refactor_slice`), line-independent `SymbolId` index (`Owner.method`), Public API snapshots, static blind spots (`ResidualUnknown`), and evolution-calibrated bottom-up refactor plans with executable `workOrders` (including SARIF-fused `wo-lock-ext-*` / `wo-ext-*` orders).
+- **Rollback-safe control plane**: Applies bounded multi-file verified patches (`apply_verified_patch` with `refactor` and `lock_behavior` modes for **TypeScript**, **Python**, and **Go**) and conservative native AST transforms (`moveSymbol`, `renameSymbol` for **TypeScript**) inside an isolated temporary Git worktree protected by a cross-process file lock, verified by hard gates (`TypeCheckGate`, `PublicApiGate`, anti-cheat `ArchitectureFitnessGate`, unified net-new L2 `ExternalChecksGate`, and opt-in `ProjectTestGate`) before fast-forward merging back to the main branch—or rolling back cleanly on failure.
 - **Persistent read-only snapshot cache & audit ops**: Caches serializable single-`ProjectUnit` snapshots strictly under OS state directory `<stateRoot>/cache/<repoHash>/` (never inside customer target repos), auto-bypassing dirty Git worktrees, invalidating immediately on write commits/rollbacks, and self-healing corrupt/unknown-schema files. Audit evidence (`<stateRoot>/evidence/<repoHash>/`) and crash recovery (`sandbox status` / `sandbox recover`) + non-destructive `git revert` rollback (`rollback` / `rollback_evidence`) persist cleanly across restarts.
 
 **Explicit non-goals & honest boundaries:**
 - **Declared control-plane languages only (TypeScript + Python + Go)**: Other languages are honestly marked `inventory_only` in `discover_workspace` and fail closed on write operations; Python and Go native `moveSymbol`/`renameSymbol` return `CAPABILITY_UNSUPPORTED` (use `apply_verified_patch` instead).
 - **Not an OS security sandbox**: Git worktrees and sanitized child processes provide working-tree rollback isolation, not OS-level confinement against malicious target code.
-- **No mathematical proof of zero behavior change**: Passing typechecking, Public API comparison, architecture fitness, and finite project tests provides multi-evidence confidence, not a formal proof.
-- **No implicit execution or destructive Git operations**: Never runs `npm test`, `pytest`, `unittest`, `go test`, `npm install`, `pip install`, lifecycle scripts, `git push`, or `git reset --hard` without explicit authorization.
+- **No mathematical proof of zero behavior change**: Passing typechecking, Public API comparison, architecture fitness, external checks, and finite project tests provides multi-evidence confidence, not a formal proof.
+- **No implicit execution or destructive Git operations**: Never runs `npm test`, `pytest`, `unittest`, `go test`, `npm install`, `pip install`, lifecycle scripts, executable external configs (`.dependency-cruiser.{cjs,js,mjs}`, `knip.{ts,js,mjs,cjs}`), `git push`, or `git reset --hard` without explicit authorization.
 
 ---
 
-## Three-Language Capability Matrix (Exact Code Contract)
+## Three-Language Capability Matrix (12 Capabilities — Exact Code Contract)
 
 | Capability (`CapabilityId`) | TypeScript | Python | Go | Tier & Notes |
 |---|---|---|---|---|
@@ -33,6 +33,8 @@ Read-only architecture analysis and conservative, rollback-safe micro-refactorin
 | `gate_public_api` | `supported` | `supported` | `supported` | Tier 0 AST-normalized signatures (whitespace/comment-insensitive; Go tracks uppercase-exported declarations) |
 | `gate_architecture_fitness` | `supported` | `supported` | `supported` | Tier 0 anti-cheat (escape hatches, cycles, complexity) |
 | `gate_project_tests` | `requires_toolchain` (`node`, `npm`) | `requires_toolchain` (`pytest`, `python` `unittest`) | `requires_toolchain` (`go test`) | Tier 1 explicit authorization (`--allow-exec` / `allowProjectTestExecution: true`) |
+| `gate_external_checks` | `requires_toolchain` (`oxlint`/`biome`/`depcruise`/`opengrep`) | `requires_toolchain` (`ruff`/`tach`/`opengrep`) | `requires_toolchain` (`golangci-lint`/`opengrep`) | Tier 1 net-new delta gate (executable configs require explicit authorization; missing tools degrade honestly to `TOOL_NOT_AVAILABLE`) |
+| `dead_code_analysis` | `requires_toolchain` (`knip`) | `unsupported` | `requires_toolchain` (`deadcode`) | Tier 1 opt-in (`--include-dead-code` / `includeDeadCode: true`); 0 subprocesses by default |
 
 ---
 
@@ -111,10 +113,10 @@ fasc setup --client cursor --dry-run
 | Command | Mode | Description |
 |---|---|---|
 | `discover <workspace> [--json]` | Read-only | Full-repo stack inventory (`full_control_plane` vs `inventory_only`), multi-project discovery, and OpenAPI/Protobuf/SQL contract impact links |
-| `assess <workspace> [--project <id>] [--since-days <n>] [--module-depth <n>] [--json]` | Read-only | Evidence-driven 6-category architecture & tech-debt assessment with Git churn/co-change & module dependency rollup |
+| `assess <workspace> [--project <id>] [--since-days <n>] [--module-depth <n>] [--sarif <path...>] [--include-dead-code] [--json]` | Read-only (opt-in L2 dead code) | Evidence-driven 6+2 category architecture & tech-debt assessment with Git churn/co-change, module rollup, optional Tier 0 SARIF 2.1 fusion, and opt-in dead-code bloat |
 | `doctor <workspace> [--tsconfig <path>] [--json]` | Read-only | Inspect workspace boundary, discovered TS/Python/Go projects, capability matrices, Git cleanliness, and revision fingerprint |
 | `analyze <workspace> [--project <id>] [--tsconfig <path>] [--json]` | Read-only | Compute dependency graph (`file`/`package`), Tarjan SCC cycles, hotspots, and static unknowns (single or polyglot aggregate) |
-| `plan <workspace> [--project <id>] [--tsconfig <path>] [--json]` | Read-only | Generate evolution-calibrated bottom-up refactor plan with ordered `workOrders` |
+| `plan <workspace> [--project <id>] [--tsconfig <path>] [--sarif <path...>] [--json]` | Read-only | Generate evolution-calibrated bottom-up refactor plan with ordered `workOrders` (including SARIF-fused `wo-lock-ext-*` / `wo-ext-*`) |
 | `slice <workspace> --file <path> [--project <id>] [--symbol <id>] [--max-consumers <n>] [--json]` | Read-only | Extract surgical single-file refactor slice (clusters, bottlenecks, cycle-break hints, consumers, related tests) |
 | `verify <workspace> [--project <id>] [--allow-exec] [--json]` | Read-only (opt-in test exec) | Run multi-evidence verification gates (`project_tests` requires `--allow-exec`) |
 | `refactor patch <workspace> --patch-file <json> [--project <id>] [...]` | Write (supports `--dry-run`) | Controlled multi-file patch for TS, Python & Go (`--mode refactor\|lock_behavior`, `--intent`, `--allow-exec`, `--json`) |
@@ -129,13 +131,13 @@ fasc setup --client cursor --dry-run
 | Tool | Mode | Key Parameters |
 |---|---|---|
 | `discover_workspace` | Read-only | `workspacePath` |
-| `assess_architecture` | Read-only | `workspacePath`, `projectId?`, `sinceDays?`, `moduleDepth?`, `tsconfigPath?` |
+| `assess_architecture` | Read-only (opt-in L2 dead code) | `workspacePath`, `projectId?`, `sinceDays?`, `moduleDepth?`, `sarifPaths?`, `includeDeadCode?`, `tsconfigPath?` |
 | `open_workspace` | Read-only | `workspacePath`, `tsconfigPath?` |
 | `get_dependency_summary` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `topHotspotsLimit?`, `includeEdges?` |
 | `list_symbols` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `file?`, `kind?`, `exportedOnly?`, `offset?`, `limit?` |
 | `find_references` | Read-only | `workspacePath`, `symbolId`, `projectId?`, `tsconfigPath?`, `includeDeclaration?` |
 | `list_unknowns` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `severity?`, `file?`, `offset?`, `limit?` |
-| `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?` |
+| `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `sarifPaths?`, `tsconfigPath?` |
 | `get_refactor_slice` | Read-only | `workspacePath`, `file`, `projectId?`, `symbolId?`, `maxConsumers?`, `tsconfigPath?` |
 | `apply_verified_patch` | Write (`dryRun?`) | `workspacePath`, `projectId?`, `mode?`, `intent?`, `operations`, `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `apply_safe_refactor_step` | Write (`dryRun?`, TS only) | `workspacePath`, `operation` (`moveSymbol` \| `renameSymbol`), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
@@ -149,7 +151,7 @@ An agent workflow skill matching all 14 tools and the **8-Step Control Plane SOP
 
 ## Architecture & Persistent Cache Boundaries
 
-- **6 language-agnostic business modules** (`workspace`, `contracts`, `analysis`, `patching`, `sandbox`, `verification`) + **3 isolated language packages** (`languages/typescript`, `languages/python`, `languages/go`), enforced by `dependency-cruiser` + ESLint (`npm run lint:arch && npm run lint`).
+- **7 language-agnostic business modules** (`workspace`, `contracts`, `sarif`, `analysis`, `patching`, `sandbox`, `verification`) + **3 isolated language packages** (`languages/typescript`, `languages/python`, `languages/go`) + **isolated cross-language external integrations** (`integrations/opengrep`), enforced by `dependency-cruiser` + ESLint (`npm run lint:arch && npm run lint`).
 - **Persistent read-only snapshot cache**: Stored strictly at `<stateRoot>/cache/<repoHash>/<keyHash>.json` keyed by `(workspaceId, projectId, revisionFingerprint, analyzerVersion, configFingerprintHash)` with bounded eviction (default 64 entries), automatic bypass on dirty Git worktrees, immediate invalidation after commit/rollback, and fail-closed self-healing on corrupt or unknown-schema files. Never writes cache files into target repositories.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md), [docs/security-and-limitations.md](./docs/security-and-limitations.md), [docs/supported-transformations.md](./docs/supported-transformations.md), and [docs/worktree-recovery.md](./docs/worktree-recovery.md).
