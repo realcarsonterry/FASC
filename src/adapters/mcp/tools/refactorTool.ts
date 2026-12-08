@@ -83,6 +83,7 @@ function buildStepInput(
     transform: buildTransformRequest(args),
     dryRun: args.dryRun ?? false,
     signal,
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
@@ -128,8 +129,12 @@ async function handleApplySafeRefactorStep(
   try {
     const doctorInput =
       args.tsconfigPath !== undefined
-        ? { targetPath: args.workspacePath, tsconfigPath: args.tsconfigPath }
-        : { targetPath: args.workspacePath };
+        ? {
+            targetPath: args.workspacePath,
+            tsconfigPath: args.tsconfigPath,
+            includeStackInventory: false,
+          }
+        : { targetPath: args.workspacePath, includeStackInventory: false };
 
     const doctor = await ctx.app.doctorWorkspace(doctorInput);
     if (signal?.aborted === true) {

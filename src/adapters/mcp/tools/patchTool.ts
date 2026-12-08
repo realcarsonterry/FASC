@@ -138,6 +138,7 @@ function buildStepInput(
     },
     dryRun: args.dryRun ?? false,
     signal,
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
     ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
@@ -183,8 +184,12 @@ async function handleApplyVerifiedPatch(
   try {
     const doctor = await ctx.app.doctorWorkspace(
       args.tsconfigPath !== undefined
-        ? { targetPath: args.workspacePath, tsconfigPath: args.tsconfigPath }
-        : { targetPath: args.workspacePath },
+        ? {
+            targetPath: args.workspacePath,
+            tsconfigPath: args.tsconfigPath,
+            includeStackInventory: false,
+          }
+        : { targetPath: args.workspacePath, includeStackInventory: false },
     );
     if (signal?.aborted === true) {
       return formatToolError("REQUEST_CANCELLED", "Request was cancelled before transaction start.");

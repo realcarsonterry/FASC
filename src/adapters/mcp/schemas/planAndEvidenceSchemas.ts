@@ -15,11 +15,13 @@ export const getEvidenceArgsSchema = z.strictObject({
 
 export const generateRefactorPlanWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
 });
 
 export const generateRefactorPlanArgsSchema = z.strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
 });
 
@@ -28,6 +30,7 @@ export const getRefactorSliceWireSchema = z.strictObject({
   file: z.string(),
   symbolId: z.string().optional(),
   maxConsumers: z.number().int().optional(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
 });
 
@@ -36,6 +39,7 @@ export const getRefactorSliceArgsSchema = z.strictObject({
   file: workspacePathTransformSchema,
   symbolId: nonEmptyTrimmedString("symbolId").optional(),
   maxConsumers: z.number().int().min(1).max(200).optional(),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
 });
 

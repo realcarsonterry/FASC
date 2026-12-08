@@ -15,6 +15,7 @@ import type { Result } from "../../shared/result.js";
 import { compareWorkspacePaths } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { computeWorkspaceRevision } from "./revision.js";
+import { scanWorkspaceStackInventory } from "./stackInventory.js";
 import type {
   InspectWorkspaceInput,
   WorkspaceDoctorReport,
@@ -22,6 +23,7 @@ import type {
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
   WorkspaceRevision,
+  WorkspaceStackInventory,
 } from "./types.js";
 
 function mapBoundaryError(error: FsBoundaryError): WorkspaceError {
@@ -214,6 +216,17 @@ export async function inspectWorkspace(
   }
 
   const submodulePaths = await discoverSubmodulePaths(boundary, revision);
+  let stackInventory: WorkspaceStackInventory | undefined;
+  let unmanagedPaths: readonly WorkspacePath[] = [];
+  if (input.includeStackInventory === true) {
+    const inventoryResult = scanWorkspaceStackInventory(boundary, projects);
+    if (!inventoryResult.ok) {
+      return inventoryResult;
+    }
+    stackInventory = inventoryResult.value;
+    unmanagedPaths = inventoryResult.value.unmanagedPaths;
+  }
+
   const checks: readonly WorkspaceHealthCheck[] = [
     {
       id: "workspace_root",
@@ -229,10 +242,11 @@ export async function inspectWorkspace(
       workspaceId: deriveWorkspaceId(boundary.canonicalRoot),
       name: boundary.rootName,
       projects,
-      unmanagedPaths: [],
+      unmanagedPaths,
       tsconfigPath: projectTransitionalTsconfigPath(projects),
       revision,
       submodulePaths,
+      ...(stackInventory !== undefined ? { stackInventory } : {}),
     },
     status: deriveOverallStatus(checks),
     checks,

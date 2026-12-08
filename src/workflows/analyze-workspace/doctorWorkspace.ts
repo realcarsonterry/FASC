@@ -8,10 +8,11 @@ export async function runDoctorWorkspace(
   ports: WorkspaceDoctorPort,
   input: DoctorWorkspaceInput,
 ): Promise<Result<WorkspaceDoctorReport, WorkflowError>> {
-  const inspectInput =
-    input.tsconfigPath !== undefined
-      ? { targetPath: input.targetPath, tsconfigPath: input.tsconfigPath }
-      : { targetPath: input.targetPath };
+  const inspectInput = {
+    targetPath: input.targetPath,
+    includeStackInventory: input.includeStackInventory ?? true,
+    ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+  };
 
   const result = await ports.inspectWorkspace(inspectInput);
   if (!result.ok) {

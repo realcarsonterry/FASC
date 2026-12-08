@@ -7,11 +7,14 @@ import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
+  runDiscoverWorkspace,
   runDoctorWorkspace,
 } from "../workflows/analyze-workspace/index.js";
 import type {
   AnalyzeWorkspaceInput,
   AnalyzeWorkspaceReport,
+  DiscoverWorkspaceInput,
+  DiscoverWorkspaceReport,
   DoctorWorkspaceInput,
   WorkflowError,
   WorkspaceDoctorReport,
@@ -94,6 +97,9 @@ export interface Application {
   doctorWorkspace(
     input: DoctorWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  discoverWorkspace(
+    input: DiscoverWorkspaceInput,
+  ): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
@@ -144,6 +150,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
 
   return {
     doctorWorkspace: (input) => runDoctorWorkspace(ports.analyzePorts, input),
+    discoverWorkspace: (input) => runDiscoverWorkspace(ports.analyzePorts, input),
     analyzeWorkspace: (input) => runAnalyzeWorkspace(ports.analyzePorts, input),
     listSymbols: (input) => runListSymbols(ports.inspectSymbolsPorts, input),
     findReferences: (input) => runFindReferences(ports.inspectSymbolsPorts, input),

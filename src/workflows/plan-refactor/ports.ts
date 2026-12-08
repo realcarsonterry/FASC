@@ -7,6 +7,11 @@ import type {
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
 import type {
+  ContractDiscoveryReport,
+  ContractError,
+  DiscoverContractsInput,
+} from "../../modules/contracts/public.js";
+import type {
   InspectWorkspaceInput,
   WorkspaceDoctorReport,
   WorkspaceError,
@@ -24,6 +29,9 @@ export interface PlanWorkspaceDoctorPort {
   inspectWorkspace(
     input: InspectWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>>;
+  discoverContracts?(
+    input: DiscoverContractsInput,
+  ): Promise<Result<ContractDiscoveryReport, ContractError>>;
 }
 
 export interface PlanAnalysisSessionPort {

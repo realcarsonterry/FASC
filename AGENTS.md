@@ -36,8 +36,9 @@ src/
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 │   └── python/             # Python 语言包（P4 已交付 L1 只读事实分析：runtime/ + detector/ + analysis/；L2 验证与写后校验留待 P5）
-├── modules/                # 5 个高内聚业务模块（仅允许通过 public.ts 跨模块访问；全语言无关）
-│   ├── workspace/          # 工作区身份、多语言项目发现聚合、健康检查、revision 指纹
+├── modules/                # 6 个高内聚业务模块（仅允许通过 public.ts 跨模块访问；全语言无关）
+│   ├── workspace/          # 工作区身份、多语言项目发现聚合、全仓语言/技术栈指纹盘点、健康检查、revision 指纹
+│   ├── contracts/          # Tier 0 确定性跨语言契约解析（OpenAPI / Protobuf / SQL DDL）与影响链接扫描（零跨模块耦合）
 │   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、切片聚类建议）
 │   ├── patching/           # 语言无关受控多文件补丁引擎（refactor / lock_behavior 双模式与异步语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点

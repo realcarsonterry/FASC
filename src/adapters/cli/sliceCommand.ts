@@ -13,6 +13,7 @@ function parseSliceArgs(
     readonly file?: unknown;
     readonly symbol?: unknown;
     readonly maxConsumers?: unknown;
+    readonly project?: unknown;
     readonly tsconfig?: unknown;
     readonly json?: unknown;
   },
@@ -33,6 +34,7 @@ function parseSliceArgs(
     file: rawOptions.file,
     symbol: rawOptions.symbol,
     maxConsumers: parsedMax,
+    project: rawOptions.project,
     tsconfig: rawOptions.tsconfig,
     json: Boolean(rawOptions.json),
   });
@@ -52,6 +54,7 @@ async function handleSlice(
     readonly file?: string;
     readonly symbol?: string;
     readonly maxConsumers?: string;
+    readonly project?: string;
     readonly tsconfig?: string;
     readonly json?: boolean;
   },
@@ -64,6 +67,7 @@ async function handleSlice(
   const input: GetRefactorSliceWorkflowInput = {
     targetPath: args.workspace,
     file: args.file,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.symbol !== undefined ? { symbolId: args.symbol } : {}),
     ...(args.maxConsumers !== undefined ? { maxConsumers: args.maxConsumers } : {}),
@@ -92,6 +96,7 @@ export function registerSliceCommand(
     .requiredOption("--file <path>", "Workspace-relative POSIX path to target TypeScript file")
     .option("--symbol <id>", "Optional SymbolId within the target file to focus external consumers")
     .option("--max-consumers <n>", "Maximum external consumers to include (1..200, default 50)")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--json", "Output JSON report")
     .action(
@@ -101,6 +106,7 @@ export function registerSliceCommand(
           file?: string;
           symbol?: string;
           maxConsumers?: string;
+          project?: string;
           tsconfig?: string;
           json?: boolean;
         },

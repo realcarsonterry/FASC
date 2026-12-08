@@ -1,0 +1,11 @@
+{
+  "name": "polyglot-ecommerce-frontend",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/orderClient.test.mjs"
+  },
+  "dependencies": {
+    "react": "^19.0.0"
+  }
+}

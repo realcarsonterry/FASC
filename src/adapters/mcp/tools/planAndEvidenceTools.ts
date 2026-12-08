@@ -32,13 +32,15 @@ async function handleGenerateRefactorPlan(
   const args = parsed.data;
 
   try {
-    const planInput =
-      args.tsconfigPath !== undefined
-        ? { targetPath: args.workspacePath, tsconfigPath: args.tsconfigPath }
-        : { targetPath: args.workspacePath };
+    const planInput = {
+      targetPath: args.workspacePath,
+      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+      ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+    };
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: args.workspacePath,
+      projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope: "planRefactor",
       signal,
@@ -130,12 +132,14 @@ async function handleGetRefactorSlice(
       targetPath: args.workspacePath,
       file: args.file,
       maxConsumers: effectiveMaxConsumers,
+      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
       ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
       ...(args.symbolId !== undefined ? { symbolId: args.symbolId } : {}),
     };
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: args.workspacePath,
+      projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope,
       signal,

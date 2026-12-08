@@ -63,8 +63,10 @@ function resolveEntryFiles(
     return ok(resolved);
   }
 
+  const lastSlash = managedProject.tsconfigPath.lastIndexOf("/");
+  const projectPrefix = lastSlash > 0 ? `${managedProject.tsconfigPath.slice(0, lastSlash)}/` : "";
   for (const candidate of DEFAULT_ENTRY_CANDIDATES) {
-    const parsed = createWorkspacePath(candidate);
+    const parsed = createWorkspacePath(`${projectPrefix}${candidate}`);
     if (!parsed.ok) {
       continue;
     }

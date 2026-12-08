@@ -1,6 +1,7 @@
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import { runMultiProjectAnalyze } from "./multiProjectAnalyzer.js";
 import type { AnalysisSessionPort, AnalyzeWorkspacePorts } from "./ports.js";
 import type {
   AnalyzeWorkspaceInput,
@@ -47,6 +48,14 @@ export async function runAnalyzeWorkspace(
   }
 
   const doctorReport = workspaceResult.value;
+  if (
+    input.projectId === undefined &&
+    input.tsconfigPath === undefined &&
+    doctorReport.descriptor.projects.length >= 2
+  ) {
+    return runMultiProjectAnalyze(ports, input, doctorReport);
+  }
+
   const projectResult = resolveProjectUnit(
     doctorReport.descriptor.projects,
     {
@@ -80,6 +89,7 @@ export async function runAnalyzeWorkspace(
 
   return ok({
     schemaVersion: "1.0",
+    projectScope: "single",
     workspace: doctorReport.descriptor,
     health: {
       status: doctorReport.status,

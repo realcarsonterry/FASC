@@ -2,6 +2,8 @@ import type { Result } from "../../shared/result.js";
 import type {
   AnalyzeWorkspaceInput,
   AnalyzeWorkspaceReport,
+  DiscoverWorkspaceInput,
+  DiscoverWorkspaceReport,
   DoctorWorkspaceInput,
   WorkflowError,
   WorkspaceDoctorReport,
@@ -55,6 +57,9 @@ export interface McpApplication {
   doctorWorkspace(
     input: DoctorWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  discoverWorkspace(
+    input: DiscoverWorkspaceInput,
+  ): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;
   analyzeWorkspace(
     input: AnalyzeWorkspaceInput,
   ): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;

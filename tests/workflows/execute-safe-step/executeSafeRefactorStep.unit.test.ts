@@ -382,6 +382,7 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
                 metaprogramming: 0,
                 type_bypass: 0,
                 unsupported_syntax: 0,
+                cross_language_boundary: 0,
                 eval_call: 0,
                 new_function: 0,
                 unresolved_import: 0,

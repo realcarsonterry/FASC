@@ -6,6 +6,7 @@ import {
   compareProjectUnitIds,
   createProjectRootPath,
   formatProjectUnitId,
+  joinProjectRelativePath,
 } from "../../../shared/languageId.js";
 import type { ProjectRootPath } from "../../../shared/languageId.js";
 import { err, ok } from "../../../shared/result.js";
@@ -47,12 +48,46 @@ function buildDisplayName(rootPath: ProjectRootPath, projectName: string | null)
   return projectName !== null ? `Python (${projectName} @ ${location})` : `Python (${location})`;
 }
 
+function buildDegradedPyprojectUnit(
+  rootPath: ProjectRootPath,
+): Result<ProjectUnitDescriptor, LanguagePortError> {
+  const projectIdResult = formatProjectUnitId({
+    languageId: PYTHON_LANGUAGE_ID,
+    rootPath,
+  });
+  if (!projectIdResult.ok) {
+    return err(
+      makePortError(
+        "PROJECT_DETECTION_FAILED",
+        projectIdResult.error.message,
+        projectIdResult.error.code,
+      ),
+    );
+  }
+  const joined = joinProjectRelativePath(rootPath, "pyproject.toml");
+  const configFiles: readonly WorkspacePath[] = joined.ok ? [joined.value] : [];
+  return ok({
+    projectId: projectIdResult.value,
+    language: PYTHON_LANGUAGE_ID,
+    ecosystem: "python",
+    displayName: buildDisplayName(rootPath, null),
+    rootPath,
+    configFiles,
+    sourceRoots: [rootPath],
+    manifestPath: configFiles[0] ?? null,
+    graphGranularity: "file",
+  });
+}
+
 function buildUnitFromRoot(
   boundary: WorkspaceBoundary,
   rootPath: ProjectRootPath,
 ): Result<ProjectUnitDescriptor | null, LanguagePortError> {
   const inspected = inspectPythonProjectConfig(boundary, rootPath);
   if (!inspected.ok) {
+    if (inspected.error.code === "INVALID_PYPROJECT_TOML") {
+      return buildDegradedPyprojectUnit(rootPath);
+    }
     return err(
       makePortError(
         "PROJECT_DETECTION_FAILED",

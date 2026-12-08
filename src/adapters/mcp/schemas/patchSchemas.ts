@@ -55,6 +55,7 @@ const patchApprovalRecordWireSchema = z.strictObject({
 
 export const applyVerifiedPatchWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   mode: z.enum(PATCH_EXECUTION_MODES).optional(),
   intent: z.enum(PATCH_INTENTS).optional(),
@@ -161,6 +162,7 @@ const patchApprovalRecordStrictSchema = z.strictObject({
 
 export const applyVerifiedPatchArgsSchema = z.strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   mode: z.enum(PATCH_EXECUTION_MODES).optional(),
   intent: z.enum(PATCH_INTENTS).optional(),

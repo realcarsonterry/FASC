@@ -1,5 +1,6 @@
 import type {
   AnalyzeWorkspaceReport,
+  DiscoverWorkspaceReport,
   WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
 
@@ -75,6 +76,44 @@ export function formatAnalyzeReportText(report: AnalyzeWorkspaceReport): string 
   }
 
   appendUnknownsSection(lines, report);
+  return `${lines.join("\n")}\n`;
+}
+
+export function formatDiscoverReportText(report: DiscoverWorkspaceReport): string {
+  const lines: string[] = [
+    `Workspace: ${report.workspace.name} (${report.workspace.workspaceId})`,
+    `Health: ${report.health.status} | Projects: ${String(report.projects.length)} | Contracts: ${String(report.contracts.assets.length)}`,
+    `Scanned Files: ${String(report.stackInventory.totalFiles)}`,
+  ];
+  if (report.projects.length > 0) {
+    lines.push("Project Units:");
+    for (const unit of report.projects) {
+      lines.push(`  - ${unit.projectId} [${unit.language}] root=${unit.rootPath}`);
+    }
+  }
+  if (report.stackInventory.languages.length > 0) {
+    lines.push("Languages:");
+    for (const lang of report.stackInventory.languages.slice(0, 10)) {
+      lines.push(
+        `  - ${lang.displayName}: ${String(lang.fileCount)} files (${(lang.ratio * 100).toFixed(1)}%, ${lang.supportLevel})`,
+      );
+    }
+  }
+  if (report.stackInventory.frameworks.length > 0) {
+    lines.push("Stack Fingerprints:");
+    for (const fw of report.stackInventory.frameworks) {
+      lines.push(`  - ${fw.name} (${fw.category}, ${fw.supportLevel}) via ${fw.evidenceFile}`);
+    }
+  }
+  if (report.contracts.assets.length > 0) {
+    lines.push("Contracts:");
+    for (const asset of report.contracts.assets) {
+      lines.push(`  - [${asset.kind}] ${asset.path} (${String(asset.symbols.length)} symbols)`);
+    }
+  }
+  if (report.unmanagedPaths.length > 0) {
+    lines.push(`Unmanaged Paths: ${report.unmanagedPaths.join(", ")}`);
+  }
   return `${lines.join("\n")}\n`;
 }
 

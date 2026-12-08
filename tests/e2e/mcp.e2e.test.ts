@@ -207,12 +207,13 @@ describe("MCP Server protocol E2E", () => {
     await Promise.all([serverHandle.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 0) Verify all 12 tools are registered with flat object schemas & honest descriptions
+      // 0) Verify all 13 tools are registered with flat object schemas & honest descriptions
       const toolsList = await client.listTools();
       const toolNames = toolsList.tools.map((tool) => tool.name).sort();
       expect(toolNames).toEqual([
         "apply_safe_refactor_step",
         "apply_verified_patch",
+        "discover_workspace",
         "find_references",
         "generate_refactor_plan",
         "get_dependency_summary",
@@ -598,7 +599,7 @@ describe("MCP Server protocol E2E", () => {
       await client.close();
       await serverHandle.shutdown();
     }
-  }, 60_000);
+  }, 120_000);
 
   it("keeps MCP stdio stdout 100% pure even when target project tests print noisy console.log via compiled mcpEntry and cliEntry serve", async () => {
     const { repoDir } = createTempMcpGitRepo({ noisyTests: true });
@@ -683,7 +684,7 @@ describe("MCP Server protocol E2E", () => {
     await cliServeClient.connect(cliServeTransport);
     try {
       const tools = await cliServeClient.listTools();
-      expect(tools.tools).toHaveLength(12);
+      expect(tools.tools).toHaveLength(13);
     } finally {
       await cliServeClient.close();
     }

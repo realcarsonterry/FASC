@@ -67,6 +67,7 @@ export const patchCliOptionsSchema = z
   .object({
     workspace: z.string().trim().min(1, "Workspace path must be non-empty."),
     patchFile: z.string().trim().min(1, "--patch-file must be a non-empty path."),
+    project: z.string().trim().min(1).optional(),
     tsconfig: z.string().trim().min(1).optional(),
     mode: z.enum(PATCH_MODES).optional(),
     intent: z.enum(PATCH_INTENTS).optional(),

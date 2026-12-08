@@ -8,6 +8,11 @@ import type {
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
 import type {
+  ContractDiscoveryReport,
+  ContractError,
+  DiscoverContractsInput,
+} from "../../modules/contracts/public.js";
+import type {
   InspectWorkspaceInput,
   WorkspaceDoctorReport,
   WorkspaceError,
@@ -25,6 +30,9 @@ export interface WorkspaceDoctorPort {
     input: InspectWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>>;
   listCapabilityMatrices?(): readonly LanguageCapabilityMatrix[];
+  discoverContracts?(
+    input: DiscoverContractsInput,
+  ): Promise<Result<ContractDiscoveryReport, ContractError>>;
 }
 
 export interface AnalysisSessionPort {

@@ -1,16 +1,12 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import { buildRefactorPlan } from "../../modules/analysis/public.js";
-import type {
-  AnalysisError,
-  ArchitectureFitnessSnapshot,
-  DependencyGraphReport,
-  TypeDiagnosticsReport,
-  UnknownScanReport,
-} from "../../modules/analysis/public.js";
+import type { AnalysisError, TypeDiagnosticsReport } from "../../modules/analysis/public.js";
+import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
-import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import { runMultiProjectPlan } from "./multiProjectPlanner.js";
+import type { PlanSnapshotData } from "./multiProjectPlanner.js";
 import type { PlanAnalysisSessionPort, PlanRefactorPorts } from "./ports.js";
 import type {
   PlanRefactorInput,
@@ -18,27 +14,12 @@ import type {
   PlanWorkflowError,
 } from "./types.js";
 
-interface PlanSnapshot {
-  readonly dependencyGraph: DependencyGraphReport;
-  readonly unknowns: UnknownScanReport;
-  readonly diagnostics: TypeDiagnosticsReport;
-  readonly architectureFitness: ArchitectureFitnessSnapshot;
-  readonly relatedTestFilesByFile: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
-  readonly extraLimitations: readonly string[];
-}
-
 function buildEmptyExternalDiagnostics(projectUnit: ProjectUnitDescriptor): TypeDiagnosticsReport {
   return {
     languageId: projectUnit.language,
     projectId: projectUnit.projectId,
     analyzer: { name: projectUnit.language, version: "external-not-run" },
-    summary: {
-      total: 0,
-      errorCount: 0,
-      warningCount: 0,
-      suggestionCount: 0,
-      messageCount: 0,
-    },
+    summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
     diagnostics: [],
   };
 }
@@ -46,7 +27,7 @@ function buildEmptyExternalDiagnostics(projectUnit: ProjectUnitDescriptor): Type
 async function capturePlanSnapshot(
   session: PlanAnalysisSessionPort,
   projectUnit: ProjectUnitDescriptor,
-): Promise<Result<PlanSnapshot, AnalysisError>> {
+): Promise<Result<PlanSnapshotData, AnalysisError>> {
   const graphResult = await session.analyzeDependencyGraph();
   if (!graphResult.ok) return graphResult;
   const unknownsResult = await session.scanUnknowns();
@@ -103,28 +84,16 @@ async function executeWithManagedSession<T>(
     try {
       await session.dispose();
     } catch (disposeError: unknown) {
-      if (!hasPrimaryError) {
-        throw disposeError;
-      }
+      if (!hasPrimaryError) throw disposeError;
     }
   }
 }
 
-export async function runPlanRefactor(
+async function runSingleProjectPlan(
   ports: PlanRefactorPorts,
   input: PlanRefactorInput,
+  doctorReport: WorkspaceDoctorReport,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
-  const inspectInput =
-    input.tsconfigPath !== undefined
-      ? { targetPath: input.targetPath, tsconfigPath: input.tsconfigPath }
-      : { targetPath: input.targetPath };
-
-  const workspaceResult = await ports.inspectWorkspace(inspectInput);
-  if (!workspaceResult.ok) {
-    return err({ code: workspaceResult.error.code, message: workspaceResult.error.message });
-  }
-
-  const doctorReport = workspaceResult.value;
   const projectResult = resolveProjectUnit(
     doctorReport.descriptor.projects,
     {
@@ -162,24 +131,44 @@ export async function runPlanRefactor(
   });
 
   const limitations = [
-    ...new Set([
-      ...snapshot.unknowns.limitations,
-      ...plan.limitations,
-      ...snapshot.extraLimitations,
-    ]),
+    ...new Set([...snapshot.unknowns.limitations, ...plan.limitations, ...snapshot.extraLimitations]),
   ];
 
   return ok({
     schemaVersion: "1.0",
+    projectScope: "single",
     workspace: doctorReport.descriptor,
-    health: {
-      status: doctorReport.status,
-      checks: doctorReport.checks,
-    },
+    health: { status: doctorReport.status, checks: doctorReport.checks },
     dependencyGraphSummary: snapshot.dependencyGraph.summary,
     unknownsSummary: snapshot.unknowns.summary,
     diagnostics: snapshot.diagnostics,
     plan,
     limitations,
   });
+}
+
+export async function runPlanRefactor(
+  ports: PlanRefactorPorts,
+  input: PlanRefactorInput,
+): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
+  const inspectInput =
+    input.tsconfigPath !== undefined
+      ? { targetPath: input.targetPath, tsconfigPath: input.tsconfigPath }
+      : { targetPath: input.targetPath };
+
+  const workspaceResult = await ports.inspectWorkspace(inspectInput);
+  if (!workspaceResult.ok) {
+    return err({ code: workspaceResult.error.code, message: workspaceResult.error.message });
+  }
+
+  const doctorReport = workspaceResult.value;
+  if (
+    input.projectId === undefined &&
+    input.tsconfigPath === undefined &&
+    doctorReport.descriptor.projects.length >= 2
+  ) {
+    return runMultiProjectPlan(ports, input, doctorReport, capturePlanSnapshot);
+  }
+
+  return runSingleProjectPlan(ports, input, doctorReport);
 }

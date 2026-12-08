@@ -43,6 +43,7 @@ async function handleListSymbols(
     });
     const input = {
       targetPath: args.workspacePath,
+      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
       ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
       ...(args.file !== undefined ? { file: args.file } : {}),
       ...(args.kind !== undefined ? { kind: args.kind } : {}),
@@ -53,6 +54,7 @@ async function handleListSymbols(
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: args.workspacePath,
+      projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope,
       signal,
@@ -93,6 +95,7 @@ async function handleFindReferences(
     const input = {
       targetPath: args.workspacePath,
       symbolId: args.symbolId,
+      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
       ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
       ...(args.includeDeclaration !== undefined
         ? { includeDeclaration: args.includeDeclaration }
@@ -101,6 +104,7 @@ async function handleFindReferences(
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: args.workspacePath,
+      projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope,
       signal,
@@ -167,13 +171,15 @@ async function handleListUnknowns(
   const args = parsed.data;
 
   try {
-    const analyzeInput =
-      args.tsconfigPath !== undefined
-        ? { targetPath: args.workspacePath, tsconfigPath: args.tsconfigPath }
-        : { targetPath: args.workspacePath };
+    const analyzeInput = {
+      targetPath: args.workspacePath,
+      ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+      ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+    };
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: args.workspacePath,
+      projectId: args.projectId,
       tsconfigPath: args.tsconfigPath,
       scope: "analyzeWorkspace",
       signal,

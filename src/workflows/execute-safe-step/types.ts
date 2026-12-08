@@ -108,6 +108,8 @@ export interface ExecuteSafeRefactorStepInput {
 export type WorkflowSpecificRefactorErrorCode =
   | ProjectUnitResolutionErrorCode
   | "CAPABILITY_UNSUPPORTED"
+  | "CROSS_PROJECT_PATCH_BLOCKED"
+  | "CONTRACT_IMPACT_WARNING"
   | "GIT_REQUIRED_FOR_TRANSACTION"
   | "SUBDIRECTORY_WORKSPACE_UNSUPPORTED"
   | "SUBMODULE_BOUNDARY_UNSUPPORTED"

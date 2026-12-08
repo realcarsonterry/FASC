@@ -11,6 +11,7 @@ import type {
   RefactoringChangeAdapter,
 } from "./changeAdapter.js";
 import type { ExecuteSafeRefactorPorts } from "./ports.js";
+import { runProjectBoundaryGuard } from "./projectBoundaryGuard.js";
 import type { ExecuteSafeRefactorStepInput, SafeRefactorFailureDetail } from "./types.js";
 
 export type PreflightResult =
@@ -31,6 +32,20 @@ export type PreflightResult =
       readonly approvals: readonly ApprovalVerificationSummary[];
       readonly limitations: readonly string[];
       readonly failure: SafeRefactorFailureDetail;
+    };
+
+type WorkspaceValidationOutcome =
+  | {
+      readonly ok: true;
+      readonly workspace: WorkspaceDescriptor;
+      readonly projectUnit: ProjectUnitDescriptor;
+      readonly contractLimitations: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly workspace: WorkspaceDescriptor | null;
+      readonly failure: SafeRefactorFailureDetail;
+      readonly limitations: readonly string[];
     };
 
 function validateWorkspaceRevision(
@@ -73,18 +88,7 @@ function validateWorkspaceRevision(
 async function inspectAndValidateWorkspace(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
-): Promise<
-  | {
-      readonly ok: true;
-      readonly workspace: WorkspaceDescriptor;
-      readonly projectUnit: ProjectUnitDescriptor;
-    }
-  | {
-      readonly ok: false;
-      readonly workspace: WorkspaceDescriptor | null;
-      readonly failure: SafeRefactorFailureDetail;
-    }
-> {
+): Promise<WorkspaceValidationOutcome> {
   const inspectResult = await ports.inspectWorkspace(
     input.tsconfigPath !== undefined
       ? { targetPath: input.targetPath, tsconfigPath: input.tsconfigPath }
@@ -95,14 +99,21 @@ async function inspectAndValidateWorkspace(
       ok: false,
       workspace: null,
       failure: { code: inspectResult.error.code, message: inspectResult.error.message },
+      limitations: [],
     };
   }
 
   const workspace = inspectResult.value.descriptor;
+  const guard = await runProjectBoundaryGuard(ports, input, workspace.projects);
+  if (!guard.ok) {
+    return { ok: false, workspace, failure: guard.failure, limitations: guard.contractLimitations };
+  }
+
+  const effectiveProjectId = input.projectId ?? guard.resolvedProjectId;
   const projectResult = resolveProjectUnit(
     workspace.projects,
     {
-      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(effectiveProjectId !== undefined ? { projectId: effectiveProjectId } : {}),
       ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
     },
     { fallbackEmptyToTsconfigNotFound: ports.fallbackEmptyToTsconfigNotFound ?? true },
@@ -112,15 +123,21 @@ async function inspectAndValidateWorkspace(
       ok: false,
       workspace,
       failure: { code: projectResult.error.code, message: projectResult.error.message },
+      limitations: guard.contractLimitations,
     };
   }
 
   const revisionFailure = validateWorkspaceRevision(workspace, input);
   if (revisionFailure !== null) {
-    return { ok: false, workspace, failure: revisionFailure };
+    return { ok: false, workspace, failure: revisionFailure, limitations: guard.contractLimitations };
   }
 
-  return { ok: true, workspace, projectUnit: projectResult.value };
+  return {
+    ok: true,
+    workspace,
+    projectUnit: projectResult.value,
+    contractLimitations: guard.contractLimitations,
+  };
 }
 
 function findSubmoduleBoundaryViolation(
@@ -150,6 +167,7 @@ function buildBlockedPreflight(
   workspace: WorkspaceDescriptor | null,
   step: PreparedChangeStep | null,
   failure: SafeRefactorFailureDetail,
+  limitations: readonly string[] = [],
 ): PreflightResult {
   return {
     ok: false,
@@ -157,7 +175,7 @@ function buildBlockedPreflight(
     workspace,
     step,
     approvals: [],
-    limitations: [],
+    limitations,
     failure,
   };
 }
@@ -170,12 +188,17 @@ export async function runPreflightCheck(
 ): Promise<PreflightResult> {
   const validated = await inspectAndValidateWorkspace(ports, input);
   if (!validated.ok) {
-    return buildBlockedPreflight(validated.workspace, null, validated.failure);
+    return buildBlockedPreflight(validated.workspace, null, validated.failure, validated.limitations);
   }
 
   const prepared = await changeAdapter.prepare(input, validated.projectUnit);
   if (!prepared.ok) {
-    return buildBlockedPreflight(validated.workspace, null, prepared.error);
+    return buildBlockedPreflight(
+      validated.workspace,
+      null,
+      prepared.error,
+      validated.contractLimitations,
+    );
   }
 
   const submoduleViolation = findSubmoduleBoundaryViolation(
@@ -183,7 +206,12 @@ export async function runPreflightCheck(
     validated.workspace.submodulePaths,
   );
   if (submoduleViolation !== null) {
-    return buildBlockedPreflight(validated.workspace, prepared.value.step, submoduleViolation);
+    return buildBlockedPreflight(
+      validated.workspace,
+      prepared.value.step,
+      submoduleViolation,
+      validated.contractLimitations,
+    );
   }
 
   const inspection = await inspectMainWorkspaceInSingleSession(
@@ -194,13 +222,12 @@ export async function runPreflightCheck(
       step: prepared.value.step,
       approvals: input.approvals ?? [],
       dryRun: input.dryRun === true,
-      ...(input.publicApiEntryFiles !== undefined
-        ? { publicApiEntryFiles: input.publicApiEntryFiles }
-        : {}),
+      ...(input.publicApiEntryFiles !== undefined ? { publicApiEntryFiles: input.publicApiEntryFiles } : {}),
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
     },
     cleanupDiagnostics,
   );
+  const mergedLimitations = [...new Set([...validated.contractLimitations, ...inspection.limitations])];
   if (!inspection.ok) {
     return {
       ok: false,
@@ -208,7 +235,7 @@ export async function runPreflightCheck(
       workspace: validated.workspace,
       step: prepared.value.step,
       approvals: inspection.approvals,
-      limitations: inspection.limitations,
+      limitations: mergedLimitations,
       failure: inspection.failure,
     };
   }
@@ -219,7 +246,7 @@ export async function runPreflightCheck(
     projectUnit: validated.projectUnit,
     execution: prepared.value,
     approvals: inspection.approvals,
-    limitations: inspection.limitations,
+    limitations: mergedLimitations,
     baseline: inspection.baseline,
   };
 }

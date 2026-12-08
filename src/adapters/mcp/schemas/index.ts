@@ -44,6 +44,8 @@ export type {
 export {
   dependencySummaryArgsSchema,
   dependencySummaryWireSchema,
+  discoverWorkspaceArgsSchema,
+  discoverWorkspaceWireSchema,
   listUnknownsArgsSchema,
   listUnknownsWireSchema,
   openWorkspaceArgsSchema,
@@ -51,6 +53,7 @@ export {
 } from "./workspaceSchemas.js";
 export type {
   DependencySummaryArgs,
+  DiscoverWorkspaceArgs,
   ListUnknownsArgs,
   OpenWorkspaceArgs,
 } from "./workspaceSchemas.js";

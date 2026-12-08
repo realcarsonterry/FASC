@@ -10,4 +10,6 @@ export type {
   PlanRefactorReport,
   PlanWorkflowError,
   PlanWorkflowErrorCode,
+  ProjectUnitPlanEntry,
+  WorkspacePlanSummary,
 } from "./types.js";

@@ -10,6 +10,8 @@ import {
 import {
   dependencySummaryArgsSchema,
   dependencySummaryWireSchema,
+  discoverWorkspaceArgsSchema,
+  discoverWorkspaceWireSchema,
   openWorkspaceArgsSchema,
   openWorkspaceWireSchema,
 } from "../schemas/index.js";
@@ -25,9 +27,7 @@ async function handleOpenWorkspace(
   signal: AbortSignal | undefined,
 ): Promise<CallToolResult> {
   const parsed = openWorkspaceArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return formatValidationError(parsed.error);
-  }
+  if (!parsed.success) return formatValidationError(parsed.error);
 
   const leaseResult = ctx.guard.acquireRead(signal);
   if (!leaseResult.ok) {
@@ -54,11 +54,47 @@ async function handleOpenWorkspace(
       workspace: report.value.descriptor,
       status: report.value.status,
       checks: report.value.checks,
+      ...(report.value.capabilities !== undefined ? { capabilities: report.value.capabilities } : {}),
     });
   } catch (error: unknown) {
     return formatUnexpectedToolError(error, ctx.logger, "open_workspace");
   } finally {
     lease.release();
+  }
+}
+
+async function handleDiscoverWorkspace(
+  ctx: McpToolContext,
+  rawArgs: unknown,
+  signal: AbortSignal | undefined,
+): Promise<CallToolResult> {
+  const parsed = discoverWorkspaceArgsSchema.safeParse(rawArgs);
+  if (!parsed.success) return formatValidationError(parsed.error);
+
+  try {
+    const discoverInput =
+      parsed.data.tsconfigPath !== undefined
+        ? { targetPath: parsed.data.workspacePath, tsconfigPath: parsed.data.tsconfigPath }
+        : { targetPath: parsed.data.workspacePath };
+
+    const cachedResult = await executeCachedRead(ctx, {
+      workspacePath: parsed.data.workspacePath,
+      tsconfigPath: parsed.data.tsconfigPath,
+      scope: "discoverWorkspace",
+      signal,
+      compute: () => ctx.app.discoverWorkspace(discoverInput),
+    });
+
+    if (!cachedResult.ok) {
+      return formatToolError(cachedResult.error.code, cachedResult.error.message);
+    }
+
+    return formatToolSuccess({
+      cached: cachedResult.value.cached,
+      ...cachedResult.value.value,
+    });
+  } catch (error: unknown) {
+    return formatUnexpectedToolError(error, ctx.logger, "discover_workspace");
   }
 }
 
@@ -72,6 +108,7 @@ function projectDependencySummary(
   return {
     schemaVersion: "1.0" as const,
     cached,
+    ...(report.projectScope !== undefined ? { projectScope: report.projectScope } : {}),
     workspace: report.workspace,
     health: report.health,
     hotspotFormula: report.dependencyGraph.hotspotFormula,
@@ -79,6 +116,9 @@ function projectDependencySummary(
     cycles: report.dependencyGraph.cycles,
     topHotspots: report.dependencyGraph.hotspots.slice(0, topLimit),
     unknownsSummary: report.unknowns.summary,
+    ...(report.workspaceSummary !== undefined ? { workspaceSummary: report.workspaceSummary } : {}),
+    ...(report.byProject !== undefined ? { byProject: report.byProject } : {}),
+    ...(report.contractSummary !== undefined ? { contractSummary: report.contractSummary } : {}),
     ...(includeEdges ? { edges: report.dependencyGraph.edges } : {}),
     limitations: report.limitations,
   };
@@ -90,18 +130,18 @@ async function handleGetDependencySummary(
   signal: AbortSignal | undefined,
 ): Promise<CallToolResult> {
   const parsed = dependencySummaryArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return formatValidationError(parsed.error);
-  }
+  if (!parsed.success) return formatValidationError(parsed.error);
 
   try {
-    const analyzeInput =
-      parsed.data.tsconfigPath !== undefined
-        ? { targetPath: parsed.data.workspacePath, tsconfigPath: parsed.data.tsconfigPath }
-        : { targetPath: parsed.data.workspacePath };
+    const analyzeInput = {
+      targetPath: parsed.data.workspacePath,
+      ...(parsed.data.projectId !== undefined ? { projectId: parsed.data.projectId } : {}),
+      ...(parsed.data.tsconfigPath !== undefined ? { tsconfigPath: parsed.data.tsconfigPath } : {}),
+    };
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: parsed.data.workspacePath,
+      projectId: parsed.data.projectId,
       tsconfigPath: parsed.data.tsconfigPath,
       scope: "analyzeWorkspace",
       signal,
@@ -125,7 +165,7 @@ export function registerWorkspaceTools(server: McpServer, ctx: McpToolContext): 
     "open_workspace",
     {
       description:
-        "Read-only. Validates workspace path boundaries and tsconfig readability, returning immutable WorkspaceDescriptor, health checks, and current revision fingerprint. Never modifies files or executes target project scripts.",
+        "Read-only. Validates workspace path boundaries and project configs, returning immutable WorkspaceDescriptor, health checks, capabilities, stack inventory, and current revision fingerprint. Never modifies files or executes target project scripts.",
       inputSchema: openWorkspaceWireSchema,
       annotations: {
         readOnlyHint: true,
@@ -138,10 +178,26 @@ export function registerWorkspaceTools(server: McpServer, ctx: McpToolContext): 
   );
 
   server.registerTool(
+    "discover_workspace",
+    {
+      description:
+        "Read-only. Performs Tier 0 static polyglot workspace discovery: all detected ProjectUnits, full-repo language composition & ratios, declarative stack fingerprints, honest supportLevel ('full_control_plane' vs 'inventory_only'), capabilities, deterministic cross-language contracts (OpenAPI/Protobuf/SQL), and unmanagedPaths. Never modifies files or executes target code.",
+      inputSchema: discoverWorkspaceWireSchema,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args, extra) => handleDiscoverWorkspace(ctx, args, extra.signal),
+  );
+
+  server.registerTool(
     "get_dependency_summary",
     {
       description:
-        "Read-only. Computes TypeScript dependency graph summary, Tarjan SCC cycles, top hotspot metrics, and static unknown counts (never returns full source files). Never modifies files or executes target project scripts.",
+        "Read-only. Computes dependency graph summary, Tarjan SCC cycles, top hotspot metrics, and static unknown counts for a single projectId or aggregated across a polyglot workspace (with fault isolation and contract impact links). Never modifies files or executes target project scripts.",
       inputSchema: dependencySummaryWireSchema,
       annotations: {
         readOnlyHint: true,

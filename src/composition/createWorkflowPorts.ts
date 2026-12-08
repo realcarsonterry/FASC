@@ -2,6 +2,7 @@ import type { ProjectUnitDescriptor } from "../languages/contracts/public.js";
 import type { LanguageRegistry } from "../languages/registry/public.js";
 import { openAnalysisSession } from "../modules/analysis/public.js";
 import type { AnalysisError, AnalysisSession } from "../modules/analysis/public.js";
+import { discoverWorkspaceContracts } from "../modules/contracts/public.js";
 import { applyVerifiedPatch, planVerifiedPatch } from "../modules/patching/public.js";
 import type { SandboxManager } from "../modules/sandbox/public.js";
 import { runVerificationPipeline } from "../modules/verification/public.js";
@@ -96,6 +97,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     analyzePorts: {
       inspectWorkspace: inspectWs,
       listCapabilityMatrices: () => registry.listCapabilityMatrices(),
+      discoverContracts: discoverWorkspaceContracts,
       openAnalysisSession: openSession,
       fallbackEmptyToTsconfigNotFound,
     },
@@ -106,6 +108,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     },
     planPorts: {
       inspectWorkspace: inspectWs,
+      discoverContracts: discoverWorkspaceContracts,
       openAnalysisSession: openSession,
       fallbackEmptyToTsconfigNotFound,
     },
@@ -120,6 +123,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     },
     safeRefactorPorts: {
       inspectWorkspace: inspectWs,
+      discoverContracts: discoverWorkspaceContracts,
       openAnalysisSession: openSession,
       ...langAccessors,
       planVerifiedPatch,

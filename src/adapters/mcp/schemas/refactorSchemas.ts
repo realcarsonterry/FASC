@@ -121,6 +121,7 @@ const approvedUnknownStrictSchema = z.strictObject({
 
 export const applySafeRefactorWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   operation: z.enum(REFACTOR_OPERATIONS),
   symbolId: z.string(),
@@ -189,6 +190,7 @@ function validateOperationSpecificFields(
 export const applySafeRefactorArgsSchema = z
   .strictObject({
     workspacePath: nonEmptyTrimmedString("workspacePath"),
+    projectId: nonEmptyTrimmedString("projectId").optional(),
     tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
     operation: z.enum(REFACTOR_OPERATIONS),
     symbolId: nonEmptyTrimmedString("symbolId"),

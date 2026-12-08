@@ -21,8 +21,9 @@ src/
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 │   └── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
-├── modules/                # 5 个高内聚业务模块（跨模块仅允许经由 public.ts 访问；全语言无关）
-│   ├── workspace/          # 工作区身份、多语言项目发现聚合、健康检查、revision 指纹
+├── modules/                # 6 个高内聚业务模块（跨模块仅允许经由 public.ts 访问；全语言无关）
+│   ├── workspace/          # 工作区身份、多语言项目发现聚合、全仓语言/技术栈指纹盘点（StackInventory）、健康检查、revision 指纹
+│   ├── contracts/          # Tier 0 确定性跨语言契约解析（OpenAPI / Protobuf / SQL DDL）与影响链接扫描（与其他 modules/* 零直接耦合）
 │   ├── analysis/           # 语言无关异步分析引擎（Tarjan SCC、指标/热点、规划/工单、切片聚类建议）
 │   ├── patching/           # 语言无关受控多文件补丁引擎（refactor / lock_behavior 双模式、爆炸半径与异步语法校验）
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
@@ -57,9 +58,9 @@ src/
 
 ### 已登记的跨模块单向依赖
 
-- 当前里程碑（M19B / P5 / v2.0）：**无**（`modules/workspace`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 5 个业务模块彼此零直接耦合；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
+- 当前里程碑（M20A / P6 / v2.1）：**无**（`modules/workspace`、`modules/contracts`、`modules/analysis`、`modules/patching`、`modules/sandbox` 与 `modules/verification` 6 个业务模块彼此零直接耦合，严格满足 `no-unregistered-cross-module-import`；`modules/contracts` 仅由 `composition/createWorkflowPorts` 注入并由 `workflows/` 编排；全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入，由 `no-ts-morph-outside-ts-language` 永久锁死；`adapters/cli` 与 `adapters/mcp` 彼此零导入）。若后续某业务模块确需直接依赖 `workspace/public.ts`，必须在此处登记单向箭头。
 
-### 当前真实模块依赖图（M19B / P5 / v2.0，与 `depcruise` 100% 同步）
+### 当前真实模块依赖图（M20A / P6 / v2.1，与 `depcruise` 100% 同步）
 
 ```mermaid
 flowchart LR
@@ -75,6 +76,7 @@ flowchart LR
   langAdapters --> tsLang["languages/typescript/public.ts"]
   langAdapters --> pyLang["languages/python/public.ts"]
   wfPorts --> wsPub["modules/workspace/public.ts"]
+  wfPorts --> ctPub["modules/contracts/public.ts"]
   wfPorts --> anPub["modules/analysis/public.ts"]
   wfPorts --> ptPub["modules/patching/public.ts"]
   wfPorts --> vfPub["modules/verification/public.ts"]
@@ -102,6 +104,8 @@ flowchart LR
   wfMaint --> wfEvidence
   wsPub --> platFs["platform/fs"]
   wsPub --> platGit["platform/git-cli"]
+  ctPub --> ctDomain["modules/contracts/domain"]
+  ctPub --> platFs
   anPub --> anDomain["modules/analysis/domain"]
   ptPub --> ptDomain["modules/patching/domain"]
   ptPub --> platFs
@@ -151,8 +155,8 @@ flowchart LR
       - `patchSupport/`：`pythonPatchSupport.ts`（Tree-sitter `ERROR`/`MISSING` 扫描 + AST 块级缩进/Tab 混用校验，精确定位 `file:line:column` 触发 `POST_WRITE_PARSE_FAILED` 与本地逆序回滚）；
       - `verification/`：`pythonSignatureNormalizer.ts` + `pythonPublicApi.ts`（格式无关 AST Public API 快照与跨模块重导出追踪）、`pythonToolchainProbe.ts`（3-OS `.venv` 优先与 `--version` 活体探测过滤 WindowsApps stub）、`pythonTypeChecker.ts`（L2 `pyright --outputjson` / `mypy` 无缓存污染执行与路径脱敏）、`pythonTestRunner.ts`（L2 `.venv` pytest → `pytest` → `python -m pytest` → `python -m unittest` 及只读主仓 `.venv` `WorktreeDependencyProviderPort`）、`pythonVerificationSupport.ts`。
   - `src/platform/`：`fs/`（边界防穿越、`resolveProjectRoot`、原子写入）、`process/`（`shell:false`、进程树强杀、输出截断、env 白名单）、`git-cli/`、`config/`、`storage/`（无共享索引原子持久化 + 跨进程文件写锁）、`treesitter/`（纯 JS/WASM 运行时与迭代 `TreeCursor` 原语）。
-  - `src/modules/`（5 个全语言无关业务模块）：`workspace/`、`analysis/`、`patching/`、`sandbox/`、`verification/`（`capabilityPolicy.ts` 透传诚实 `limitations`、`projectTestGate.ts` 按 `worktree sourceRoots` 优先 + 主仓只读 `site-packages` 顺序拼接 `PYTHONPATH`）。
-  - `src/workflows/`、`src/adapters/{cli,mcp}/`、`src/composition/`：全异步编排、12 MCP 工具 + 薄 CLI、统一 `createWorkflowPorts.ts` 装配（含 `WorktreeDependencyProviderPort` 透传）。
+  - `src/modules/`（6 个全语言无关业务模块）：`workspace/`（含 Tier 0 `stackInventory`）、`contracts/`（Tier 0 OpenAPI/Protobuf/SQL 确定性契约与引用置信度扫描）、`analysis/`、`patching/`、`sandbox/`、`verification/`（`capabilityPolicy.ts` 透传诚实 `limitations`、`projectTestGate.ts` 按 `worktree sourceRoots` 优先 + 主仓只读 `site-packages` 顺序拼接 `PYTHONPATH`）。
+  - `src/workflows/`、`src/adapters/{cli,mcp}/`、`src/composition/`：全异步编排、多子项目容错聚合与跨子项目写边界防线（`CROSS_PROJECT_PATCH_BLOCKED` / `CONTRACT_IMPACT_WARNING`）、13 MCP 工具（含 `discover_workspace`）+ 薄 CLI（含 `discover` 与 `--project`）、统一 `createWorkflowPorts.ts` 装配。
 
 ---
 

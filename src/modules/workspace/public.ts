@@ -1,6 +1,10 @@
 export { inspectWorkspace } from "./inspectWorkspace.js";
+export { inspectWorkspaceStackInventory } from "./stackInventory.js";
 export type {
   InspectWorkspaceInput,
+  LanguageDistributionEntry,
+  StackFingerprintEntry,
+  SupportLevel,
   WorkspaceDescriptor,
   WorkspaceDoctorReport,
   WorkspaceError,
@@ -10,4 +14,5 @@ export type {
   WorkspaceHealthStatus,
   WorkspaceRevision,
   WorkspaceRevisionDegradedReason,
+  WorkspaceStackInventory,
 } from "./types.js";

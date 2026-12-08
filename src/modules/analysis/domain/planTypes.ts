@@ -1,3 +1,4 @@
+import type { LanguageId, ProjectUnitId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { ArchitectureFitnessSnapshot } from "./fitnessTypes.js";
 import type { TypeDiagnosticsReport } from "./inspectionTypes.js";
@@ -29,6 +30,8 @@ export interface WorkOrderBlastRadius {
 export interface RefactorWorkOrder {
   readonly orderId: string;
   readonly priority: number;
+  readonly projectId?: ProjectUnitId;
+  readonly language?: LanguageId;
   readonly recommendedMode: WorkOrderMode;
   readonly recommendedIntent: WorkOrderIntent;
   readonly targetFiles: readonly WorkspacePath[];

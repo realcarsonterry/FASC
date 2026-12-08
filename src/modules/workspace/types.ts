@@ -37,6 +37,34 @@ export type WorkspaceRevision =
       readonly degradedReason: WorkspaceRevisionDegradedReason;
     };
 
+export type SupportLevel = "full_control_plane" | "inventory_only";
+
+export interface LanguageDistributionEntry {
+  readonly language: string;
+  readonly displayName: string;
+  readonly fileCount: number;
+  readonly ratio: number;
+  readonly supportLevel: SupportLevel;
+  readonly samplePaths: readonly WorkspacePath[];
+}
+
+export interface StackFingerprintEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly category: "framework" | "runtime" | "infra" | "build";
+  readonly evidenceFile: WorkspacePath;
+  readonly supportLevel: SupportLevel;
+}
+
+export interface WorkspaceStackInventory {
+  readonly totalFiles: number;
+  readonly languages: readonly LanguageDistributionEntry[];
+  readonly frameworks: readonly StackFingerprintEntry[];
+  readonly unmanagedPaths: readonly WorkspacePath[];
+  readonly truncated: boolean;
+  readonly limitations: readonly string[];
+}
+
 export interface WorkspaceDescriptor {
   readonly workspaceId: string;
   readonly name: string;
@@ -45,6 +73,7 @@ export interface WorkspaceDescriptor {
   readonly tsconfigPath: WorkspacePath | null;
   readonly revision: WorkspaceRevision;
   readonly submodulePaths: readonly WorkspacePath[];
+  readonly stackInventory?: WorkspaceStackInventory;
 }
 
 export type WorkspaceHealthCheckId = "workspace_root" | "projects" | "tsconfig" | "git_repository";
@@ -66,4 +95,5 @@ export interface InspectWorkspaceInput {
   readonly targetPath: string;
   readonly tsconfigPath?: string;
   readonly projectDetectors?: readonly ProjectDetectorPort[];
+  readonly includeStackInventory?: boolean;
 }

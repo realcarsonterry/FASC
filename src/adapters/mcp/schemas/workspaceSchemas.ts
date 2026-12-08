@@ -15,8 +15,19 @@ export const openWorkspaceArgsSchema = z.strictObject({
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
 });
 
+export const discoverWorkspaceWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  tsconfigPath: z.string().optional(),
+});
+
+export const discoverWorkspaceArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+});
+
 export const dependencySummaryWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   topHotspotsLimit: z.number().int().optional(),
   includeEdges: z.boolean().optional(),
@@ -24,6 +35,7 @@ export const dependencySummaryWireSchema = z.strictObject({
 
 export const dependencySummaryArgsSchema = z.strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   topHotspotsLimit: z.number().int().min(1).max(100).optional(),
   includeEdges: z.boolean().optional(),
@@ -31,6 +43,7 @@ export const dependencySummaryArgsSchema = z.strictObject({
 
 export const listUnknownsWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   severity: z.enum(UNKNOWN_SEVERITIES).optional(),
   file: z.string().optional(),
@@ -40,6 +53,7 @@ export const listUnknownsWireSchema = z.strictObject({
 
 export const listUnknownsArgsSchema = z.strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
+  projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   severity: z.enum(UNKNOWN_SEVERITIES).optional(),
   file: workspacePathTransformSchema.optional(),
@@ -48,5 +62,6 @@ export const listUnknownsArgsSchema = z.strictObject({
 });
 
 export type OpenWorkspaceArgs = z.infer<typeof openWorkspaceArgsSchema>;
+export type DiscoverWorkspaceArgs = z.infer<typeof discoverWorkspaceArgsSchema>;
 export type DependencySummaryArgs = z.infer<typeof dependencySummaryArgsSchema>;
 export type ListUnknownsArgs = z.infer<typeof listUnknownsArgsSchema>;

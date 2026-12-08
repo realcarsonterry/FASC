@@ -39,6 +39,9 @@ function resolveCacheProjectKey(
   if (descriptor.projects.length === 1 && descriptor.projects[0] !== undefined) {
     return descriptor.projects[0].projectId;
   }
+  if (descriptor.projects.length >= 2 || params.scope === "discoverWorkspace") {
+    return "__workspace__";
+  }
   return descriptor.tsconfigPath;
 }
 
@@ -55,8 +58,12 @@ export async function executeCachedRead<T>(
   try {
     const doctorInput =
       params.tsconfigPath !== undefined
-        ? { targetPath: params.workspacePath, tsconfigPath: params.tsconfigPath }
-        : { targetPath: params.workspacePath };
+        ? {
+            targetPath: params.workspacePath,
+            tsconfigPath: params.tsconfigPath,
+            includeStackInventory: false,
+          }
+        : { targetPath: params.workspacePath, includeStackInventory: false };
 
     const doctor = await ctx.app.doctorWorkspace(doctorInput);
     if (lease.signal.aborted) {

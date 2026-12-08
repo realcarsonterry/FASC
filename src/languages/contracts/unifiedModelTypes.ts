@@ -110,6 +110,7 @@ export const UNIFIED_UNKNOWN_CATEGORIES = [
   "unresolved_import",
   "type_bypass",
   "unsupported_syntax",
+  "cross_language_boundary",
 ] as const;
 
 export type UnifiedUnknownCategory = (typeof UNIFIED_UNKNOWN_CATEGORIES)[number];

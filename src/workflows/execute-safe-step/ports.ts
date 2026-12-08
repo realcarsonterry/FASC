@@ -44,6 +44,11 @@ import type {
   VerificationReport,
 } from "../../modules/verification/public.js";
 import type {
+  ContractDiscoveryReport,
+  ContractError,
+  DiscoverContractsInput,
+} from "../../modules/contracts/public.js";
+import type {
   InspectWorkspaceInput,
   WorkspaceDoctorReport,
   WorkspaceError,
@@ -154,6 +159,9 @@ export interface ExecuteSafeRefactorPorts {
   inspectWorkspace(
     input: InspectWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>>;
+  discoverContracts?(
+    input: DiscoverContractsInput,
+  ): Promise<Result<ContractDiscoveryReport, ContractError>>;
   openAnalysisSession(
     input: SafeRefactorOpenSessionInput,
   ): Promise<Result<SafeRefactorAnalysisSessionPort, AnalysisError>>;

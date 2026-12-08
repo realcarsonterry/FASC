@@ -1,0 +1,19 @@
+openapi: "3.0.3"
+info:
+  title: Polyglot Ecommerce Orders API
+  version: "1.0.0"
+paths:
+  /api/orders:
+    get:
+      summary: List orders
+    post:
+      summary: Create order
+components:
+  schemas:
+    OrderItem:
+      type: object
+      properties:
+        id:
+          type: string
+        amountCents:
+          type: integer

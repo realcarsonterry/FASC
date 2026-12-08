@@ -31,6 +31,41 @@
 | M18 | P3：`analysis` 事实与算法彻底分离 + `refactoring` 去空壳收敛 + 全链路异步化 + 异步 `FakeLanguageAdapter` E2E 验收 | 已完成 | 245 模块 0 架构违规（启用 `no-ts-morph-outside-ts-language`，全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入）、62 文件 267 项测试全绿（+5 项新增测试，既有 262 项零削弱断言）、删除 `src/modules/refactoring/` 与 `src/platform/ts-project/`、覆盖率门槛平移至 `src/languages/typescript/transforms/**`（84.36% 行 / 74.16% 分支 / 96.59% 函数）、`createApplication.ts` 150 行、全量 `npm run clean && npm run check && npm run test:coverage`（全局 82.62% 行 / 90.28% 函数）全绿 |
 | M19A | P4：纯 JS/WASM Tree-sitter 底座 + Python L1 只读事实分析闭环（零修改 `src/modules/`） | 已完成 | 268 模块 0 架构违规（`git diff --stat src/modules/` 严格为空）、64 文件 276 项测试全绿（+9 项新增测试，含 `messy-python-monolith` 全链路分析、5 类逃生舱 docstring/字符串零误报、负向矩阵与外部 `cwd` 编译产物 CLI/MCP 冒烟）、全部新增生产文件 ≤ 234 有效行、`npm pack --dry-run --json` 精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 且零泄漏、`npm run clean && npm run check && npm run test:coverage`（全局 83.17% 行 / 90.43% 函数、`platform/treesitter` 83.12% 行、`languages/python/analysis` 88.94% 行）全绿 |
 | M19B | P5：Python 控制平面安全重构闭环 + L2 门禁 + v2.0 生产级收口 | 已完成 | 274 模块 0 架构违规、66 文件 282 项测试全绿（+6 项新增单测与真实 Python 屎山全链路 E2E）、新增 `src/languages/python/**` 覆盖率硬门槛（78/78/65/85）一次过线、`npm pack --dry-run --json` 洁净打包 1042 文件（含 `tree-sitter-python.wasm`）、本仓真实 Dogfooding 0 cycles / 0 unknowns（顺带根治 `tsUnknownScanner.ts` 外部包解析误报）、全量 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+| M20A | P6：全仓技术栈指纹盘点 + 多子项目混合仓聚合 + 确定性跨语言契约模块 + 跨子项目写边界防线 | 已完成 | 289 模块 0 架构违规（同步为 6 个高内聚业务模块，`modules/contracts` 零跨模块耦合）、70 文件 298 项测试全绿（+16 项新增单测与混合仓 5 项硬断言 E2E）、全局 V8 覆盖率 84.23% 行 / 91.48% 函数（`projectBoundaryGuard.ts` 98.83% 行 / 84.88% 分支 / 100% 函数）、本仓自分析 `273 files / 1524 edges / 0 cycles / 0 unknowns` 与 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+
+---
+
+## M20A（P6）：全仓技术栈指纹盘点 + 多子项目混合仓聚合 + 确定性跨语言契约模块 + 跨子项目写边界防线
+
+### 交付范围
+- **切片 1：全仓 Tier 0 语言构成与声明式技术栈指纹盘点 + 多子项目探测器升级**：
+  - 新建 `src/modules/workspace/{stackRules,stackFingerprints,stackInventory}.ts`：零执行、防符号链接逃逸（`SYMLINK_ESCAPE` fail-closed）、有界文件扫描（跳过 `.git`/`node_modules`/`.venv`/`dist`/`build`/`target`/`vendor` 等目录），产出 `WorkspaceStackInventory`（语言分布与占比、基于确定性清单的 React/Next/Express/Prisma/FastAPI/Django/SQLAlchemy/Gin/Maven/Gradle/Cargo/Docker 等栈指纹、诚实 `supportLevel: "full_control_plane" | "inventory_only"` 分级与 `unmanagedPaths`）；
+  - 升级 `tsProjectDetector.ts`（无根 `tsconfig.json` 或声明 `workspaces` 时有界子目录发现，保留单根与 `--tsconfig` 100% 兼容）与 `tsPublicApiCollector.ts`（按子项目 `tsconfigPath` 目录前缀自动发现 `<projectRoot>/src/index.ts`）；
+  - 升级 `pythonProjectDetector.ts`：单子项目 `INVALID_PYPROJECT_TOML` 不再中断整仓探测，保留该单元并在分析/规划期局部报错（`SYMLINK_ESCAPE` 仍 fail-closed）；
+  - `src/languages/contracts/unifiedModelTypes.ts` 与 `src/modules/analysis/domain/{planTypes,unknowns}.ts` 增补 `"cross_language_boundary"` 与 `RefactorWorkOrder.projectId/language`。
+- **切片 2：新建零跨模块耦合的确定性跨语言契约模块 `src/modules/contracts/`**：
+  - `domain/contractTypes.ts`（纯净零 I/O，严守 `domain-purity`）、`parsers/{openApiParser,protobufParser,sqlSchemaParser}.ts`（零新增第三方依赖解析 OpenAPI YAML/JSON `paths`+methods+`components.schemas`、Protobuf `package`/`service`/`rpc`/`message`、SQL `CREATE TABLE [IF NOT EXISTS]`，忽略非 OpenAPI YAML/JSON）、`contractAssetDiscovery.ts`、`contractReferenceScanner.ts`（严格区分 `deterministic` 显式路径/生成客户端引用 vs `inferred` 端点/表/schema 字面量匹配，并为推断引用产出 `cross_language_boundary` `UnifiedResidualUnknown`）与 `public.ts`（零 `export *`）；严格遵守 `no-unregistered-cross-module-import`。
+- **切片 3：多子项目容错聚合工作流**：
+  - 新增只读工作流 `runDiscoverWorkspace`（同步接入 CLI `discover` 与 MCP `discover_workspace` + `readCache`），升级 `runDoctorWorkspace`（可选 `includeStackInventory`，缓存探测跳过以保持零开销）；
+  - 升级 `runAnalyzeWorkspace`（`multiProjectAnalyzer.ts`）与 `runPlanRefactor`（`multiProjectPlanner.ts` + `planReportMerger.ts`）：单项目/指定 `projectId`/`tsconfigPath` 100% 保持既有输出；多项目未指定时产出聚合报告（`projectScope: "workspace"`、`workspaceSummary`、`byProject[]` 逐单元隔离容错、`contractSummary`），跨子项目 `workOrders` 附带 `projectId`/`language` 并在触碰共享契约时自动注入 `prerequisites` 顺序提示。
+- **切片 4：写事务跨子项目与共享契约边界防线（`src/workflows/execute-safe-step/projectBoundaryGuard.ts` + `preflightCheck.ts`）**：
+  - 多项目仓执行写事务先运行 `projectBoundaryGuard`：命中共享契约资产优先走 `CONTRACT_IMPACT_WARNING` 门禁（列出受影响 `ProjectUnitId[]`，未提供 `unknownId: "contract_impact:<assetPath>"` 对应指纹审批即 fail-closed 拦截，防止被子项目归属校验误拦）；
+  - 跨越 ≥2 个 `ProjectUnit.rootPath` 或与显式 `projectId` 冲突时优先返回 `CROSS_PROJECT_PATCH_BLOCKED`（防被 `AMBIGUOUS_PROJECT_UNIT` 遮盖）；全部路径唯一落入单 `ProjectUnit` 时自动推导 `projectId`；仍无法消歧时交由 `resolveProjectUnit` 返 `AMBIGUOUS_PROJECT_UNIT`；非契约扩展名改动走零扫描快路径。
+- **切片 5：薄 CLI & MCP 适配与混合仓 5 项硬断言 E2E**：
+  - CLI 新增 `discover <workspace> [--json]` 与 `analyze`/`plan`/`slice`/`verify`/`refactor patch` 的 `--project <projectId>`；MCP 新增第 13 个工具 `discover_workspace`（接入 `readCache`）及全系列可选 `projectId`；
+  - 新建夹具 `fixtures/polyglot-ecommerce-sample/` 与 4 组测试文件（`stackInventory.test.ts`、`contractsDiscovery.test.ts`、`projectBoundaryGuard.test.ts`、`polyglotWorkspace.e2e.test.ts` 共 +16 项测试），同步更新 `AGENTS.md` 与 `ARCHITECTURE.md` 为 **6 个高内聚业务模块**。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (289 modules, 1713 dependencies)；`modules/contracts` 零跨模块依赖；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零豁免、全部生产文件 ≤ 350 有效行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 70 files, 298 passed（+16 项新增测试，既有测试零回归） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 70 files, 298 passed（98.19s）；全局 84.23% 行 / 83.19% 语句 / 70.63% 分支 / 91.48% 函数；`workflows/execute-safe-step` 88.56% 行 / 78.44% 分支 / 94.05% 函数（`projectBoundaryGuard.ts` 98.83% 行 / 84.88% 分支 / 100% 函数），全 6 目录阈值达标 |
+| 本仓 Dogfooding（`doctor .` & `analyze . --json`） | PASSED | `tsconfig.build.json`：`healthy`，273 files，1524 edges，**0 cycles，0 unknowns** |
 
 ---
 

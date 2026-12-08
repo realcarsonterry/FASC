@@ -18,6 +18,7 @@ import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 
 interface RawPatchOptions {
   readonly patchFile?: unknown;
+  readonly project?: unknown;
   readonly tsconfig?: unknown;
   readonly mode?: unknown;
   readonly intent?: unknown;
@@ -55,6 +56,7 @@ function parsePatchCliArgs(
   const parsedArgs = patchCliOptionsSchema.safeParse({
     workspace: rawWorkspace,
     patchFile: rawOptions.patchFile,
+    project: rawOptions.project,
     tsconfig: rawOptions.tsconfig,
     mode: rawOptions.mode,
     intent: rawOptions.intent,
@@ -101,6 +103,7 @@ function buildPatchStepInput(
     transform: { kind: "verifiedPatch", mode, intent, operations: patchData.operations, policy },
     dryRun: args.dryRun,
     dependencyStrategy: buildCliDependencyStrategy(args),
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
@@ -157,6 +160,7 @@ export function registerPatchSubcommand(
     .option("--intent <intent>", "Explicit patch intent")
     .option("--allow-delete", "Explicitly allow deleting files")
     .option("--allow-test-edits", "Explicitly allow editing test files in refactor mode")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--dry-run", "Preview patch plan and checks without writing files or touching Git")
     .option("--allow-exec", "Explicitly authorize executing package.json#scripts.test")

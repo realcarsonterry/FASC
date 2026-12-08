@@ -1,19 +1,31 @@
 import type {
+  LanguageCapabilityMatrix,
+  ProjectUnitDescriptor,
+} from "../../languages/contracts/public.js";
+import type {
   AnalysisErrorCode,
   DependencyGraphReport,
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
 import type {
+  ContractDiscoveryReport,
+  ContractErrorCode,
+} from "../../modules/contracts/public.js";
+import type {
   WorkspaceDescriptor,
   WorkspaceErrorCode,
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
+  WorkspaceStackInventory,
 } from "../../modules/workspace/public.js";
+import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../shared/languageId.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
 export type WorkflowErrorCode =
   | WorkspaceErrorCode
   | AnalysisErrorCode
+  | ContractErrorCode
   | ProjectUnitResolutionErrorCode;
 
 export interface WorkflowError {
@@ -24,6 +36,27 @@ export interface WorkflowError {
 export interface DoctorWorkspaceInput {
   readonly targetPath: string;
   readonly tsconfigPath?: string;
+  readonly includeStackInventory?: boolean;
+}
+
+export interface DiscoverWorkspaceInput {
+  readonly targetPath: string;
+  readonly tsconfigPath?: string;
+}
+
+export interface DiscoverWorkspaceReport {
+  readonly schemaVersion: "1.0";
+  readonly workspace: WorkspaceDescriptor;
+  readonly health: {
+    readonly status: WorkspaceHealthStatus;
+    readonly checks: readonly WorkspaceHealthCheck[];
+  };
+  readonly projects: readonly ProjectUnitDescriptor[];
+  readonly stackInventory: WorkspaceStackInventory;
+  readonly capabilities: readonly LanguageCapabilityMatrix[];
+  readonly contracts: ContractDiscoveryReport;
+  readonly unmanagedPaths: readonly WorkspacePath[];
+  readonly limitations: readonly string[];
 }
 
 export interface AnalyzeWorkspaceInput {
@@ -32,8 +65,39 @@ export interface AnalyzeWorkspaceInput {
   readonly tsconfigPath?: string;
 }
 
+export interface WorkspaceAnalysisSummary {
+  readonly totalProjects: number;
+  readonly succeededProjects: number;
+  readonly failedProjects: number;
+  readonly totalFiles: number;
+  readonly totalEdges: number;
+  readonly totalCycles: number;
+  readonly totalUnknowns: number;
+  readonly contractAssetCount: number;
+  readonly contractImpactLinkCount: number;
+}
+
+export type ProjectUnitAnalysisEntry =
+  | {
+      readonly status: "ok";
+      readonly projectId: ProjectUnitId;
+      readonly language: LanguageId;
+      readonly rootPath: ProjectRootPath;
+      readonly dependencyGraph: DependencyGraphReport;
+      readonly unknowns: UnknownScanReport;
+      readonly limitations: readonly string[];
+    }
+  | {
+      readonly status: "error";
+      readonly projectId: ProjectUnitId;
+      readonly language: LanguageId;
+      readonly rootPath: ProjectRootPath;
+      readonly error: WorkflowError;
+    };
+
 export interface AnalyzeWorkspaceReport {
   readonly schemaVersion: "1.0";
+  readonly projectScope?: "single" | "workspace";
   readonly workspace: WorkspaceDescriptor;
   readonly health: {
     readonly status: WorkspaceHealthStatus;
@@ -41,5 +105,8 @@ export interface AnalyzeWorkspaceReport {
   };
   readonly dependencyGraph: DependencyGraphReport;
   readonly unknowns: UnknownScanReport;
+  readonly workspaceSummary?: WorkspaceAnalysisSummary;
+  readonly byProject?: readonly ProjectUnitAnalysisEntry[];
+  readonly contractSummary?: ContractDiscoveryReport;
   readonly limitations: readonly string[];
 }

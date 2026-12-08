@@ -1,12 +1,14 @@
 import type { Command } from "commander";
 import type {
   AnalyzeWorkspaceInput,
+  DiscoverWorkspaceInput,
   DoctorWorkspaceInput,
 } from "../../workflows/analyze-workspace/index.js";
 import type { PlanRefactorInput } from "../../workflows/plan-refactor/index.js";
 import type { VerifyWorkspaceInput } from "../../workflows/verify-workspace/index.js";
 import {
   formatAnalyzeReportText,
+  formatDiscoverReportText,
   formatDoctorReportText,
   formatJson,
 } from "./formatters.js";
@@ -19,11 +21,12 @@ import { formatVerifyReportText } from "./verifyFormatter.js";
 
 function parseWorkspaceArgs(
   rawWorkspace: unknown,
-  rawOptions: { readonly tsconfig?: unknown; readonly json?: unknown },
+  rawOptions: { readonly project?: unknown; readonly tsconfig?: unknown; readonly json?: unknown },
   io: CliIo,
 ): WorkspaceCommandArgs | null {
   const parsed = workspaceCommandArgsSchema.safeParse({
     workspace: rawWorkspace,
+    project: rawOptions.project,
     tsconfig: rawOptions.tsconfig,
     json: Boolean(rawOptions.json),
   });
@@ -42,9 +45,7 @@ async function handleDoctor(
   rawOptions: { readonly tsconfig?: string; readonly json?: boolean },
 ): Promise<number> {
   const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
-  if (args === null) {
-    return EXIT_USAGE_ERROR;
-  }
+  if (args === null) return EXIT_USAGE_ERROR;
 
   const input: DoctorWorkspaceInput =
     args.tsconfig !== undefined
@@ -61,21 +62,44 @@ async function handleDoctor(
   return result.value.status === "unhealthy" ? EXIT_OPERATIONAL_ERROR : EXIT_OK;
 }
 
-async function handleAnalyze(
+async function handleDiscover(
   app: CliApplication,
   io: CliIo,
   rawWorkspace: string,
   rawOptions: { readonly tsconfig?: string; readonly json?: boolean },
 ): Promise<number> {
   const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
-  if (args === null) {
-    return EXIT_USAGE_ERROR;
-  }
+  if (args === null) return EXIT_USAGE_ERROR;
 
-  const input: AnalyzeWorkspaceInput =
+  const input: DiscoverWorkspaceInput =
     args.tsconfig !== undefined
       ? { targetPath: args.workspace, tsconfigPath: args.tsconfig }
       : { targetPath: args.workspace };
+
+  const result = await app.discoverWorkspace(input);
+  if (!result.ok) {
+    io.writeStderr(`Error [${result.error.code}]: ${result.error.message}\n`);
+    return EXIT_OPERATIONAL_ERROR;
+  }
+
+  io.writeStdout(args.json ? formatJson(result.value) : formatDiscoverReportText(result.value));
+  return EXIT_OK;
+}
+
+async function handleAnalyze(
+  app: CliApplication,
+  io: CliIo,
+  rawWorkspace: string,
+  rawOptions: { readonly project?: string; readonly tsconfig?: string; readonly json?: boolean },
+): Promise<number> {
+  const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
+  if (args === null) return EXIT_USAGE_ERROR;
+
+  const input: AnalyzeWorkspaceInput = {
+    targetPath: args.workspace,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
+    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+  };
 
   const result = await app.analyzeWorkspace(input);
   if (!result.ok) {
@@ -91,17 +115,16 @@ async function handlePlan(
   app: CliApplication,
   io: CliIo,
   rawWorkspace: string,
-  rawOptions: { readonly tsconfig?: string; readonly json?: boolean },
+  rawOptions: { readonly project?: string; readonly tsconfig?: string; readonly json?: boolean },
 ): Promise<number> {
   const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
-  if (args === null) {
-    return EXIT_USAGE_ERROR;
-  }
+  if (args === null) return EXIT_USAGE_ERROR;
 
-  const input: PlanRefactorInput =
-    args.tsconfig !== undefined
-      ? { targetPath: args.workspace, tsconfigPath: args.tsconfig }
-      : { targetPath: args.workspace };
+  const input: PlanRefactorInput = {
+    targetPath: args.workspace,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
+    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+  };
 
   const result = await app.planRefactor(input);
   if (!result.ok) {
@@ -116,6 +139,7 @@ async function handlePlan(
 function parseVerifyArgs(
   rawWorkspace: unknown,
   rawOptions: {
+    readonly project?: unknown;
     readonly tsconfig?: unknown;
     readonly allowExec?: unknown;
     readonly json?: unknown;
@@ -124,6 +148,7 @@ function parseVerifyArgs(
 ): VerifyCommandArgs | null {
   const parsed = verifyCommandArgsSchema.safeParse({
     workspace: rawWorkspace,
+    project: rawOptions.project,
     tsconfig: rawOptions.tsconfig,
     allowExec: Boolean(rawOptions.allowExec),
     json: Boolean(rawOptions.json),
@@ -141,18 +166,18 @@ async function handleVerify(
   io: CliIo,
   rawWorkspace: string,
   rawOptions: {
+    readonly project?: string;
     readonly tsconfig?: string;
     readonly allowExec?: boolean;
     readonly json?: boolean;
   },
 ): Promise<number> {
   const args = parseVerifyArgs(rawWorkspace, rawOptions, io);
-  if (args === null) {
-    return EXIT_USAGE_ERROR;
-  }
+  if (args === null) return EXIT_USAGE_ERROR;
 
   const input: VerifyWorkspaceInput = {
     targetPath: args.workspace,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.allowExec
       ? {
@@ -186,8 +211,8 @@ export function registerAnalysisCommands(
 ): void {
   program
     .command("doctor")
-    .description("Inspect workspace health, tsconfig availability, and revision fingerprint.")
-    .argument("<workspace>", "Path to target TypeScript workspace")
+    .description("Inspect workspace health, detected projects, stack inventory, and revision fingerprint.")
+    .argument("<workspace>", "Path to target workspace")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--json", "Output JSON report")
     .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
@@ -195,36 +220,53 @@ export function registerAnalysisCommands(
     });
 
   program
-    .command("analyze")
-    .description("Analyze TypeScript dependency graph, cycles, hotspots, and static unknowns.")
-    .argument("<workspace>", "Path to target TypeScript workspace")
+    .command("discover")
+    .description("Discover all project units, language distribution, stack fingerprints, capabilities, and shared contracts.")
+    .argument("<workspace>", "Path to target workspace")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--json", "Output JSON report")
     .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
-      setExitCode(await handleAnalyze(app, io, workspace, options));
+      setExitCode(await handleDiscover(app, io, workspace, options));
     });
+
+  program
+    .command("analyze")
+    .description("Analyze dependency graph, cycles, hotspots, and static unknowns (single project or polyglot workspace).")
+    .argument("<workspace>", "Path to target workspace")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
+    .option("--tsconfig <path>", "Workspace-relative tsconfig path")
+    .option("--json", "Output JSON report")
+    .action(
+      async (workspace: string, options: { project?: string; tsconfig?: string; json?: boolean }) => {
+        setExitCode(await handleAnalyze(app, io, workspace, options));
+      },
+    );
 
   program
     .command("plan")
     .description("Build a conservative bottom-up micro-refactor plan isolating cycles and blocking unknowns.")
-    .argument("<workspace>", "Path to target TypeScript workspace")
+    .argument("<workspace>", "Path to target workspace")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--json", "Output JSON report")
-    .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
-      setExitCode(await handlePlan(app, io, workspace, options));
-    });
+    .action(
+      async (workspace: string, options: { project?: string; tsconfig?: string; json?: boolean }) => {
+        setExitCode(await handlePlan(app, io, workspace, options));
+      },
+    );
 
   program
     .command("verify")
-    .description("Run multi-evidence verification gates (typecheck, public API, and project tests).")
-    .argument("<workspace>", "Path to target TypeScript workspace")
+    .description("Run multi-evidence verification gates (typecheck, public API, architecture fitness, and project tests).")
+    .argument("<workspace>", "Path to target workspace")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
-    .option("--allow-exec", "Explicitly authorize executing the workspace package.json test script")
+    .option("--allow-exec", "Explicitly authorize executing the workspace project test runner")
     .option("--json", "Output JSON report")
     .action(
       async (
         workspace: string,
-        options: { tsconfig?: string; allowExec?: boolean; json?: boolean },
+        options: { project?: string; tsconfig?: string; allowExec?: boolean; json?: boolean },
       ) => {
         setExitCode(await handleVerify(app, io, workspace, options));
       },
