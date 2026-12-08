@@ -1,7 +1,14 @@
+import type {
+  LanguageCapabilityMatrix,
+  ProjectUnitDescriptor,
+  RuntimeToolchainAvailability,
+  VerificationProviderPort,
+} from "../../languages/contracts/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type {
   ArchitectureFitnessProviderPort,
   ExecutionAuthorization as VerificationExecutionAuthorization,
+  ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
   VerificationPolicy,
@@ -11,11 +18,6 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
-import {
-  toUnifiedDiagnosticsSnapshot,
-  toUnifiedFitnessSnapshot,
-  toUnifiedPublicApiSnapshot,
-} from "./analysisSnapshotAdapter.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import type { PreparedChangeExecution, SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import type {
@@ -27,12 +29,14 @@ import type { SafeRefactorFailureDetail } from "./types.js";
 
 export const DEFAULT_DEPENDENCY_INSTALL_TIMEOUT_MS = 120_000;
 const DEFAULT_INSTALL_MAX_OUTPUT_BYTES = 256 * 1024;
+const DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS = 60_000;
 
 export interface RunCandidateInput {
   readonly transaction: SafeRefactorTransactionPort;
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectUnit: ProjectUnitDescriptor;
   readonly execution: PreparedChangeExecution;
   readonly baseline: BaselineEvidence;
+  readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly executionAuthorization?: VerificationExecutionAuthorization;
@@ -59,9 +63,7 @@ async function runWorktreeDependencyInstall(
   input: RunCandidateInput,
 ): Promise<Result<void, SafeRefactorFailureDetail>> {
   const { installCommand, envOverrides } = input.transaction.dependencyContext;
-  if (installCommand === null) {
-    return ok(undefined);
-  }
+  if (installCommand === null) return ok(undefined);
   if (ports.processRunner === undefined) {
     return err({
       code: "WORKTREE_DEPENDENCY_INSTALL_FAILED",
@@ -109,7 +111,6 @@ async function runWorktreeDependencyInstall(
       message: `Worktree dependency install exited with code ${String(output.exitCode ?? "null")}${detail}`,
     });
   }
-
   return ok(undefined);
 }
 
@@ -122,12 +123,14 @@ function buildEffectiveVerificationPolicy(
     input.policy ??
     DEFAULT_REFACTOR_VERIFICATION_POLICY;
   const fitnessContext = input.execution.step.fitnessContext;
-  const syntaxSupport = ports.syntaxSupport;
+  const syntaxSupport = ports.getSyntaxSupport?.(input.projectUnit.language) ?? ports.syntaxSupport;
   const isTestFilePath =
     basePolicy.architectureFitness.isTestFilePath ??
     (syntaxSupport !== undefined
-      ? (filePath: WorkspacePath) => syntaxSupport.isTestFilePath(filePath, ".")
+      ? (filePath: WorkspacePath) =>
+          syntaxSupport.isTestFilePath(filePath, input.projectUnit.rootPath)
       : undefined);
+
   return {
     ...basePolicy,
     architectureFitness: {
@@ -145,6 +148,122 @@ function buildEffectiveVerificationPolicy(
   };
 }
 
+function buildCandidateDiagnosticsProvider(params: {
+  readonly input: RunCandidateInput;
+  readonly candidateSession: SafeRefactorAnalysisSessionPort;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+}): TypeDiagnosticsProviderPort {
+  const { input, candidateSession, capabilityMatrix, verificationProvider, runtimeAvailability } =
+    params;
+  if (
+    capabilityMatrix?.typecheckSource === "external_toolchain" &&
+    verificationProvider !== null
+  ) {
+    return {
+      collectBaseline: () => input.baseline.diagnostics,
+      async collectCandidate() {
+        if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
+          return err({
+            code: "TOOL_NOT_AVAILABLE",
+            message: runtimeAvailability.typecheck.detail,
+          });
+        }
+        const collected = await verificationProvider.collectTypeDiagnostics({
+          workspaceRootAbs: input.transaction.worktreePath,
+          projectRootAbs: input.transaction.worktreePath,
+          projectUnit: input.projectUnit,
+          envOverrides: input.transaction.dependencyContext.envOverrides,
+          timeoutMs: DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS,
+          ...(input.signal !== undefined ? { signal: input.signal } : {}),
+        });
+        return collected.ok
+          ? ok(collected.value)
+          : err({ code: collected.error.code, message: collected.error.message });
+      },
+    };
+  }
+
+  return {
+    collectBaseline: () => input.baseline.diagnostics,
+    collectCandidate: () => candidateSession.collectTypeDiagnostics(),
+  };
+}
+
+function resolveCandidateTestCommandPort(
+  ports: ExecuteSafeRefactorPorts,
+  verificationProvider: VerificationProviderPort | null,
+  projectUnit: ProjectUnitDescriptor,
+): ProjectTestCommandResolverPort | undefined {
+  if (verificationProvider !== null) {
+    return ({ workspaceRootAbs, projectRootAbs }) =>
+      verificationProvider.resolveTestCommand({ workspaceRootAbs, projectRootAbs, projectUnit });
+  }
+  return ports.testCommandResolver;
+}
+
+function buildCandidatePipelineInput(params: {
+  readonly ports: ExecuteSafeRefactorPorts;
+  readonly candidateSession: SafeRefactorAnalysisSessionPort;
+  readonly input: RunCandidateInput;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+}) {
+  const { ports, candidateSession, input, capabilityMatrix, verificationProvider, runtimeAvailability } =
+    params;
+  const testCommandResolver = resolveCandidateTestCommandPort(
+    ports,
+    verificationProvider,
+    input.projectUnit,
+  );
+  return {
+    workspacePath: input.transaction.worktreePath,
+    projectRootPath: input.projectUnit.rootPath,
+    policy: buildEffectiveVerificationPolicy(ports, input),
+    ...(capabilityMatrix !== null ? { capabilityMatrix } : {}),
+    ...(runtimeAvailability !== undefined
+      ? { runtimeToolchainAvailability: runtimeAvailability }
+      : {}),
+    policyResolutionOptions: {
+      mode: input.execution.step.fitnessContext?.mode ?? ("refactor" as const),
+      ...(input.requireFullToolchain !== undefined
+        ? { requireFullToolchain: input.requireFullToolchain }
+        : {}),
+    },
+    typeDiagnosticsProvider: buildCandidateDiagnosticsProvider({
+      input,
+      candidateSession,
+      capabilityMatrix,
+      verificationProvider,
+      runtimeAvailability,
+    }),
+    publicApiProvider: {
+      captureBaseline: () => input.baseline.publicApi,
+      captureCandidate: () =>
+        input.publicApiEntryFiles !== undefined
+          ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
+          : candidateSession.capturePublicApi(),
+    } satisfies PublicApiProviderPort,
+    architectureFitnessProvider: {
+      captureBaseline: () => ok(input.baseline.architectureFitness),
+      captureCandidate: () => candidateSession.captureArchitectureFitness(),
+    } satisfies ArchitectureFitnessProviderPort,
+    envOverrides: input.transaction.dependencyContext.envOverrides,
+    additionalLimitations: [
+      ...input.transaction.dependencyContext.limitations,
+      ...(input.execution.step.extraLimitations ?? []),
+    ],
+    ...(testCommandResolver !== undefined ? { testCommandResolver } : {}),
+    ...(input.executionAuthorization !== undefined
+      ? { authorization: input.executionAuthorization }
+      : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+  };
+}
+
 async function verifyWithCandidateSession(
   ports: ExecuteSafeRefactorPorts,
   candidateSession: SafeRefactorAnalysisSessionPort,
@@ -152,66 +271,38 @@ async function verifyWithCandidateSession(
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<VerificationReport> {
   try {
-    const typeDiagnosticsProvider: TypeDiagnosticsProviderPort = {
-      collectBaseline: () => ok(toUnifiedDiagnosticsSnapshot(input.baseline.diagnostics)),
-      collectCandidate: () =>
-        ok(toUnifiedDiagnosticsSnapshot(candidateSession.collectTypeDiagnostics())),
-    };
+    const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
+    const verificationProvider =
+      ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
+    const runtimeAvailability =
+      verificationProvider !== null
+        ? await verificationProvider.probeToolchain({
+            projectRootAbs: input.transaction.worktreePath,
+            projectUnit: input.projectUnit,
+          })
+        : undefined;
 
-    const publicApiProvider: PublicApiProviderPort = {
-      captureBaseline: () =>
-        input.baseline.publicApi.ok
-          ? ok(toUnifiedPublicApiSnapshot(input.baseline.publicApi.value))
-          : input.baseline.publicApi,
-      captureCandidate: () => {
-        const res =
-          input.publicApiEntryFiles !== undefined
-            ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
-            : candidateSession.capturePublicApi();
-        return res.ok ? ok(toUnifiedPublicApiSnapshot(res.value)) : res;
-      },
-    };
-
-    const architectureFitnessProvider: ArchitectureFitnessProviderPort = {
-      captureBaseline: () => ok(toUnifiedFitnessSnapshot(input.baseline.architectureFitness)),
-      captureCandidate: () =>
-        ok(toUnifiedFitnessSnapshot(candidateSession.captureArchitectureFitness())),
-    };
-
-    const effectivePolicy = buildEffectiveVerificationPolicy(ports, input);
-    const additionalLimitations = [
-      ...input.transaction.dependencyContext.limitations,
-      ...(input.execution.step.extraLimitations ?? []),
-    ];
-
-    return await ports.runVerificationPipeline({
-      workspacePath: input.transaction.worktreePath,
-      policy: effectivePolicy,
-      typeDiagnosticsProvider,
-      publicApiProvider,
-      architectureFitnessProvider,
-      envOverrides: input.transaction.dependencyContext.envOverrides,
-      additionalLimitations,
-      ...(ports.testCommandResolver !== undefined
-        ? { testCommandResolver: ports.testCommandResolver }
-        : {}),
-      ...(input.executionAuthorization !== undefined
-        ? { authorization: input.executionAuthorization }
-        : {}),
-      ...(input.signal !== undefined ? { signal: input.signal } : {}),
-      ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
-    });
+    return await ports.runVerificationPipeline(
+      buildCandidatePipelineInput({
+        ports,
+        candidateSession,
+        input,
+        capabilityMatrix,
+        verificationProvider,
+        runtimeAvailability,
+      }),
+    );
   } finally {
     // Hard ordering guarantee: candidate AST resources MUST be disposed before worktree commit/rollback.
     try {
-      candidateSession.dispose();
+      await candidateSession.dispose();
     } catch (disposeError: unknown) {
       const detail =
         disposeError instanceof Error ? disposeError.message : "Unknown candidate dispose error.";
       cleanupDiagnostics.push({
         stage: "candidate_session_dispose",
         severity: "error",
-        message: `Candidate TS project dispose failed: ${detail}`,
+        message: `Candidate analysis session dispose failed: ${detail}`,
       });
     }
   }
@@ -222,7 +313,6 @@ export async function runCandidateInWorktree(
   input: RunCandidateInput,
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<CandidateExecutionResult> {
-  // Strictly advance M3 state machine (prepared -> executing) before mutating the worktree.
   input.transaction.markExecuting();
 
   const installResult = await runWorktreeDependencyInstall(ports, input);
@@ -250,10 +340,9 @@ export async function runCandidateInWorktree(
   }
 
   const { rawReceipt, evidenceReceipt } = applyResult.value;
-  // Open a brand-new isolated TS Project on the candidate worktree; never reuse main workspace Project.
-  const openedCandidate = ports.openAnalysisSession({
+  const openedCandidate = await ports.openAnalysisSession({
     targetPath: input.transaction.worktreePath,
-    tsconfigPath: input.tsconfigPath,
+    projectUnit: input.projectUnit,
     ...(lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : {}),
   });
   if (!openedCandidate.ok) {
@@ -261,10 +350,7 @@ export async function runCandidateInWorktree(
       ok: false,
       rawReceipt,
       evidenceReceipt,
-      failure: {
-        code: openedCandidate.error.code,
-        message: openedCandidate.error.message,
-      },
+      failure: { code: openedCandidate.error.code, message: openedCandidate.error.message },
     };
   }
 

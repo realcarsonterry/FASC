@@ -6,6 +6,7 @@ import type {
 import type { WorkspaceDoctorReport } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import type { InspectSymbolsPorts, SymbolInspectionSessionPort } from "./ports.js";
 import type {
   FindReferencesWorkflowInput,
@@ -17,19 +18,19 @@ import type {
   ListSymbolsWorkflowReport,
 } from "./types.js";
 
-function executeWithManagedSession<T>(
+async function executeWithManagedSession<T>(
   session: SymbolInspectionSessionPort,
-  work: (activeSession: SymbolInspectionSessionPort) => Result<T, AnalysisError>,
-): Result<T, AnalysisError> {
+  work: (activeSession: SymbolInspectionSessionPort) => Promise<Result<T, AnalysisError>>,
+): Promise<Result<T, AnalysisError>> {
   let hasPrimaryError = false;
   try {
-    return work(session);
+    return await work(session);
   } catch (error: unknown) {
     hasPrimaryError = true;
     throw error;
   } finally {
     try {
-      session.dispose();
+      await session.dispose();
     } catch (disposeError: unknown) {
       if (!hasPrimaryError) {
         throw disposeError;
@@ -41,6 +42,7 @@ function executeWithManagedSession<T>(
 async function openWorkspaceAndSession(
   ports: InspectSymbolsPorts,
   targetPath: string,
+  projectId: string | undefined,
   tsconfigPath: string | undefined,
 ): Promise<
   Result<
@@ -62,16 +64,21 @@ async function openWorkspaceAndSession(
   }
 
   const doctor = workspaceResult.value;
-  if (doctor.descriptor.tsconfigPath === null) {
-    return err({
-      code: "TSCONFIG_NOT_FOUND",
-      message: "Cannot inspect symbols without a readable tsconfig file.",
-    });
+  const projectResult = resolveProjectUnit(
+    doctor.descriptor.projects,
+    {
+      ...(projectId !== undefined ? { projectId } : {}),
+      ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
+    },
+    { fallbackEmptyToTsconfigNotFound: ports.fallbackEmptyToTsconfigNotFound ?? true },
+  );
+  if (!projectResult.ok) {
+    return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
-  const opened = ports.openAnalysisSession({
+  const opened = await ports.openAnalysisSession({
     targetPath,
-    tsconfigPath: doctor.descriptor.tsconfigPath,
+    projectUnit: projectResult.value,
   });
   if (!opened.ok) {
     return err({
@@ -97,13 +104,18 @@ export async function runListSymbols(
   ports: InspectSymbolsPorts,
   input: ListSymbolsWorkflowInput,
 ): Promise<Result<ListSymbolsWorkflowReport, InspectSymbolsError>> {
-  const opened = await openWorkspaceAndSession(ports, input.targetPath, input.tsconfigPath);
+  const opened = await openWorkspaceAndSession(
+    ports,
+    input.targetPath,
+    input.projectId,
+    input.tsconfigPath,
+  );
   if (!opened.ok) {
     return opened;
   }
 
   const query = buildListSymbolsQuery(input);
-  const listed = executeWithManagedSession(opened.value.session, (session) =>
+  const listed = await executeWithManagedSession(opened.value.session, (session) =>
     session.listSymbols(query),
   );
   if (!listed.ok) {
@@ -128,7 +140,12 @@ export async function runFindReferences(
   ports: InspectSymbolsPorts,
   input: FindReferencesWorkflowInput,
 ): Promise<Result<FindReferencesWorkflowReport, InspectSymbolsError>> {
-  const opened = await openWorkspaceAndSession(ports, input.targetPath, input.tsconfigPath);
+  const opened = await openWorkspaceAndSession(
+    ports,
+    input.targetPath,
+    input.projectId,
+    input.tsconfigPath,
+  );
   if (!opened.ok) {
     return opened;
   }
@@ -138,7 +155,7 @@ export async function runFindReferences(
       ? { symbolId: input.symbolId, includeDeclaration: input.includeDeclaration }
       : { symbolId: input.symbolId };
 
-  const found = executeWithManagedSession(opened.value.session, (session) =>
+  const found = await executeWithManagedSession(opened.value.session, (session) =>
     session.findReferences(refInput),
   );
   if (!found.ok) {
@@ -163,7 +180,12 @@ export async function runGetRefactorSlice(
   ports: InspectSymbolsPorts,
   input: GetRefactorSliceWorkflowInput,
 ): Promise<Result<GetRefactorSliceWorkflowReport, InspectSymbolsError>> {
-  const opened = await openWorkspaceAndSession(ports, input.targetPath, input.tsconfigPath);
+  const opened = await openWorkspaceAndSession(
+    ports,
+    input.targetPath,
+    input.projectId,
+    input.tsconfigPath,
+  );
   if (!opened.ok) {
     return opened;
   }
@@ -174,7 +196,7 @@ export async function runGetRefactorSlice(
     ...(input.maxConsumers !== undefined ? { maxConsumers: input.maxConsumers } : {}),
   };
 
-  const sliced = executeWithManagedSession(opened.value.session, (session) =>
+  const sliced = await executeWithManagedSession(opened.value.session, (session) =>
     session.extractRefactorSlice(sliceInput),
   );
   if (!sliced.ok) {

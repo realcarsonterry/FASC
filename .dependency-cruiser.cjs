@@ -298,19 +298,32 @@ module.exports = {
       name: "no-direct-write-module-runtime-import",
       severity: "error",
       comment:
-        "Runtime (non-type-only) imports of write modules (refactoring/patching and language transforms) are restricted to composition/ and their owning module/package entrypoint so write operations cannot bypass Sandbox transactions.",
+        "Runtime (non-type-only) imports of write modules (patching and language transforms) are restricted to composition/ and their owning module/package entrypoint so write operations cannot bypass Sandbox transactions.",
       from: {
         path: "^src/",
         pathNot: [
           "^src/composition/",
-          "^src/modules/(refactoring|patching)/",
+          "^src/modules/patching/",
           "^src/languages/[^/]+/transforms/",
           "^src/languages/[^/]+/public\\.(ts|js)$",
         ],
       },
       to: {
-        path: "^src/(modules/(refactoring|patching)|languages/[^/]+/transforms)/",
+        path: "^src/(modules/patching|languages/[^/]+/transforms)/",
         dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "no-ts-morph-outside-ts-language",
+      severity: "error",
+      comment:
+        "ts-morph and typescript compiler APIs must be encapsulated strictly inside src/languages/typescript/.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/languages/typescript/",
+      },
+      to: {
+        path: "(^|/)node_modules/(ts-morph|typescript)(/|$)|^(ts-morph|typescript)(/|$)",
       },
     },
     {

@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkspaceBoundary } from "../../../src/platform/fs/workspaceBoundary.js";
-import { openManagedTsProject } from "../../../src/platform/ts-project/managedTsProject.js";
-import { sanitizeWorkspacePathsInText } from "../../../src/platform/ts-project/pathSanitizer.js";
-import { createReadonlyDependencyFsHost } from "../../../src/platform/ts-project/readonlyDependencyFsHost.js";
+import { openManagedTsProject } from "../../../src/languages/typescript/runtime/managedTsProject.js";
+import { sanitizeWorkspacePathsInText } from "../../../src/languages/typescript/runtime/pathSanitizer.js";
+import { createReadonlyDependencyFsHost } from "../../../src/languages/typescript/runtime/readonlyDependencyFsHost.js";
 
 const tempDirs: string[] = [];
 

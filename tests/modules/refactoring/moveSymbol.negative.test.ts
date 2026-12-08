@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyTransformPlan, planMoveSymbol } from "../../../src/modules/refactoring/public.js";
+import { applyTransformPlan, planMoveSymbol } from "../../../src/languages/typescript/transforms/planApplier.js";
 import { err, ok } from "../../../src/shared/result.js";
 
 const FIXTURE_ROOT = path.resolve("fixtures/messy-monolith");

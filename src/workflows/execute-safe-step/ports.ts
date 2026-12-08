@@ -1,9 +1,21 @@
-import type { SyntaxAndPatchSupportPort } from "../../languages/contracts/public.js";
+import type {
+  ApplyTransformPlanInput,
+  LanguageCapabilityMatrix,
+  MoveSymbolTransformPlan,
+  NativeTransformProviderPort,
+  PlanMoveSymbolInput,
+  PlanRenameSymbolInput,
+  ProjectUnitDescriptor,
+  RefactoringError,
+  RenameSymbolTransformPlan,
+  SyntaxAndPatchSupportPort,
+  TransformReceipt,
+  VerificationProviderPort,
+} from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
   CapturePublicApiInput,
-  OpenAnalysisSessionInput,
   PublicApiSnapshot,
   TypeDiagnosticsReport,
   UnknownScanReport,
@@ -15,15 +27,6 @@ import type {
   VerifiedPatchPlan,
   VerifiedPatchReceipt,
 } from "../../modules/patching/public.js";
-import type {
-  ApplyTransformPlanInput,
-  MoveSymbolTransformPlan,
-  PlanMoveSymbolInput,
-  PlanRenameSymbolInput,
-  RefactoringError,
-  RenameSymbolTransformPlan,
-  TransformReceipt,
-} from "../../modules/refactoring/public.js";
 import type {
   BeginTransactionInput,
   CommitOutcome,
@@ -44,6 +47,7 @@ import type {
   WorkspaceDoctorReport,
   WorkspaceError,
 } from "../../modules/workspace/public.js";
+import type { LanguageId, ProjectUnitId } from "../../shared/languageId.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
@@ -60,6 +64,12 @@ import type {
   UnknownApprovalScope,
 } from "./types.js";
 
+export interface SafeRefactorOpenSessionInput {
+  readonly targetPath: string;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
+
 export interface PreparedChangeStepFitnessContext {
   readonly mode?: "refactor" | "lock_behavior";
   readonly patchIntent?: string;
@@ -67,7 +77,8 @@ export interface PreparedChangeStepFitnessContext {
 
 export interface PreparedChangeStep {
   readonly operationKind: EvidenceOperationKind;
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectId?: ProjectUnitId;
+  readonly tsconfigPath?: WorkspacePath;
   readonly planFingerprint: string;
   readonly affectedFiles: readonly WorkspacePath[];
   readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
@@ -104,17 +115,18 @@ export interface PreparedChangeExecution {
 export interface RefactoringChangeAdapter {
   prepare(
     input: ExecuteSafeRefactorStepInput,
-    tsconfigPath: WorkspacePath,
-  ): Result<PreparedChangeExecution, SafeRefactorFailureDetail>;
+    projectUnit: ProjectUnitDescriptor,
+  ): Promise<Result<PreparedChangeExecution, SafeRefactorFailureDetail>>;
   buildFallbackTarget(input: ExecuteSafeRefactorStepInput): EvidenceTargetSummary;
 }
 
 export interface SafeRefactorAnalysisSessionPort {
-  scanUnknowns(): UnknownScanReport;
-  capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
-  collectTypeDiagnostics(): TypeDiagnosticsReport;
-  captureArchitectureFitness(): ArchitectureFitnessSnapshot;
-  dispose(): void;
+  readonly supportsBuiltinTypeDiagnostics?: boolean;
+  scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
+  capturePublicApi(input?: CapturePublicApiInput): Promise<Result<PublicApiSnapshot, AnalysisError>>;
+  collectTypeDiagnostics(): Promise<Result<TypeDiagnosticsReport, AnalysisError>>;
+  captureArchitectureFitness(): Promise<Result<ArchitectureFitnessSnapshot, AnalysisError>>;
+  dispose(): Promise<void>;
 }
 
 export interface SafeRefactorTransactionPort {
@@ -142,13 +154,28 @@ export interface ExecuteSafeRefactorPorts {
     input: InspectWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>>;
   openAnalysisSession(
-    input: OpenAnalysisSessionInput,
-  ): Result<SafeRefactorAnalysisSessionPort, AnalysisError>;
-  planMoveSymbol(input: PlanMoveSymbolInput): Result<MoveSymbolTransformPlan, RefactoringError>;
-  planRenameSymbol(
+    input: SafeRefactorOpenSessionInput,
+  ): Promise<Result<SafeRefactorAnalysisSessionPort, AnalysisError>>;
+  getLanguageCapabilities?(languageId: LanguageId): LanguageCapabilityMatrix | null;
+  getNativeTransformProvider?(languageId: LanguageId): NativeTransformProviderPort | null;
+  getSyntaxSupport?(languageId: LanguageId): SyntaxAndPatchSupportPort | null;
+  getVerificationProvider?(languageId: LanguageId): VerificationProviderPort | null;
+  readonly fallbackEmptyToTsconfigNotFound?: boolean;
+  planMoveSymbol?(
+    input: PlanMoveSymbolInput,
+  ):
+    | Promise<Result<MoveSymbolTransformPlan, RefactoringError>>
+    | Result<MoveSymbolTransformPlan, RefactoringError>;
+  planRenameSymbol?(
     input: PlanRenameSymbolInput,
-  ): Result<RenameSymbolTransformPlan, RefactoringError>;
-  applyTransformPlan(input: ApplyTransformPlanInput): Result<TransformReceipt, RefactoringError>;
+  ):
+    | Promise<Result<RenameSymbolTransformPlan, RefactoringError>>
+    | Result<RenameSymbolTransformPlan, RefactoringError>;
+  applyTransformPlan?(
+    input: ApplyTransformPlanInput,
+  ):
+    | Promise<Result<TransformReceipt, RefactoringError>>
+    | Result<TransformReceipt, RefactoringError>;
   planVerifiedPatch?(input: PlanVerifiedPatchInput): Result<VerifiedPatchPlan, PatchingError>;
   applyVerifiedPatch?(
     input: ApplyVerifiedPatchInput,

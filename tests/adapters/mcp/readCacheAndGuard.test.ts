@@ -13,19 +13,19 @@ describe("McpReadCache", () => {
     const keyA = {
       workspaceKey: "ws_a",
       revisionFingerprint: "git:aaa",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: "analyzeWorkspace",
     };
     const keyB = {
       workspaceKey: "ws_b",
       revisionFingerprint: "git:bbb",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: "analyzeWorkspace",
     };
     const keyC = {
       workspaceKey: "ws_c",
       revisionFingerprint: "git:ccc",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: "analyzeWorkspace",
     };
 
@@ -47,19 +47,19 @@ describe("McpReadCache", () => {
     const keyA1 = {
       workspaceKey: "ws_a",
       revisionFingerprint: "git:111",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: "analyzeWorkspace",
     };
     const keyA2 = {
       workspaceKey: "ws_a",
       revisionFingerprint: "git:111",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: buildCanonicalCacheScope("listSymbols", { offset: 0, limit: 10 }),
     };
     const keyB = {
       workspaceKey: "ws_b",
       revisionFingerprint: "git:222",
-      tsconfigPath: "tsconfig.json",
+      projectKey: "tsconfig.json",
       scope: "analyzeWorkspace",
     };
 

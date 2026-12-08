@@ -9,14 +9,15 @@ import { createApplication } from "../../../src/composition/createApplication.js
 import {
   TYPESCRIPT_LANGUAGE_ID,
   createTypeScriptProjectDetector,
+  createTypeScriptStaticAnalysisProvider,
   createTypeScriptVerificationSupport,
 } from "../../../src/languages/typescript/public.js";
-import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 import {
   applyTransformPlan,
   planMoveSymbol,
   planRenameSymbol,
-} from "../../../src/modules/refactoring/public.js";
+} from "../../../src/languages/typescript/transforms/planApplier.js";
+import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 import { createSandboxManager } from "../../../src/modules/sandbox/public.js";
 import { runVerificationPipeline } from "../../../src/modules/verification/public.js";
 import { inspectWorkspace } from "../../../src/modules/workspace/public.js";
@@ -257,10 +258,19 @@ describe("executeSafeRefactorStep real Git repository E2E", () => {
       throw new Error(tsUnitId.error.message);
     }
     const tsDetector = createTypeScriptProjectDetector();
+    const tsProvider = createTypeScriptStaticAnalysisProvider();
     const tsVerification = createTypeScriptVerificationSupport();
     const ports: ExecuteSafeRefactorPorts = {
       inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
-      openAnalysisSession,
+      openAnalysisSession: (input) =>
+        openAnalysisSession({
+          workspaceRootAbs: input.targetPath,
+          projectUnit: input.projectUnit,
+          provider: tsProvider,
+          ...(input.readonlyDependencyLookupRoots !== undefined
+            ? { readonlyDependencyLookupRoots: input.readonlyDependencyLookupRoots }
+            : {}),
+        }),
       planMoveSymbol,
       planRenameSymbol,
       applyTransformPlan: (input) => {

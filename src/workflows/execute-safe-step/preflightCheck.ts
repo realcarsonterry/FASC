@@ -1,6 +1,8 @@
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
+import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import { inspectMainWorkspaceInSingleSession } from "./baselineCapture.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import type {
@@ -15,7 +17,7 @@ export type PreflightResult =
   | {
       readonly ok: true;
       readonly workspace: WorkspaceDescriptor;
-      readonly tsconfigPath: WorkspacePath;
+      readonly projectUnit: ProjectUnitDescriptor;
       readonly execution: PreparedChangeExecution;
       readonly approvals: readonly ApprovalVerificationSummary[];
       readonly limitations: readonly string[];
@@ -44,11 +46,7 @@ function validateWorkspaceRevision(
       message: `Workspace revision '${workspace.revision.value}' does not match expected revision '${input.expectedRevision}'.`,
     };
   }
-
-  if (input.dryRun === true) {
-    return null;
-  }
-
+  if (input.dryRun === true) return null;
   if (workspace.revision.kind !== "git") {
     return {
       code: "GIT_REQUIRED_FOR_TRANSACTION",
@@ -56,15 +54,12 @@ function validateWorkspaceRevision(
         "Safe write transactions require a Git repository; use --dry-run to preview without Git.",
     };
   }
-
   if (workspace.revision.gitScope !== "repo-root") {
     return {
       code: "SUBDIRECTORY_WORKSPACE_UNSUPPORTED",
-      message:
-        "Safe write transactions require the target workspace to be the Git repository root.",
+      message: "Safe write transactions require the target workspace to be the Git repository root.",
     };
   }
-
   if (workspace.revision.dirty) {
     return {
       code: "DIRTY_WORKSPACE",
@@ -72,7 +67,6 @@ function validateWorkspaceRevision(
         "Workspace has uncommitted changes; commit or clean changes before starting a refactor transaction.",
     };
   }
-
   return null;
 }
 
@@ -83,7 +77,7 @@ async function inspectAndValidateWorkspace(
   | {
       readonly ok: true;
       readonly workspace: WorkspaceDescriptor;
-      readonly tsconfigPath: WorkspacePath;
+      readonly projectUnit: ProjectUnitDescriptor;
     }
   | {
       readonly ok: false;
@@ -105,14 +99,19 @@ async function inspectAndValidateWorkspace(
   }
 
   const workspace = inspectResult.value.descriptor;
-  if (workspace.tsconfigPath === null) {
+  const projectResult = resolveProjectUnit(
+    workspace.projects,
+    {
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    { fallbackEmptyToTsconfigNotFound: ports.fallbackEmptyToTsconfigNotFound ?? true },
+  );
+  if (!projectResult.ok) {
     return {
       ok: false,
       workspace,
-      failure: {
-        code: "TSCONFIG_NOT_FOUND",
-        message: "Cannot execute safe refactor without a readable tsconfig file.",
-      },
+      failure: { code: projectResult.error.code, message: projectResult.error.message },
     };
   }
 
@@ -121,16 +120,14 @@ async function inspectAndValidateWorkspace(
     return { ok: false, workspace, failure: revisionFailure };
   }
 
-  return { ok: true, workspace, tsconfigPath: workspace.tsconfigPath };
+  return { ok: true, workspace, projectUnit: projectResult.value };
 }
 
 function findSubmoduleBoundaryViolation(
   affectedFiles: readonly WorkspacePath[],
   submodulePaths: readonly WorkspacePath[],
 ): SafeRefactorFailureDetail | null {
-  if (submodulePaths.length === 0) {
-    return null;
-  }
+  if (submodulePaths.length === 0) return null;
   const normalize =
     process.platform === "win32" ? (value: string) => value.toLowerCase() : (value: string) => value;
 
@@ -176,7 +173,7 @@ export async function runPreflightCheck(
     return buildBlockedPreflight(validated.workspace, null, validated.failure);
   }
 
-  const prepared = changeAdapter.prepare(input, validated.tsconfigPath);
+  const prepared = await changeAdapter.prepare(input, validated.projectUnit);
   if (!prepared.ok) {
     return buildBlockedPreflight(validated.workspace, null, prepared.error);
   }
@@ -189,17 +186,18 @@ export async function runPreflightCheck(
     return buildBlockedPreflight(validated.workspace, prepared.value.step, submoduleViolation);
   }
 
-  const inspection = inspectMainWorkspaceInSingleSession(
+  const inspection = await inspectMainWorkspaceInSingleSession(
     ports,
     {
       targetPath: input.targetPath,
-      tsconfigPath: validated.tsconfigPath,
+      projectUnit: validated.projectUnit,
       step: prepared.value.step,
       approvals: input.approvals ?? [],
       dryRun: input.dryRun === true,
       ...(input.publicApiEntryFiles !== undefined
         ? { publicApiEntryFiles: input.publicApiEntryFiles }
         : {}),
+      ...(input.signal !== undefined ? { signal: input.signal } : {}),
     },
     cleanupDiagnostics,
   );
@@ -218,7 +216,7 @@ export async function runPreflightCheck(
   return {
     ok: true,
     workspace: validated.workspace,
-    tsconfigPath: validated.tsconfigPath,
+    projectUnit: validated.projectUnit,
     execution: prepared.value,
     approvals: inspection.approvals,
     limitations: inspection.limitations,

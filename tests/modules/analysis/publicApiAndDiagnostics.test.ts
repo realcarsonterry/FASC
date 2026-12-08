@@ -2,11 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  capturePublicApi,
-  collectTypeDiagnostics,
-} from "../../../src/modules/analysis/public.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
+import {
+  captureTsPublicApi as capturePublicApi,
+  collectTsTypeDiagnostics as collectTypeDiagnostics,
+} from "../../helpers/openTsAnalysis.js";
 
 const FIXTURE_DIR = path.resolve(process.cwd(), "fixtures/messy-monolith");
 const tempDirs: string[] = [];
@@ -56,12 +56,12 @@ afterEach(() => {
 });
 
 describe("analysis/public API snapshot and compiler diagnostics", () => {
-  it("produces byte-for-byte identical Public API snapshots across two different temp directories", () => {
+  it("produces byte-for-byte identical Public API snapshots across two different temp directories", async () => {
     const copyA = copyFixtureToTemp("refact-pubapi-alpha-");
     const copyB = copyFixtureToTemp("refact-pubapi-beta-");
 
-    const snapA = capturePublicApi({ targetPath: copyA });
-    const snapB = capturePublicApi({ targetPath: copyB });
+    const snapA = await capturePublicApi({ targetPath: copyA });
+    const snapB = await capturePublicApi({ targetPath: copyB });
     expect(snapA.ok && snapB.ok).toBe(true);
     if (!snapA.ok || !snapB.ok) return;
 
@@ -75,8 +75,8 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     expect(jsonB).not.toContain(copyB.replaceAll("\\", "/"));
 
     expect(snapA.value.entryFiles).toEqual(["src/index.ts"]);
-    expect(snapA.value.typeScriptVersion.length).toBeGreaterThan(0);
-    expect(snapA.value.compilerOptionsFingerprint.hash).toMatch(/^[0-9a-f]{16}$/);
+    expect(snapA.value.analyzer.version.length).toBeGreaterThan(0);
+    expect(snapA.value.configFingerprint.hash).toMatch(/^[0-9a-f]{16}$/);
 
     const calcEntry = snapA.value.exports.find((item) => item.name === "calculateOrderTotal");
     expect(calcEntry?.category).toBe("value");
@@ -92,7 +92,7 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     expect(typeEntry?.reExportSource?.fromFile).toBe("src/godService.ts");
   });
 
-  it("sanitizes TypeScript-generated cross-file import() absolute paths inside inferred signatures", () => {
+  it("sanitizes TypeScript-generated cross-file import() absolute paths inside inferred signatures", async () => {
     const files = {
       "src/internal/model.ts": "export interface SecretBox { code: number; }\n",
       "src/factory.ts": [
@@ -105,8 +105,8 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     const dirA = createTempWorkspace("refact-sig-one-", files);
     const dirB = createTempWorkspace("refact-sig-two-", files);
 
-    const snapA = capturePublicApi({ targetPath: dirA });
-    const snapB = capturePublicApi({ targetPath: dirB });
+    const snapA = await capturePublicApi({ targetPath: dirA });
+    const snapB = await capturePublicApi({ targetPath: dirB });
     expect(snapA.ok && snapB.ok).toBe(true);
     if (!snapA.ok || !snapB.ok) return;
 
@@ -117,12 +117,12 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     expect(jsonB).not.toContain("refact-sig-two");
   });
 
-  it("fails closed with PUBLIC_API_ENTRY_NOT_FOUND when no entry file exists or explicit entry is missing", () => {
+  it("fails closed with PUBLIC_API_ENTRY_NOT_FOUND when no entry file exists or explicit entry is missing", async () => {
     const noEntryRoot = createTempWorkspace("refact-no-entry-", {
       "src/internal.ts": "export const value = 1;\n",
     });
 
-    const autoResult = capturePublicApi({ targetPath: noEntryRoot });
+    const autoResult = await capturePublicApi({ targetPath: noEntryRoot });
     expect(autoResult.ok).toBe(false);
     if (!autoResult.ok) {
       expect(autoResult.error.code).toBe("PUBLIC_API_ENTRY_NOT_FOUND");
@@ -132,7 +132,7 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     expect(missingPath.ok).toBe(true);
     if (!missingPath.ok) return;
 
-    const explicitMissing = capturePublicApi(
+    const explicitMissing = await capturePublicApi(
       { targetPath: noEntryRoot },
       { entryFiles: [missingPath.value] },
     );
@@ -142,8 +142,8 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     }
   });
 
-  it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", () => {
-    const clean = collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
+  it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
+    const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);
     if (!clean.ok) return;
     expect(clean.value.summary.errorCount).toBe(0);
@@ -159,7 +159,7 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
       "utf8",
     );
 
-    const broken = collectTypeDiagnostics({ targetPath: brokenRoot });
+    const broken = await collectTypeDiagnostics({ targetPath: brokenRoot });
     expect(broken.ok).toBe(true);
     if (!broken.ok) return;
 

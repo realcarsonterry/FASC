@@ -38,7 +38,7 @@ export default defineConfig({
           branches: 75,
           functions: 92,
         },
-        "src/modules/refactoring/**": {
+        "src/languages/typescript/transforms/**": {
           lines: 80,
           statements: 80,
           branches: 70,

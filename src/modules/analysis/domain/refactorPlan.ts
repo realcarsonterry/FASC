@@ -21,7 +21,7 @@ export const REFACTOR_PLAN_ORDERING_STRATEGY =
   "Bottom-up dependency layers (leaf layer 0 first, descending hotspotScore within each layer). Files with blocking unknowns are strictly blocked; cyclic files require cycle-breaking prior to automated micro-refactors.";
 
 const PLAN_LIMITATIONS: readonly string[] = [
-  "Refactor plan ordering is derived purely from static TypeScript dependency graph, static unknown findings, and optional compiler diagnostics.",
+  "Refactor plan ordering is derived purely from static dependency graph, static unknown findings, and optional static type diagnostics.",
   "A 'safe' step indicates no statically detected blocking unknowns or cycles; it does not mathematically prove zero runtime side effects.",
 ];
 

@@ -43,6 +43,10 @@ describe("buildRefactorPlan + workOrderEnricher (pure domain)", () => {
         bySeverity: { blocking: 1, warning: 0, info: 0 },
         byCategory: {
           dynamic_import: 1,
+          dynamic_execution: 0,
+          metaprogramming: 0,
+          type_bypass: 0,
+          unsupported_syntax: 0,
           eval_call: 0,
           new_function: 0,
           unresolved_import: 0,

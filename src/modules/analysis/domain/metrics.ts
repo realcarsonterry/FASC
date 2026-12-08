@@ -1,3 +1,4 @@
+import type { GraphGranularity } from "../../../shared/languageId.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import { findStronglyConnectedCycles } from "./tarjan.js";
@@ -9,6 +10,7 @@ import type {
 } from "./types.js";
 
 export interface ComputeDependencyGraphInput {
+  readonly graphGranularity?: GraphGranularity;
   readonly nodes: readonly WorkspacePath[];
   readonly edges: readonly DependencyEdge[];
   readonly effectiveLinesByFile: ReadonlyMap<WorkspacePath, number>;
@@ -191,6 +193,7 @@ export function computeDependencyGraphReport(
   const runtimeEdgeCount = uniqueEdges.filter((edge) => edge.kind === "runtime").length;
 
   return {
+    graphGranularity: input.graphGranularity ?? "file",
     hotspotFormula: HOTSPOT_SCORE_FORMULA,
     summary: {
       fileCount: sortedNodes.length,

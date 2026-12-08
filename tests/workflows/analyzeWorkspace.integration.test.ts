@@ -5,11 +5,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApplication } from "../../src/composition/createApplication.js";
-import { openAnalysisSession } from "../../src/modules/analysis/public.js";
 import { ok } from "../../src/shared/result.js";
 import { createWorkspacePath } from "../../src/shared/workspacePath.js";
 import { runAnalyzeWorkspace } from "../../src/workflows/analyze-workspace/index.js";
 import type { AnalyzeWorkspacePorts } from "../../src/workflows/analyze-workspace/index.js";
+import {
+  buildTestTsProjectUnit,
+  openTsAnalysisSession as openAnalysisSession,
+} from "../helpers/openTsAnalysis.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../..");
@@ -171,12 +174,12 @@ describe("analyzeWorkspace integration", () => {
   });
 
   it("disposes analysis sessions idempotently and never masks primary errors", async () => {
-    const opened = openAnalysisSession({ targetPath: MESSY_MONOLITH_DIR });
+    const opened = await openAnalysisSession({ targetPath: MESSY_MONOLITH_DIR });
     expect(opened.ok).toBe(true);
     if (opened.ok) {
-      opened.value.dispose();
-      expect(() => opened.value.dispose()).not.toThrow();
-      expect(() => opened.value.analyzeDependencyGraph()).toThrow(/disposed/i);
+      await opened.value.dispose();
+      await expect(opened.value.dispose()).resolves.toBeUndefined();
+      await expect(opened.value.analyzeDependencyGraph()).rejects.toThrow(/disposed/i);
     }
 
     const tsconfig = createWorkspacePath("tsconfig.json");
@@ -185,7 +188,7 @@ describe("analyzeWorkspace integration", () => {
       return;
     }
 
-    const disposeSpy = vi.fn(() => {
+    const disposeSpy = vi.fn(async () => {
       throw new Error("dispose-secondary-failure");
     });
 
@@ -195,7 +198,7 @@ describe("analyzeWorkspace integration", () => {
           descriptor: {
             workspaceId: "ws_0000000000000000",
             name: "mock",
-            projects: [],
+            projects: [buildTestTsProjectUnit(tsconfig.value)],
             unmanagedPaths: [],
             tsconfigPath: tsconfig.value,
             revision: {
@@ -208,12 +211,12 @@ describe("analyzeWorkspace integration", () => {
           status: "degraded",
           checks: [],
         }),
-      openAnalysisSession: () =>
+      openAnalysisSession: async () =>
         ok({
-          analyzeDependencyGraph: () => {
+          analyzeDependencyGraph: async () => {
             throw new Error("primary-analysis-failure");
           },
-          scanUnknowns: () => {
+          scanUnknowns: async () => {
             throw new Error("should-not-run");
           },
           dispose: disposeSpy,

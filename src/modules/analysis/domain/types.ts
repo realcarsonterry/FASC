@@ -1,9 +1,16 @@
+import type {
+  RawDependencyEdgeKind,
+  UnifiedSourcePosition,
+  UnifiedUnknownCategory,
+  UnifiedUnknownSeverity,
+} from "../../../languages/contracts/public.js";
+import type { GraphGranularity } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
 export const HOTSPOT_SCORE_FORMULA =
   "round2(effectiveLines * 0.1 + fanIn * 3 + fanOut * 2 + (inCycle ? 10 : 0))";
 
-export type DependencyEdgeKind = "runtime" | "type-only";
+export type DependencyEdgeKind = RawDependencyEdgeKind;
 
 export interface DependencyEdge {
   readonly from: WorkspacePath;
@@ -41,6 +48,7 @@ export interface DependencyGraphSummary {
 }
 
 export interface DependencyGraphReport {
+  readonly graphGranularity: GraphGranularity;
   readonly hotspotFormula: string;
   readonly summary: DependencyGraphSummary;
   readonly edges: readonly DependencyEdge[];
@@ -50,22 +58,19 @@ export interface DependencyGraphReport {
 }
 
 export type UnknownCategory =
-  | "dynamic_import"
+  | UnifiedUnknownCategory
   | "eval_call"
   | "new_function"
-  | "unresolved_import"
   | "explicit_any";
 
-export type UnknownSeverity = "blocking" | "warning" | "info";
+export type UnknownSeverity = UnifiedUnknownSeverity;
 
-export interface SourcePosition {
-  readonly line: number;
-  readonly column: number;
-}
+export type SourcePosition = UnifiedSourcePosition;
 
 export interface ResidualUnknown {
   readonly id: string;
   readonly category: UnknownCategory;
+  readonly rawCategory?: string;
   readonly severity: UnknownSeverity;
   readonly file: WorkspacePath;
   readonly position: SourcePosition;

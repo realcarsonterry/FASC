@@ -16,6 +16,7 @@ export interface CachedReadResult<T> {
 
 export interface ExecuteCachedReadParams<T> {
   readonly workspacePath: string;
+  readonly projectId?: string | undefined;
   readonly tsconfigPath: string | undefined;
   readonly scope: string;
   readonly signal: AbortSignal | undefined;
@@ -27,6 +28,18 @@ function createCancelledError(): CachedReadError {
     code: "REQUEST_CANCELLED",
     message: "Request was cancelled before completion.",
   };
+}
+
+function resolveCacheProjectKey(
+  params: ExecuteCachedReadParams<unknown>,
+  descriptor: { readonly projects: readonly { readonly projectId: string }[]; readonly tsconfigPath: string | null },
+): string | null {
+  if (params.projectId !== undefined) return params.projectId;
+  if (params.tsconfigPath !== undefined) return params.tsconfigPath;
+  if (descriptor.projects.length === 1 && descriptor.projects[0] !== undefined) {
+    return descriptor.projects[0].projectId;
+  }
+  return descriptor.tsconfigPath;
 }
 
 export async function executeCachedRead<T>(
@@ -56,14 +69,15 @@ export async function executeCachedRead<T>(
     const { descriptor } = doctor.value;
     const fingerprint = deriveRevisionFingerprint(descriptor.revision);
     let cacheKey: ReadCacheKey | null = null;
+    const projectKey = resolveCacheProjectKey(params, descriptor);
 
     if (fingerprint === null) {
       ctx.readCache.recordBypass();
-    } else if (descriptor.tsconfigPath !== null) {
+    } else if (projectKey !== null) {
       cacheKey = {
         workspaceKey: descriptor.workspaceId,
         revisionFingerprint: fingerprint,
-        tsconfigPath: descriptor.tsconfigPath,
+        projectKey,
         scope: params.scope,
       };
       const hit = ctx.readCache.get<T>(cacheKey);

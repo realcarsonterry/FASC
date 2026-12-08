@@ -1,40 +1,24 @@
+import type {
+  ProjectConfigSliceSummary,
+  RawExternalConsumerSummary,
+  RawExternalConsumersSlice,
+  RawExternalImportMode,
+  RawSliceCycleSymbolEdge,
+  RawSliceInternalEdge,
+  RawSliceSymbolNode,
+  StandardEscapeHatchCategory,
+} from "../../../languages/contracts/public.js";
 import type { SymbolId, SymbolKind } from "../../../shared/symbolId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import type {
-  EscapeHatchFinding,
-  EscapeHatchKind,
-  FileComplexityMetrics,
-} from "./fitnessTypes.js";
-import type { ResidualUnknown, SourcePosition } from "./types.js";
+import type { EscapeHatchFinding, FileComplexityMetrics } from "./fitnessTypes.js";
+import type { ResidualUnknown } from "./types.js";
 
 export const DEFAULT_SLICE_MAX_CONSUMERS = 50;
 export const MAX_SLICE_MAX_CONSUMERS = 200;
 
-export interface SliceSymbolNode {
-  readonly symbolId: SymbolId;
-  readonly name: string;
-  readonly kind: SymbolKind;
-  readonly isExported: boolean;
-  readonly isDefaultExport: boolean;
-  readonly position: SourcePosition;
-  readonly effectiveLines: number;
-  readonly maxComplexity: number;
-  readonly hasMutableModuleState: boolean;
-  readonly hasTopLevelSideEffect: boolean;
-}
-
-export interface SliceInternalEdge {
-  readonly fromSymbolId: SymbolId;
-  readonly toSymbolId: SymbolId;
-  readonly kind: "value" | "type";
-}
-
-export interface SliceCycleSymbolEdge {
-  readonly fromFile: WorkspacePath;
-  readonly toFile: WorkspacePath;
-  readonly importedSymbols: readonly string[];
-  readonly kind: "runtime" | "type-only";
-}
+export type SliceSymbolNode = RawSliceSymbolNode;
+export type SliceInternalEdge = RawSliceInternalEdge;
+export type SliceCycleSymbolEdge = RawSliceCycleSymbolEdge;
 
 export interface SliceCycleContext {
   readonly cycleId: string;
@@ -88,29 +72,14 @@ export interface RefactorSliceAdvice {
   readonly cycleBreakHints: readonly CycleBreakHint[];
 }
 
-export type ExternalImportMode =
-  | "named"
-  | "default"
-  | "namespace"
-  | "type_only"
-  | "export_star";
-
-export interface ExternalConsumerSummary {
-  readonly file: WorkspacePath;
-  readonly importModes: readonly ExternalImportMode[];
-  readonly referencedExports: readonly string[];
-}
-
-export interface ExternalConsumersSlice {
-  readonly totalConsumers: number;
-  readonly maxConsumers: number;
-  readonly truncated: boolean;
-  readonly items: readonly ExternalConsumerSummary[];
-}
+export type ExternalImportMode = RawExternalImportMode;
+export type ExternalConsumerSummary = RawExternalConsumerSummary;
+export type ExternalConsumersSlice = RawExternalConsumersSlice;
 
 export interface SliceEscapeHatchSummary {
   readonly total: number;
-  readonly byKind: Readonly<Record<EscapeHatchKind, number>>;
+  readonly byCategory: Readonly<Record<StandardEscapeHatchCategory, number>>;
+  readonly byKind: Readonly<Record<string, number>>;
   readonly findings: readonly EscapeHatchFinding[];
 }
 
@@ -140,7 +109,8 @@ export interface RefactorSliceReport {
   readonly internalEdges: readonly SliceInternalEdge[];
   readonly advice: RefactorSliceAdvice;
   readonly externalConsumers: ExternalConsumersSlice;
-  readonly tsconfigSummary: TsconfigSliceSummary;
+  readonly projectConfigSummary: ProjectConfigSliceSummary;
+  readonly tsconfigSummary?: TsconfigSliceSummary;
   readonly relatedTestFiles: readonly WorkspacePath[];
   readonly unknowns: readonly ResidualUnknown[];
   readonly limitations: readonly string[];

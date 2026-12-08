@@ -5,7 +5,7 @@ export const DEFAULT_READ_CACHE_MAX_ENTRIES = 64;
 export interface ReadCacheKey {
   readonly workspaceKey: string;
   readonly revisionFingerprint: string;
-  readonly tsconfigPath: string;
+  readonly projectKey: string;
   readonly scope: string;
 }
 
@@ -34,7 +34,7 @@ interface CacheEntry {
 }
 
 function serializeKey(key: ReadCacheKey): string {
-  return `${key.workspaceKey}\u0000${key.revisionFingerprint}\u0000${key.tsconfigPath}\u0000${key.scope}`;
+  return `${key.workspaceKey}\u0000${key.revisionFingerprint}\u0000${key.projectKey}\u0000${key.scope}`;
 }
 
 export function deriveRevisionFingerprint(revision: WorkspaceRevision): string | null {

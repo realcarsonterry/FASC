@@ -1,9 +1,9 @@
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ExtractRefactorSliceInput,
   FindReferencesInput,
   ListSymbolsInput,
-  OpenAnalysisSessionInput,
   RefactorSliceReport,
   SymbolListReport,
   SymbolReferencesReport,
@@ -15,6 +15,12 @@ import type {
 } from "../../modules/workspace/public.js";
 import type { Result } from "../../shared/result.js";
 
+export interface OpenInspectSymbolsSessionInput {
+  readonly targetPath: string;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
+
 export interface SymbolInspectionWorkspacePort {
   inspectWorkspace(
     input: InspectWorkspaceInput,
@@ -22,18 +28,19 @@ export interface SymbolInspectionWorkspacePort {
 }
 
 export interface SymbolInspectionSessionPort {
-  listSymbols(input?: ListSymbolsInput): Result<SymbolListReport, AnalysisError>;
-  findReferences(input: FindReferencesInput): Result<SymbolReferencesReport, AnalysisError>;
+  listSymbols(input?: ListSymbolsInput): Promise<Result<SymbolListReport, AnalysisError>>;
+  findReferences(input: FindReferencesInput): Promise<Result<SymbolReferencesReport, AnalysisError>>;
   extractRefactorSlice(
     input: ExtractRefactorSliceInput,
-  ): Result<RefactorSliceReport, AnalysisError>;
-  dispose(): void;
+  ): Promise<Result<RefactorSliceReport, AnalysisError>>;
+  dispose(): Promise<void>;
 }
 
 export interface SymbolInspectionSessionFactoryPort {
   openAnalysisSession(
-    input: OpenAnalysisSessionInput,
-  ): Result<SymbolInspectionSessionPort, AnalysisError>;
+    input: OpenInspectSymbolsSessionInput,
+  ): Promise<Result<SymbolInspectionSessionPort, AnalysisError>>;
+  readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }
 
 export type InspectSymbolsPorts = SymbolInspectionWorkspacePort &

@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
-import { applyTransformPlan, planMoveSymbol } from "../../../src/modules/refactoring/public.js";
+import { applyTransformPlan, planMoveSymbol } from "../../../src/languages/typescript/transforms/planApplier.js";
+import { openTsAnalysisSession as openAnalysisSession } from "../../helpers/openTsAnalysis.js";
 
 const FIXTURE_ROOT = path.resolve("fixtures/messy-monolith");
 const TSC_CLI = path.resolve("node_modules/typescript/bin/tsc");
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("moveSymbol positive transformations", () => {
-  it("moves buildCustomerNotice from messy-monolith with preserveReExport: true, keeps public API, passes tsc & fixture tests, and leaves untouched files byte-identical", () => {
+  it("moves buildCustomerNotice from messy-monolith with preserveReExport: true, keeps public API, passes tsc & fixture tests, and leaves untouched files byte-identical", async () => {
     const workDir = createTempDir("refact-m5-fixture-");
     fs.cpSync(FIXTURE_ROOT, workDir, { recursive: true });
 
@@ -70,13 +70,13 @@ describe("moveSymbol positive transformations", () => {
       untouchedRelativeFiles.map((rel) => [rel, sha256File(path.join(workDir, rel))]),
     );
 
-    const beforeSession = openAnalysisSession({ targetPath: workDir });
+    const beforeSession = await openAnalysisSession({ targetPath: workDir });
     expect(beforeSession.ok).toBe(true);
     if (!beforeSession.ok) {
       return;
     }
-    const beforeApi = beforeSession.value.capturePublicApi();
-    beforeSession.value.dispose();
+    const beforeApi = await beforeSession.value.capturePublicApi();
+    await beforeSession.value.dispose();
     expect(beforeApi.ok).toBe(true);
     if (!beforeApi.ok) {
       return;
@@ -122,13 +122,13 @@ describe("moveSymbol positive transformations", () => {
       expect(sha256File(path.join(workDir, rel))).toBe(untouchedBefore.get(rel));
     }
 
-    const afterSession = openAnalysisSession({ targetPath: workDir });
+    const afterSession = await openAnalysisSession({ targetPath: workDir });
     expect(afterSession.ok).toBe(true);
     if (!afterSession.ok) {
       return;
     }
-    const afterApi = afterSession.value.capturePublicApi();
-    afterSession.value.dispose();
+    const afterApi = await afterSession.value.capturePublicApi();
+    await afterSession.value.dispose();
     expect(afterApi.ok).toBe(true);
     if (!afterApi.ok) {
       return;

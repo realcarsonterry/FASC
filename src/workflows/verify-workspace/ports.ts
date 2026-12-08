@@ -1,7 +1,11 @@
 import type {
+  LanguageCapabilityMatrix,
+  ProjectUnitDescriptor,
+  VerificationProviderPort,
+} from "../../languages/contracts/public.js";
+import type {
   AnalysisError,
   CapturePublicApiInput,
-  OpenAnalysisSessionInput,
   PublicApiSnapshot,
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
@@ -16,7 +20,14 @@ import type {
   WorkspaceDoctorReport,
   WorkspaceError,
 } from "../../modules/workspace/public.js";
+import type { LanguageId } from "../../shared/languageId.js";
 import type { Result } from "../../shared/result.js";
+
+export interface OpenVerifyAnalysisSessionInput {
+  readonly targetPath: string;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
 
 export interface VerifyWorkspaceDoctorPort {
   inspectWorkspace(
@@ -25,19 +36,23 @@ export interface VerifyWorkspaceDoctorPort {
 }
 
 export interface VerifyAnalysisSessionPort {
-  collectTypeDiagnostics(): TypeDiagnosticsReport;
-  capturePublicApi(input?: CapturePublicApiInput): Result<PublicApiSnapshot, AnalysisError>;
-  dispose(): void;
+  readonly supportsBuiltinTypeDiagnostics?: boolean;
+  collectTypeDiagnostics(): Promise<Result<TypeDiagnosticsReport, AnalysisError>>;
+  capturePublicApi(input?: CapturePublicApiInput): Promise<Result<PublicApiSnapshot, AnalysisError>>;
+  dispose(): Promise<void>;
 }
 
 export interface VerifyAnalysisSessionFactoryPort {
   openAnalysisSession(
-    input: OpenAnalysisSessionInput,
-  ): Result<VerifyAnalysisSessionPort, AnalysisError>;
+    input: OpenVerifyAnalysisSessionInput,
+  ): Promise<Result<VerifyAnalysisSessionPort, AnalysisError>>;
+  readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }
 
 export interface VerifyPipelineRunnerPort {
   runVerificationPipeline(input: RunVerificationPipelineInput): Promise<VerificationReport>;
+  getLanguageCapabilities?(languageId: LanguageId): LanguageCapabilityMatrix | null;
+  getVerificationProvider?(languageId: LanguageId): VerificationProviderPort | null;
   readonly testCommandResolver?: ProjectTestCommandResolverPort;
   readonly processRunner?: ProcessRunnerPort;
 }

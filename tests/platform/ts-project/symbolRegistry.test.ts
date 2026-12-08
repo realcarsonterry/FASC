@@ -3,11 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkspaceBoundary } from "../../../src/platform/fs/workspaceBoundary.js";
-import { openManagedTsProject } from "../../../src/platform/ts-project/managedTsProject.js";
+import { openManagedTsProject } from "../../../src/languages/typescript/runtime/managedTsProject.js";
 import {
   extractProjectSymbols,
   resolveSymbolDeclaration,
-} from "../../../src/platform/ts-project/symbolRegistry.js";
+} from "../../../src/languages/typescript/runtime/symbolRegistry.js";
 
 const tempDirs: string[] = [];
 

@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { formatSafeRefactorOutcomeText } from "../../../src/adapters/cli/refactorFormatter.js";
 import type {
+  MoveSymbolTransformPlan,
+  TransformReceipt,
+} from "../../../src/languages/contracts/public.js";
+import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
+import type {
   PublicApiSnapshot,
   ResidualUnknown,
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../../src/modules/analysis/public.js";
-import type {
-  MoveSymbolTransformPlan,
-  TransformReceipt,
-} from "../../../src/modules/refactoring/public.js";
+import { buildTestTsProjectUnit } from "../../helpers/openTsAnalysis.js";
 import {
   createInitialTransactionState,
   createTransactionStateMachine,
@@ -319,39 +321,22 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     },
   };
 
+  const testUnit = buildTestTsProjectUnit(TSCONFIG_PATH);
   const emptyDiagnostics: TypeDiagnosticsReport = {
+    languageId: TYPESCRIPT_LANGUAGE_ID,
+    projectId: testUnit.projectId,
+    analyzer: { name: "typescript", version: "6.0.3" },
     summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
     diagnostics: [],
   };
   const emptyApi: PublicApiSnapshot = {
     schemaVersion: "1.0",
+    languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [wp("src/index.ts")],
-    typeScriptVersion: "6.0.3",
-    compilerOptionsFingerprint: {
+    analyzer: { name: "typescript", version: "6.0.3" },
+    configFingerprint: {
       hash: "fp-1",
-      options: {
-        target: null,
-        module: null,
-        moduleResolution: null,
-        jsx: null,
-        lib: [],
-        strict: true,
-        noImplicitAny: null,
-        strictNullChecks: null,
-        strictFunctionTypes: null,
-        strictBindCallApply: null,
-        strictPropertyInitialization: null,
-        noUncheckedIndexedAccess: null,
-        exactOptionalPropertyTypes: null,
-        noImplicitOverride: null,
-        useUnknownInCatchVariables: null,
-        verbatimModuleSyntax: null,
-        isolatedModules: null,
-        allowImportingTsExtensions: null,
-        esModuleInterop: null,
-        resolveJsonModule: null,
-        skipLibCheck: null,
-      },
+      options: { strict: true },
     },
     exportCount: 1,
     exports: [],
@@ -361,7 +346,7 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     descriptor: {
       workspaceId: "ws_demo",
       name: "demo-app",
-      projects: [],
+      projects: [testUnit],
       unmanagedPaths: [],
       tsconfigPath: TSCONFIG_PATH,
       revision: { kind: "git", value: BASE_SHA, dirty: false, gitScope: "repo-root" },
@@ -373,17 +358,17 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
 
   const ports: ExecuteSafeRefactorPorts = {
     inspectWorkspace: async () => ok(doctorReport),
-    openAnalysisSession: (input) => {
+    openAnalysisSession: async (input) => {
       sessionTargets.push(input.targetPath);
       const isCandidate = input.targetPath === WORKTREE_PATH;
       const label = isCandidate ? "candidateProject" : "mainProject";
       events.push(`${label}.open`);
       const session: SafeRefactorAnalysisSessionPort = {
-        scanUnknowns: (): UnknownScanReport => {
+        scanUnknowns: async (): Promise<Result<UnknownScanReport, never>> => {
           if (!isCandidate) {
             mainScanUnknownsCalls += 1;
           }
-          return {
+          return ok({
             summary: {
               total: options.unknowns?.length ?? 0,
               bySeverity: {
@@ -393,6 +378,10 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
               },
               byCategory: {
                 dynamic_import: (options.unknowns ?? []).length,
+                dynamic_execution: 0,
+                metaprogramming: 0,
+                type_bypass: 0,
+                unsupported_syntax: 0,
                 eval_call: 0,
                 new_function: 0,
                 unresolved_import: 0,
@@ -401,30 +390,31 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
             },
             items: options.unknowns ?? [],
             limitations: ["Static analysis limitation."],
-          };
+          });
         },
-        collectTypeDiagnostics: () => {
+        collectTypeDiagnostics: async () => {
           if (!isCandidate) {
             mainCollectDiagnosticsCalls += 1;
             if (options.onBaselineDiagnosticsThrow !== undefined) {
               throw options.onBaselineDiagnosticsThrow;
             }
           }
-          return emptyDiagnostics;
+          return ok(emptyDiagnostics);
         },
-        capturePublicApi: () => {
+        capturePublicApi: async () => {
           if (!isCandidate) {
             mainCapturePublicApiCalls += 1;
           }
           return ok(emptyApi);
         },
-        captureArchitectureFitness: () => ({
-          cycleCount: 0,
-          cycles: [],
-          escapeHatches: [],
-          fileComplexity: [],
-        }),
-        dispose: () => {
+        captureArchitectureFitness: async () =>
+          ok({
+            cycleCount: 0,
+            cycles: [],
+            escapeHatches: [],
+            fileComplexity: [],
+          }),
+        dispose: async () => {
           events.push(`${label}.dispose`);
         },
       };
@@ -763,7 +753,7 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
           descriptor: {
             workspaceId: "ws_demo",
             name: "demo-app",
-            projects: [],
+            projects: [buildTestTsProjectUnit(TSCONFIG_PATH)],
             unmanagedPaths: [],
             tsconfigPath: TSCONFIG_PATH,
             revision: { kind: "git", value: BASE_SHA, dirty: true, gitScope: "repo-root" },

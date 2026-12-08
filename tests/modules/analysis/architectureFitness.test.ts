@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
+import { openTsAnalysisSession } from "../../helpers/openTsAnalysis.js";
 
 const tempDirs: string[] = [];
 
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe("analysis/captureArchitectureFitness & AST escape hatch scanner", () => {
-  it("captures real escape hatches while ignoring directives inside string and template literals", () => {
+  it("captures real escape hatches while ignoring directives inside string and template literals", async () => {
     const root = createTempTsWorkspace({
       "src/cheating.ts": [
         "// @ts-nocheck",
@@ -74,19 +74,23 @@ describe("analysis/captureArchitectureFitness & AST escape hatch scanner", () =>
       ].join("\n"),
     });
 
-    const opened = openAnalysisSession({ targetPath: root });
+    const opened = await openTsAnalysisSession({ targetPath: root });
     expect(opened.ok).toBe(true);
     if (!opened.ok) {
       return;
     }
 
     try {
-      const fitness = opened.value.captureArchitectureFitness();
-      const unknowns = opened.value.scanUnknowns();
+      const fitnessResult = await opened.value.captureArchitectureFitness();
+      const unknownsResult = await opened.value.scanUnknowns();
+      expect(fitnessResult.ok && unknownsResult.ok).toBe(true);
+      if (!fitnessResult.ok || !unknownsResult.ok) return;
+      const fitness = fitnessResult.value;
+      const unknowns = unknownsResult.value;
 
       const byKind = new Map<string, number>();
       for (const item of fitness.escapeHatches) {
-        byKind.set(item.kind, (byKind.get(item.kind) ?? 0) + 1);
+        byKind.set(item.rawKind, (byKind.get(item.rawKind) ?? 0) + 1);
       }
 
       expect(byKind.get("ts_nocheck")).toBe(1);
@@ -100,30 +104,34 @@ describe("analysis/captureArchitectureFitness & AST escape hatch scanner", () =>
       // Verify 100% alignment between scanUnknowns and captureArchitectureFitness for explicit_any
       expect(unknowns.summary.byCategory.explicit_any).toBe(byKind.get("explicit_any"));
     } finally {
-      opened.value.dispose();
+      await opened.value.dispose();
     }
   });
 
-  it("matches scanUnknowns explicit_any counts on messy-monolith fixture", () => {
+  it("matches scanUnknowns explicit_any counts on messy-monolith fixture", async () => {
     const fixtureRoot = path.resolve(process.cwd(), "fixtures/messy-monolith");
-    const opened = openAnalysisSession({ targetPath: fixtureRoot });
+    const opened = await openTsAnalysisSession({ targetPath: fixtureRoot });
     expect(opened.ok).toBe(true);
     if (!opened.ok) {
       return;
     }
 
     try {
-      const unknowns = opened.value.scanUnknowns();
-      const fitness = opened.value.captureArchitectureFitness();
-      const fitnessAnyCount = fitness.escapeHatches.filter((h) => h.kind === "explicit_any").length;
-      expect(fitnessAnyCount).toBe(unknowns.summary.byCategory.explicit_any);
-      expect(fitness.cycleCount).toBeGreaterThan(0);
+      const unknownsResult = await opened.value.scanUnknowns();
+      const fitnessResult = await opened.value.captureArchitectureFitness();
+      expect(unknownsResult.ok && fitnessResult.ok).toBe(true);
+      if (!unknownsResult.ok || !fitnessResult.ok) return;
+      const fitnessAnyCount = fitnessResult.value.escapeHatches.filter(
+        (h) => h.rawKind === "explicit_any",
+      ).length;
+      expect(fitnessAnyCount).toBe(unknownsResult.value.summary.byCategory.explicit_any);
+      expect(fitnessResult.value.cycleCount).toBeGreaterThan(0);
     } finally {
-      opened.value.dispose();
+      await opened.value.dispose();
     }
   });
 
-  it("measures effective lines, max function lines, and cyclomatic complexity accurately", () => {
+  it("measures effective lines, max function lines, and cyclomatic complexity accurately", async () => {
     const root = createTempTsWorkspace({
       "src/complex.ts": [
         "// leading comment line",
@@ -161,14 +169,17 @@ describe("analysis/captureArchitectureFitness & AST escape hatch scanner", () =>
       ].join("\n"),
     });
 
-    const opened = openAnalysisSession({ targetPath: root });
+    const opened = await openTsAnalysisSession({ targetPath: root });
     expect(opened.ok).toBe(true);
     if (!opened.ok) {
       return;
     }
 
     try {
-      const fitness = opened.value.captureArchitectureFitness();
+      const fitnessResult = await opened.value.captureArchitectureFitness();
+      expect(fitnessResult.ok).toBe(true);
+      if (!fitnessResult.ok) return;
+      const fitness = fitnessResult.value;
       expect(fitness.fileComplexity).toHaveLength(1);
       const metrics = fitness.fileComplexity[0];
       expect(metrics).toBeDefined();
@@ -184,7 +195,7 @@ describe("analysis/captureArchitectureFitness & AST escape hatch scanner", () =>
       expect(metrics.maxComplexityFunctionName).toBe("branchy");
       expect(metrics.maxCyclomaticComplexity).toBe(12);
     } finally {
-      opened.value.dispose();
+      await opened.value.dispose();
     }
   });
 });

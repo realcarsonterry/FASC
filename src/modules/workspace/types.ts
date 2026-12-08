@@ -1,4 +1,5 @@
 import type {
+  LanguageCapabilityMatrix,
   ProjectDetectorPort,
   ProjectUnitDescriptor,
 } from "../../languages/contracts/public.js";
@@ -58,6 +59,7 @@ export interface WorkspaceDoctorReport {
   readonly descriptor: WorkspaceDescriptor;
   readonly status: WorkspaceHealthStatus;
   readonly checks: readonly WorkspaceHealthCheck[];
+  readonly capabilities?: readonly LanguageCapabilityMatrix[];
 }
 
 export interface InspectWorkspaceInput {

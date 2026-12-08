@@ -2,9 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { extractRefactorSlice } from "../../../src/modules/analysis/public.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
+import { extractTsRefactorSlice as extractRefactorSlice } from "../../helpers/openTsAnalysis.js";
 
 const tempDirs: string[] = [];
 
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("extractRefactorSlice (module integration)", () => {
-  it("extracts clusters, mutable state bottlenecks, cycle break hints, export_star consumers, tsconfig paths, and outside-tsconfig related tests without host path or source leaks", () => {
+  it("extracts clusters, mutable state bottlenecks, cycle break hints, export_star consumers, tsconfig paths, and outside-tsconfig related tests without host path or source leaks", async () => {
     const root = makeTempProject({
       "tsconfig.json": JSON.stringify(
         {
@@ -112,7 +112,7 @@ describe("extractRefactorSlice (module integration)", () => {
       ].join("\n"),
     });
 
-    const result = extractRefactorSlice(
+    const result = await extractRefactorSlice(
       { targetPath: root },
       { file: wp("src/monolith.ts"), maxConsumers: 2 },
     );
@@ -122,8 +122,9 @@ describe("extractRefactorSlice (module integration)", () => {
     const report = result.value;
 
     // tsconfig paths & baseUrl normalized cleanly without absolute host path
-    expect(report.tsconfigSummary.baseUrl).toBe(".");
-    expect(report.tsconfigSummary.paths).toEqual({ "@/*": ["src/*"] });
+    expect(report.tsconfigSummary?.baseUrl).toBe(".");
+    expect(report.tsconfigSummary?.paths).toEqual({ "@/*": ["src/*"] });
+    expect(report.projectConfigSummary.languageId).toBe("typescript");
 
     // mutable state & shared private helper bottlenecks detected
     const bottleneckNames = report.advice.sharedStateBottlenecks.map((b) => b.name);
@@ -158,22 +159,22 @@ describe("extractRefactorSlice (module integration)", () => {
     expect(serialized).not.toContain("Math.round(amount * 0.1)");
   });
 
-  it("rejects missing file, mismatched symbolId, and invalid maxConsumers fail-closed", () => {
+  it("rejects missing file, mismatched symbolId, and invalid maxConsumers fail-closed", async () => {
     const root = makeTempProject({
       "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ["src/**/*.ts"] }),
       "src/a.ts": "export function alpha(): number { return 1; }\n",
       "src/b.ts": "export function beta(): number { return 2; }\n",
     });
 
-    const missing = extractRefactorSlice({ targetPath: root }, { file: wp("src/missing.ts") });
+    const missing = await extractRefactorSlice({ targetPath: root }, { file: wp("src/missing.ts") });
     expect(missing.ok).toBe(false);
     if (!missing.ok) expect(missing.error.code).toBe("FILE_NOT_IN_PROJECT");
 
-    const badLimit = extractRefactorSlice({ targetPath: root }, { file: wp("src/a.ts"), maxConsumers: 0 });
+    const badLimit = await extractRefactorSlice({ targetPath: root }, { file: wp("src/a.ts"), maxConsumers: 0 });
     expect(badLimit.ok).toBe(false);
     if (!badLimit.ok) expect(badLimit.error.code).toBe("INVALID_SLICE_LIMIT");
 
-    const mismatch = extractRefactorSlice(
+    const mismatch = await extractRefactorSlice(
       { targetPath: root },
       { file: wp("src/a.ts"), symbolId: "sym:v1|src/b.ts|function|beta" },
     );

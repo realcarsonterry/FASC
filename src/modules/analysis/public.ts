@@ -1,25 +1,17 @@
 export {
-  analyzeDependencyGraph,
-  captureArchitectureFitness,
-  capturePublicApi,
-  collectTypeDiagnostics,
-  extractRefactorSlice,
-  findReferences,
-  listSymbols,
+  createAnalysisSession,
   openAnalysisSession,
-  scanUnknowns,
-} from "./analysisSession.js";
+} from "./analysisEngine.js";
 export type {
   AnalysisError,
   AnalysisErrorCode,
   AnalysisSession,
   OpenAnalysisSessionInput,
-} from "./analysisSession.js";
-export { ALL_ESCAPE_HATCH_KINDS } from "./domain/fitnessTypes.js";
+} from "./analysisEngine.js";
 export type {
   ArchitectureFitnessSnapshot,
+  EscapeHatchCategory,
   EscapeHatchFinding,
-  EscapeHatchKind,
   FileComplexityMetrics,
 } from "./domain/fitnessTypes.js";
 export {
@@ -31,8 +23,8 @@ export type {
   DiagnosticCategory,
   FindReferencesInput,
   ListSymbolsInput,
-  PublicApiCompilerFingerprint,
-  PublicApiCompilerOptionsSnapshot,
+  PublicApiAnalyzerInfo,
+  PublicApiConfigFingerprint,
   PublicApiExportEntry,
   PublicApiReExportSource,
   PublicApiSnapshot,

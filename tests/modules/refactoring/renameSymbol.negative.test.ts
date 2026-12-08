@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyTransformPlan,
   planRenameSymbol,
-} from "../../../src/modules/refactoring/public.js";
+} from "../../../src/languages/typescript/transforms/planApplier.js";
 import { err, ok } from "../../../src/shared/result.js";
 
 const tempDirs: string[] = [];

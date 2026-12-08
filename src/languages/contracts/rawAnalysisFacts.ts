@@ -57,6 +57,16 @@ export interface RawSymbolReferenceLocation {
   readonly preview: string;
 }
 
+export interface RawSymbolReferencesResult {
+  readonly symbol: RawSymbolSummary;
+  readonly references: readonly RawSymbolReferenceLocation[];
+}
+
+export interface RawKnownCycleRef {
+  readonly id: string;
+  readonly files: readonly WorkspacePath[];
+}
+
 export interface RawSliceSymbolNode {
   readonly symbolId: SymbolId;
   readonly name: string;

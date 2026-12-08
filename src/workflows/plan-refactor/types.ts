@@ -11,8 +11,12 @@ import type {
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
 } from "../../modules/workspace/public.js";
+import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
-export type PlanWorkflowErrorCode = WorkspaceErrorCode | AnalysisErrorCode;
+export type PlanWorkflowErrorCode =
+  | WorkspaceErrorCode
+  | AnalysisErrorCode
+  | ProjectUnitResolutionErrorCode;
 
 export interface PlanWorkflowError {
   readonly code: PlanWorkflowErrorCode;
@@ -21,6 +25,7 @@ export interface PlanWorkflowError {
 
 export interface PlanRefactorInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
 }
 

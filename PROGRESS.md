@@ -28,6 +28,41 @@
 | M16 | P0：v2 多语言高内聚架构 RFC 冻结（`ADR-0002`）与宪章第 1 节更新 | 已完成 | 零代码/依赖改动；完成 10 大耦合面源码审计，冻结 5 异步窄端口 + 独立沙箱依赖端口、7 条 depcruise 规则 + `domain-purity` 更新、`resolveEffectiveVerificationPolicy` 真值表、`SymbolId` `Owner.method` 规范、`refactoring/` 收敛与 Wave 1/Wave 2 路线图；`npm run check` 全绿（228 模块 0 违规、54 文件 236 测试通过） |
 | M17A | P1：多语言纯增量底座（`shared/` 泛化 + 唯一契约真相源 `languages/{contracts,registry}/` + 架构守卫） | 已完成 | 237 模块 0 架构违规、251 项测试（+15 项新增单测与架构沙箱测试，既有 236 项零改动全绿）、零修改 `modules/`/`workflows/`/`adapters/`/`composition/`、所有新增生产文件 ≤ 235 有效行、`languages/registry` 100% 覆盖率、`npm run clean && npm run check && npm run test:coverage` 全绿 |
 | M17B | P2：零过渡债切净 Core 4 模块 + 建立 `src/languages/typescript/` 基础 4 端口 | 已完成 | 243 模块 0 架构违规、262 项测试（+11 项新增跨语言/双路径/能力策略测试，既有全部用例零削弱全绿）、`projectTestGate.ts` 329 → 225 有效行、`verificationTypes.ts` → 241 有效行、`patchApplier.ts` 279 → 251 有效行、全部新建/改造生产文件 ≤ 258 有效行、`modules/patching` 零依赖 `platform/ts-project`、`npm run clean && npm run check && npm run test:coverage`（全局 82.23% 行 / `capabilityPolicy.ts` 97.36% 行）全绿 |
+| M18 | P3：`analysis` 事实与算法彻底分离 + `refactoring` 去空壳收敛 + 全链路异步化 + 异步 `FakeLanguageAdapter` E2E 验收 | 已完成 | 245 模块 0 架构违规（启用 `no-ts-morph-outside-ts-language`，全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入）、62 文件 267 项测试全绿（+5 项新增测试，既有 262 项零削弱断言）、删除 `src/modules/refactoring/` 与 `src/platform/ts-project/`、覆盖率门槛平移至 `src/languages/typescript/transforms/**`（84.36% 行 / 74.16% 分支 / 96.59% 函数）、`createApplication.ts` 150 行、全量 `npm run clean && npm run check && npm run test:coverage`（全局 82.62% 行 / 90.28% 函数）全绿 |
+
+---
+
+## M18（P3）：`analysis` 事实与算法彻底分离 + `refactoring` 去空壳收敛 + 全链路异步化 + 异步 `"toy"` E2E 验收
+
+### 交付范围
+- **切片 1：完整收口 `src/languages/typescript/`（严守 `no-language-subdomain-mesh`）**：
+  - `src/languages/typescript/runtime/`：完整迁入原 `src/platform/ts-project/` 6 文件并删除原目录，`patchSupport/tsPatchSupport.ts` 切至 `../runtime/syntaxVerifier.js`；
+  - `src/languages/typescript/analysis/`：迁入 10 个 TS 原始事实采集器（`tsDependencyFactExtractor.ts`、`tsEscapeHatchScanner.ts`、`tsComplexityCollector.ts`、`tsSymbolsCollector.ts`、`tsSliceSymbolsCollector.ts`、`tsSliceFactCollector.ts`、`tsUnknownScanner.ts`、`tsRelatedTestDiscovery.ts`、`tsPublicApiCollector.ts`、`tsDiagnosticsCollector.ts`）与异步 `tsAnalysisSession.ts`（实现 `StaticAnalysisProviderPort`），**仅提取原始事实与由 Core 传入 `knownCycles` 的环内符号边，零 Tarjan/热点/规划/切片聚类算法**；
+  - `src/languages/typescript/transforms/`：完整迁入原 `src/modules/refactoring/` TS `moveSymbol`/`renameSymbol` 规划、重写、本地逆序回滚与异步 `tsNativeTransformProvider.ts`（实现 `NativeTransformProviderPort`），并将 `vitest.config.ts` 的 **80% 行 / 80% 语句 / 70% 分支 / 90% 函数** 覆盖率硬门槛原子平移至 `src/languages/typescript/transforms/**`；
+  - `src/languages/typescript/public.ts`：导出完整 5 端口 `createTypeScriptLanguageAdapter(): LanguageAdapter`（零 `export *`，零泄漏 `ts-morph` 类型）。
+- **切片 2：`src/modules/analysis/` 纯化 + `src/modules/refactoring/` 去空壳 + 依赖封口**：
+  - `src/languages/contracts/transformTypes.ts` + `rawAnalysisFacts.ts` + `languagePorts.ts` + `public.ts`：收敛通用 `TransformPlan`/`TransformReceipt`/`RefactoringError` 契约，扩展 `ExtractSliceFactsInput.knownCycles`；
+  - `src/modules/analysis/`：清空全部 13 个 TS 采集器文件，纯化 `domain/` 经 `type-only` 复用 `contracts/public.ts` 唯一 DTO；将 `RefactorSliceReport` 泛化为必填 `projectConfigSummary: ProjectConfigSliceSummary`（TS 扩展存 `languageMetadata` 并保留可选兼容投影 `tsconfigSummary?`）；新建纯组装器 `domain/refactorSliceAssembler.ts` 与异步编排器 `analysisEngine.ts`（先跑 Core Tarjan 再传 `knownCycles` 给 `extractSliceFacts`，幂等异步 `dispose()`）；
+  - 删除空壳 `src/modules/refactoring/` 与已清空 `src/platform/ts-project/`；`.dependency-cruiser.cjs` 启用 `no-ts-morph-outside-ts-language`（同时匹配 `node_modules/(ts-morph|typescript)` 与裸包名）并收敛 `no-direct-write-module-runtime-import`；`tests/architecture/arch-guard.test.ts` 新增 `ts-morph`/`typescript` 负向/正向沙箱测试，同步 `AGENTS.md`/`ARCHITECTURE.md` 为 **5 个高内聚业务模块**。
+- **切片 3：工作流全异步化、`projectUnitResolver` 统一消歧、MCP 缓存与组合根防膨胀拆分**：
+  - 新建 `src/workflows/shared/projectUnitResolver.ts`（108 行）：统一处理 `projectId` 与兼容别名 `tsconfigPath`（单项目自动选中、多项目未指定 fail-closed 返 `AMBIGUOUS_PROJECT_UNIT` 并列候选）；
+  - 全量异步化 `analyze-workspace`（`doctorWorkspace` 附带能力矩阵）、`inspect-symbols`、`plan-refactor`、`verify-workspace` 与 `execute-safe-step`（删除重复 `analysisSnapshotAdapter.ts`，支持 `builtin_session` 与 `external_toolchain` 类型检查、`requireFullToolchain` 与 `nativeTransform === null` fail-closed 返 `CAPABILITY_UNSUPPORTED`，所有会话在 `finally` 幂等异步释放）；
+  - `src/adapters/mcp/readCache.ts` 与 `tools/readCacheHelper.ts`：`ReadCacheKey.tsconfigPath` 升级为 `projectKey`；`src/adapters/cli/sliceFormatter.ts` 适配 `projectConfigSummary`；
+  - 拆分 `src/composition/`：`createLanguageAdapters.ts`（支持 `options.languageAdapters` 覆盖注入）+ `createWorkflowPorts.ts` + 薄门面 `createApplication.ts`（150 行）。
+- **切片 4：异步 `FakeLanguageAdapter` (`"toy"`) 6 步端到端架构验收 + `projectUnitResolver` 单测**：
+  - `tests/workflows/projectUnitResolver.test.ts`（3 项）：覆盖空项目、单项目自动选中、多项目 `projectId`/`tsconfigPath` 消歧与 `AMBIGUOUS_PROJECT_UNIT`/`PROJECT_UNIT_NOT_FOUND`；
+  - `tests/e2e/multilanguageFramework.e2e.test.ts`（1 项 6 步真实 Git 闭环）：注入真异步 `"toy"` 适配器（无 `tsconfig.json`），全绿跑通 `doctorWorkspace` 发现与能力矩阵 → `analyzeWorkspace`/`planRefactor` 复用 Core Tarjan 检环并前置 `lock_behavior` → `verifiedPatch` 缺失 L2 工具时默认诚实降级（`typecheck: skipped(TOOL_NOT_AVAILABLE)` + `Evidence.limitations`）原子提交 / `requireFullToolchain: true` fail-closed 回滚 / 工具报错阻断 / 工具通过 → 坏语法异步校验逆序回滚 & 新增 `toy_ignore` 触发 `ArchitectureFitnessGate` 拦截回滚 → `moveSymbol` 返 `CAPABILITY_UNSUPPORTED` → `safeRollback --apply` 非破坏性 `git revert` 并写入 `rollback` Evidence。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (245 modules, 1388 dependencies)；`no-ts-morph-outside-ts-language` 生效；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零豁免、全文件 ≤ 350 有效行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 62 files, 267 passed（+5 项新增测试，既有 262 项零削弱全绿，48.71s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 62 files, 267 passed（84.92s）；全局 82.62% 行 / 82.27% 语句 / 70.26% 分支 / 90.28% 函数；`languages/typescript/transforms` 84.36% 行 / 74.16% 分支 / 96.59% 函数、`modules/analysis` 92.85% 行、`modules/patching` 87.44% 行、`modules/sandbox` 81.28% 行、`workflows/execute-safe-step` 86.06% 行 / 76.12% 分支、`composition` 91.89% 行，全目录阈值均达标 |
 
 ---
 

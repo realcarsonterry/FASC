@@ -13,8 +13,12 @@ import type {
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
 } from "../../modules/workspace/public.js";
+import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
-export type InspectSymbolsErrorCode = WorkspaceErrorCode | AnalysisErrorCode;
+export type InspectSymbolsErrorCode =
+  | WorkspaceErrorCode
+  | AnalysisErrorCode
+  | ProjectUnitResolutionErrorCode;
 
 export interface InspectSymbolsError {
   readonly code: InspectSymbolsErrorCode;
@@ -23,6 +27,7 @@ export interface InspectSymbolsError {
 
 export interface ListSymbolsWorkflowInput extends ListSymbolsInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
 }
 
@@ -38,6 +43,7 @@ export interface ListSymbolsWorkflowReport {
 
 export interface FindReferencesWorkflowInput extends FindReferencesInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
 }
 
@@ -53,6 +59,7 @@ export interface FindReferencesWorkflowReport {
 
 export interface GetRefactorSliceWorkflowInput extends ExtractRefactorSliceInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
 }
 

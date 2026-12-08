@@ -1,8 +1,8 @@
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
   DependencyGraphReport,
-  OpenAnalysisSessionInput,
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
@@ -14,6 +14,12 @@ import type {
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 
+export interface OpenPlanAnalysisSessionInput {
+  readonly targetPath: string;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyDependencyLookupRoots?: readonly string[];
+}
+
 export interface PlanWorkspaceDoctorPort {
   inspectWorkspace(
     input: InspectWorkspaceInput,
@@ -21,20 +27,24 @@ export interface PlanWorkspaceDoctorPort {
 }
 
 export interface PlanAnalysisSessionPort {
-  analyzeDependencyGraph(): DependencyGraphReport;
-  scanUnknowns(): UnknownScanReport;
-  collectTypeDiagnostics(): TypeDiagnosticsReport;
-  captureArchitectureFitness(precomputedGraph?: DependencyGraphReport): ArchitectureFitnessSnapshot;
-  discoverRelatedTests(
+  readonly supportsBuiltinTypeDiagnostics?: boolean;
+  analyzeDependencyGraph(): Promise<Result<DependencyGraphReport, AnalysisError>>;
+  scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
+  collectTypeDiagnostics(): Promise<Result<TypeDiagnosticsReport, AnalysisError>>;
+  captureArchitectureFitness(
     precomputedGraph?: DependencyGraphReport,
-  ): Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
-  dispose(): void;
+  ): Promise<Result<ArchitectureFitnessSnapshot, AnalysisError>>;
+  discoverRelatedTests(): Promise<
+    Result<Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>, AnalysisError>
+  >;
+  dispose(): Promise<void>;
 }
 
 export interface PlanAnalysisSessionFactoryPort {
   openAnalysisSession(
-    input: OpenAnalysisSessionInput,
-  ): Result<PlanAnalysisSessionPort, AnalysisError>;
+    input: OpenPlanAnalysisSessionInput,
+  ): Promise<Result<PlanAnalysisSessionPort, AnalysisError>>;
+  readonly fallbackEmptyToTsconfigNotFound?: boolean;
 }
 
 export type PlanRefactorPorts = PlanWorkspaceDoctorPort & PlanAnalysisSessionFactoryPort;

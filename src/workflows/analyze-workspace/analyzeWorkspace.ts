@@ -1,5 +1,6 @@
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import type { AnalysisSessionPort, AnalyzeWorkspacePorts } from "./ports.js";
 import type {
   AnalyzeWorkspaceInput,
@@ -7,19 +8,19 @@ import type {
   WorkflowError,
 } from "./types.js";
 
-function executeWithManagedSession<T>(
+async function executeWithManagedSession<T>(
   session: AnalysisSessionPort,
-  work: (activeSession: AnalysisSessionPort) => T,
-): T {
+  work: (activeSession: AnalysisSessionPort) => Promise<T>,
+): Promise<T> {
   let hasPrimaryError = false;
   try {
-    return work(session);
+    return await work(session);
   } catch (error: unknown) {
     hasPrimaryError = true;
     throw error;
   } finally {
     try {
-      session.dispose();
+      await session.dispose();
     } catch (disposeError: unknown) {
       if (!hasPrimaryError) {
         throw disposeError;
@@ -46,28 +47,36 @@ export async function runAnalyzeWorkspace(
   }
 
   const doctorReport = workspaceResult.value;
-  if (doctorReport.descriptor.tsconfigPath === null) {
-    return err({
-      code: "TSCONFIG_NOT_FOUND",
-      message: "Cannot analyze workspace without a readable tsconfig file.",
-    });
+  const projectResult = resolveProjectUnit(
+    doctorReport.descriptor.projects,
+    {
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    { fallbackEmptyToTsconfigNotFound: ports.fallbackEmptyToTsconfigNotFound ?? true },
+  );
+  if (!projectResult.ok) {
+    return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
-  const opened = ports.openAnalysisSession({
+  const opened = await ports.openAnalysisSession({
     targetPath: input.targetPath,
-    tsconfigPath: doctorReport.descriptor.tsconfigPath,
+    projectUnit: projectResult.value,
   });
   if (!opened.ok) {
-    return err({
-      code: opened.error.code,
-      message: opened.error.message,
-    });
+    return err({ code: opened.error.code, message: opened.error.message });
   }
 
-  const analysis = executeWithManagedSession(opened.value, (session) => ({
-    dependencyGraph: session.analyzeDependencyGraph(),
-    unknowns: session.scanUnknowns(),
-  }));
+  const analysis = await executeWithManagedSession(opened.value, async (session) => {
+    const graphResult = await session.analyzeDependencyGraph();
+    if (!graphResult.ok) return graphResult;
+    const unknownsResult = await session.scanUnknowns();
+    if (!unknownsResult.ok) return unknownsResult;
+    return ok({ dependencyGraph: graphResult.value, unknowns: unknownsResult.value });
+  });
+  if (!analysis.ok) {
+    return err({ code: analysis.error.code, message: analysis.error.message });
+  }
 
   return ok({
     schemaVersion: "1.0",
@@ -76,8 +85,8 @@ export async function runAnalyzeWorkspace(
       status: doctorReport.status,
       checks: doctorReport.checks,
     },
-    dependencyGraph: analysis.dependencyGraph,
-    unknowns: analysis.unknowns,
-    limitations: analysis.unknowns.limitations,
+    dependencyGraph: analysis.value.dependencyGraph,
+    unknowns: analysis.value.unknowns,
+    limitations: analysis.value.unknowns.limitations,
   });
 }

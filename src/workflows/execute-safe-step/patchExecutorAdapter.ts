@@ -1,13 +1,17 @@
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type { VerifiedPatchPlan, VerifiedPatchReceipt } from "../../modules/patching/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type { VerificationPolicy } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { compareWorkspacePaths } from "../../shared/workspacePath.js";
-import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { EVIDENCE_SCHEMA_VERSION } from "../evidence/index.js";
 import type { EvidenceReceiptSummary, EvidenceTargetSummary } from "../evidence/index.js";
-import type { ExecuteSafeRefactorPorts, PreparedChangeExecution, PreparedChangeStep } from "./ports.js";
+import type {
+  ExecuteSafeRefactorPorts,
+  PreparedChangeExecution,
+  PreparedChangeStep,
+} from "./ports.js";
 import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorFailureDetail,
@@ -15,12 +19,17 @@ import type {
   UnknownApprovalScope,
 } from "./types.js";
 
-type VerifiedPatchRequest = Extract<SafeRefactorTransformRequest, { readonly kind: "verifiedPatch" }>;
+type VerifiedPatchRequest = Extract<
+  SafeRefactorTransformRequest,
+  { readonly kind: "verifiedPatch" }
+>;
 
 const LOCK_BEHAVIOR_SCOPE_LIMITATION =
   "In lock_behavior mode, newly created test files may fall outside static typecheck scope depending on project configuration.";
 
-function buildLockBehaviorVerificationPolicy(basePolicy?: VerificationPolicy): VerificationPolicy {
+function buildLockBehaviorVerificationPolicy(
+  basePolicy?: VerificationPolicy,
+): VerificationPolicy {
   const base = basePolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
   return {
     ...base,
@@ -33,21 +42,22 @@ function buildLockBehaviorVerificationPolicy(basePolicy?: VerificationPolicy): V
   };
 }
 
-function matchesVerifiedPatchScope(plan: VerifiedPatchPlan, scope: UnknownApprovalScope): boolean {
-  if (scope.operation !== "verifiedPatch") {
-    return false;
-  }
-  const hasFingerprint = scope.planFingerprint !== undefined && scope.planFingerprint.trim().length > 0;
+function matchesVerifiedPatchScope(
+  plan: VerifiedPatchPlan,
+  scope: UnknownApprovalScope,
+): boolean {
+  if (scope.operation !== "verifiedPatch") return false;
+  const hasFingerprint =
+    scope.planFingerprint !== undefined && scope.planFingerprint.trim().length > 0;
   const hasFiles = scope.touchedFiles !== undefined && scope.touchedFiles.length > 0;
-  if (!hasFingerprint && !hasFiles) {
-    return false;
-  }
-  if (hasFingerprint && scope.planFingerprint !== plan.planFingerprint) {
-    return false;
-  }
+  if (!hasFingerprint && !hasFiles) return false;
+  if (hasFingerprint && scope.planFingerprint !== plan.planFingerprint) return false;
   if (hasFiles) {
     const sorted = [...new Set(scope.touchedFiles ?? [])].sort(compareWorkspacePaths);
-    if (sorted.length !== plan.touchedFiles.length || !plan.touchedFiles.every((f, i) => f === sorted[i])) {
+    if (
+      sorted.length !== plan.touchedFiles.length ||
+      !plan.touchedFiles.every((file, index) => file === sorted[index])
+    ) {
       return false;
     }
   }
@@ -61,7 +71,12 @@ function projectPatchReceiptSummary(receipt: VerifiedPatchReceipt): EvidenceRece
     planFingerprint: receipt.planFingerprint,
     appliedFiles: receipt.appliedFiles.map((entry) => ({
       file: entry.path,
-      kind: entry.action === "create" ? "created" : entry.action === "delete" ? "deleted" : "modified",
+      kind:
+        entry.action === "create"
+          ? "created"
+          : entry.action === "delete"
+            ? "deleted"
+            : "modified",
       beforeFingerprint: entry.beforeFingerprint,
       afterFingerprint: entry.afterFingerprint,
     })),
@@ -76,7 +91,9 @@ function projectPatchReceiptSummary(receipt: VerifiedPatchReceipt): EvidenceRece
   };
 }
 
-export function buildVerifiedPatchFallbackTarget(transform: VerifiedPatchRequest): EvidenceTargetSummary {
+export function buildVerifiedPatchFallbackTarget(
+  transform: VerifiedPatchRequest,
+): EvidenceTargetSummary {
   return {
     symbolId: null,
     sourceFile: null,
@@ -88,7 +105,7 @@ export function buildVerifiedPatchFallbackTarget(transform: VerifiedPatchRequest
 
 function buildPreparedPatchStep(
   plan: VerifiedPatchPlan,
-  tsconfigPath: WorkspacePath,
+  projectUnit: ProjectUnitDescriptor,
   basePolicy?: VerificationPolicy,
 ): PreparedChangeStep {
   const isLockBehavior = plan.mode === "lock_behavior";
@@ -96,10 +113,12 @@ function buildPreparedPatchStep(
   const extraLimitations = isLockBehavior
     ? [...new Set([...plan.limitations, LOCK_BEHAVIOR_SCOPE_LIMITATION])]
     : plan.limitations;
+  const tsconfigPath = plan.tsconfigPath ?? projectUnit.configFiles[0];
 
   return {
     operationKind: "verifiedPatch",
-    tsconfigPath: plan.tsconfigPath ?? tsconfigPath,
+    projectId: projectUnit.projectId,
+    ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     planFingerprint: plan.planFingerprint,
     affectedFiles: plan.touchedFiles,
     expectedFileFingerprints: plan.expectedFileFingerprints,
@@ -120,7 +139,10 @@ function buildPreparedPatchStep(
       patchIntent: plan.intent,
     },
     ...(isLockBehavior
-      ? { verificationPolicyOverride: buildLockBehaviorVerificationPolicy(basePolicy), requireTestScript: true }
+      ? {
+          verificationPolicyOverride: buildLockBehaviorVerificationPolicy(basePolicy),
+          requireTestScript: true,
+        }
       : {}),
     ...(extraLimitations.length > 0 ? { extraLimitations } : {}),
   };
@@ -130,22 +152,25 @@ export function prepareVerifiedPatchExecution(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
   transform: VerifiedPatchRequest,
-  tsconfigPath: WorkspacePath,
+  projectUnit: ProjectUnitDescriptor,
 ): Result<PreparedChangeExecution, SafeRefactorFailureDetail> {
+  const syntaxSupport = ports.getSyntaxSupport?.(projectUnit.language) ?? ports.syntaxSupport;
   if (
     ports.planVerifiedPatch === undefined ||
     ports.applyVerifiedPatch === undefined ||
-    ports.syntaxSupport === undefined
+    syntaxSupport === undefined
   ) {
     return err({
       code: "UNEXPECTED_EXECUTION_ERROR",
       message: "Verified patch ports are not configured for this safe-step workflow.",
     });
   }
-  const syntaxSupport = ports.syntaxSupport;
+  const tsconfigPath = projectUnit.configFiles[0];
   const planResult = ports.planVerifiedPatch({
     workspaceRoot: input.targetPath,
-    tsconfigPath,
+    projectId: projectUnit.projectId,
+    projectRootPath: projectUnit.rootPath,
+    ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     mode: transform.mode,
     intent: transform.intent,
     operations: transform.operations,
@@ -160,7 +185,7 @@ export function prepareVerifiedPatchExecution(
   const applyPort = ports.applyVerifiedPatch;
   const immutableOperations = transform.operations;
   return ok({
-    step: buildPreparedPatchStep(plan, tsconfigPath, input.verificationPolicy),
+    step: buildPreparedPatchStep(plan, projectUnit, input.verificationPolicy),
     async applyInWorktree(worktreeRoot: string) {
       const applied = await applyPort({
         workspaceRoot: worktreeRoot,
@@ -171,7 +196,10 @@ export function prepareVerifiedPatchExecution(
       if (!applied.ok) {
         return err({ code: applied.error.code, message: applied.error.message });
       }
-      return ok({ rawReceipt: applied.value, evidenceReceipt: projectPatchReceiptSummary(applied.value) });
+      return ok({
+        rawReceipt: applied.value,
+        evidenceReceipt: projectPatchReceiptSummary(applied.value),
+      });
     },
   });
 }

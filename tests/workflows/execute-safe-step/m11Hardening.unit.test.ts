@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { runCli } from "../../../src/adapters/cli/runCli.js";
 import type { CliApplication, CliIo } from "../../../src/adapters/cli/types.js";
 import { applySafeRefactorArgsSchema } from "../../../src/adapters/mcp/schemas/index.js";
+import type { MoveSymbolTransformPlan, TransformReceipt } from "../../../src/languages/contracts/public.js";
+import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
 import type {
   PublicApiSnapshot,
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../../src/modules/analysis/public.js";
-import type { MoveSymbolTransformPlan, TransformReceipt } from "../../../src/modules/refactoring/public.js";
+import { buildTestTsProjectUnit } from "../../helpers/openTsAnalysis.js";
 import {
   createInitialTransactionState,
   createTransactionStateMachine,
@@ -232,11 +234,12 @@ function createFakeWorkflow(opts: {
     },
   };
 
+  const testUnit = buildTestTsProjectUnit(TSCONFIG);
   const doctor: WorkspaceDoctorReport = {
     descriptor: {
       workspaceId: "ws_m11",
       name: "demo",
-      projects: [],
+      projects: [testUnit],
       unmanagedPaths: [],
       tsconfigPath: TSCONFIG,
       revision: { kind: "git", value: BASE_SHA, dirty: false, gitScope: "repo-root" },
@@ -253,6 +256,10 @@ function createFakeWorkflow(opts: {
       bySeverity: { blocking: 0, warning: 0, info: 0 },
       byCategory: {
         dynamic_import: 0,
+        dynamic_execution: 0,
+        metaprogramming: 0,
+        type_bypass: 0,
+        unsupported_syntax: 0,
         eval_call: 0,
         new_function: 0,
         unresolved_import: 0,
@@ -262,38 +269,20 @@ function createFakeWorkflow(opts: {
     limitations: [],
   };
   const emptyDiags: TypeDiagnosticsReport = {
+    languageId: TYPESCRIPT_LANGUAGE_ID,
+    projectId: testUnit.projectId,
+    analyzer: { name: "typescript", version: "5.9.0" },
     diagnostics: [],
     summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
   };
   const emptyApi: PublicApiSnapshot = {
     schemaVersion: "1.0",
+    languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [SRC_FILE],
-    typeScriptVersion: "5.9.0",
-    compilerOptionsFingerprint: {
+    analyzer: { name: "typescript", version: "5.9.0" },
+    configFingerprint: {
       hash: "h1",
-      options: {
-        target: "ES2022",
-        module: "NodeNext",
-        moduleResolution: "NodeNext",
-        jsx: null,
-        lib: [],
-        strict: true,
-        noImplicitAny: null,
-        strictNullChecks: null,
-        strictFunctionTypes: null,
-        strictBindCallApply: null,
-        strictPropertyInitialization: null,
-        noUncheckedIndexedAccess: null,
-        exactOptionalPropertyTypes: null,
-        noImplicitOverride: null,
-        useUnknownInCatchVariables: null,
-        verbatimModuleSyntax: null,
-        isolatedModules: null,
-        allowImportingTsExtensions: null,
-        esModuleInterop: null,
-        resolveJsonModule: null,
-        skipLibCheck: null,
-      },
+      options: { strict: true },
     },
     exportCount: 0,
     exports: [],
@@ -301,18 +290,19 @@ function createFakeWorkflow(opts: {
 
   const ports: ExecuteSafeRefactorPorts = {
     inspectWorkspace: async () => ok(doctor),
-    openAnalysisSession: () =>
+    openAnalysisSession: async () =>
       ok({
-        scanUnknowns: () => emptyUnknowns,
-        capturePublicApi: () => ok(emptyApi),
-        collectTypeDiagnostics: () => emptyDiags,
-        captureArchitectureFitness: () => ({
-          cycleCount: 0,
-          cycles: [],
-          escapeHatches: [],
-          fileComplexity: [],
-        }),
-        dispose: () => {
+        scanUnknowns: async () => ok(emptyUnknowns),
+        capturePublicApi: async () => ok(emptyApi),
+        collectTypeDiagnostics: async () => ok(emptyDiags),
+        captureArchitectureFitness: async () =>
+          ok({
+            cycleCount: 0,
+            cycles: [],
+            escapeHatches: [],
+            fileComplexity: [],
+          }),
+        dispose: async () => {
           events.push("session.dispose");
         },
       }),

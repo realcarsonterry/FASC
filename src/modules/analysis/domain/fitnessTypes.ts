@@ -1,42 +1,15 @@
-import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import type { DependencyCycle, SourcePosition } from "./types.js";
+import type {
+  StandardEscapeHatchCategory,
+  UnifiedEscapeHatchFinding,
+  UnifiedFileComplexityMetrics,
+} from "../../../languages/contracts/public.js";
+import type { DependencyCycle } from "./types.js";
 
-export type EscapeHatchKind =
-  | "explicit_any"
-  | "ts_ignore"
-  | "ts_nocheck"
-  | "ts_expect_error"
-  | "eslint_disable"
-  | "double_cast_unknown"
-  | "empty_catch";
+export type EscapeHatchCategory = StandardEscapeHatchCategory;
 
-export const ALL_ESCAPE_HATCH_KINDS: readonly EscapeHatchKind[] = [
-  "explicit_any",
-  "ts_ignore",
-  "ts_nocheck",
-  "ts_expect_error",
-  "eslint_disable",
-  "double_cast_unknown",
-  "empty_catch",
-];
+export type EscapeHatchFinding = UnifiedEscapeHatchFinding;
 
-export interface EscapeHatchFinding {
-  readonly kind: EscapeHatchKind;
-  readonly file: WorkspacePath;
-  readonly position: SourcePosition;
-  readonly detail: string;
-}
-
-export interface FileComplexityMetrics {
-  readonly file: WorkspacePath;
-  readonly effectiveLines: number;
-  readonly maxFunctionLines: number;
-  readonly maxFunctionLinesName: string | null;
-  readonly maxFunctionLinesLine: number | null;
-  readonly maxCyclomaticComplexity: number;
-  readonly maxComplexityFunctionName: string | null;
-  readonly maxComplexityFunctionLine: number | null;
-}
+export type FileComplexityMetrics = UnifiedFileComplexityMetrics;
 
 export interface ArchitectureFitnessSnapshot {
   readonly cycleCount: number;

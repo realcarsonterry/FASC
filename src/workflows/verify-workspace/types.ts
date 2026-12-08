@@ -10,8 +10,12 @@ import type {
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
 } from "../../modules/workspace/public.js";
+import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
-export type VerifyWorkflowErrorCode = WorkspaceErrorCode | AnalysisErrorCode;
+export type VerifyWorkflowErrorCode =
+  | WorkspaceErrorCode
+  | AnalysisErrorCode
+  | ProjectUnitResolutionErrorCode;
 
 export interface VerifyWorkflowError {
   readonly code: VerifyWorkflowErrorCode;
@@ -20,7 +24,9 @@ export interface VerifyWorkflowError {
 
 export interface VerifyWorkspaceInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
+  readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
   readonly authorization?: ExecutionAuthorization;
   readonly envOverrides?: Readonly<Record<string, string>>;

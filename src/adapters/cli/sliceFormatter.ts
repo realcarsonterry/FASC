@@ -56,12 +56,16 @@ export function formatSliceReportText(report: GetRefactorSliceWorkflowReport): s
     slice.relatedTestFiles.length > 0
       ? slice.relatedTestFiles.join(", ")
       : "none (consider lock_behavior first)";
+  const configLine =
+    slice.tsconfigSummary !== undefined
+      ? `Tsconfig: ${slice.tsconfigSummary.tsconfigPath} | baseUrl=${slice.tsconfigSummary.baseUrl ?? "none"} | moduleResolution=${slice.tsconfigSummary.moduleResolution ?? "unknown"} | paths=${Object.keys(slice.tsconfigSummary.paths).length}`
+      : `Project Config: ${slice.projectConfigSummary.projectId} (${slice.projectConfigSummary.languageId}) | files=${slice.projectConfigSummary.configFiles.join(", ") || "none"} | resolution=${slice.projectConfigSummary.moduleResolutionStyle ?? "default"}`;
   const lines: string[] = [
     `Workspace: ${report.workspace.name} (${report.workspace.workspaceId})`,
     `Slice File: ${slice.file}${focus}`,
     `Complexity: loc=${slice.complexity.effectiveLines} | maxFnLoc=${slice.complexity.maxFunctionLines} (${slice.complexity.maxFunctionLinesName ?? "n/a"}) | maxCC=${slice.complexity.maxCyclomaticComplexity} (${slice.complexity.maxComplexityFunctionName ?? "n/a"})`,
     `Escape Hatches: ${slice.escapeHatchSummary.total} | Unknowns: ${slice.unknowns.length} | Related Tests: ${tests}`,
-    `Tsconfig: ${slice.tsconfigSummary.tsconfigPath} | baseUrl=${slice.tsconfigSummary.baseUrl ?? "none"} | moduleResolution=${slice.tsconfigSummary.moduleResolution ?? "unknown"} | paths=${Object.keys(slice.tsconfigSummary.paths).length}`,
+    configLine,
   ];
 
   appendAdviceSections(lines, slice);

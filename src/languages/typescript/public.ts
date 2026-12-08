@@ -1,9 +1,14 @@
-import type { LanguageCapabilityMatrix } from "../contracts/public.js";
+import type {
+  LanguageAdapter,
+  LanguageCapabilityMatrix,
+} from "../contracts/public.js";
+import { createTypeScriptStaticAnalysisProvider } from "./analysis/tsAnalysisSession.js";
 import {
   TYPESCRIPT_LANGUAGE_ID,
   createTypeScriptProjectDetector,
 } from "./detector/tsProjectDetector.js";
 import { createTypeScriptPatchSupport } from "./patchSupport/tsPatchSupport.js";
+import { createTypeScriptNativeTransformProvider } from "./transforms/tsNativeTransformProvider.js";
 import { createTypeScriptVerificationSupport } from "./verification/tsVerificationSupport.js";
 import type {
   NpmCommandSpec,
@@ -70,10 +75,31 @@ export const TYPESCRIPT_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
   },
 };
 
+export interface TypeScriptLanguageAdapterOptions {
+  readonly verification?: TypeScriptVerificationSupportOptions;
+}
+
+export function createTypeScriptLanguageAdapter(
+  options?: TypeScriptLanguageAdapterOptions,
+): LanguageAdapter {
+  return {
+    languageId: TYPESCRIPT_LANGUAGE_ID,
+    capabilities: TYPESCRIPT_CAPABILITY_MATRIX,
+    detector: createTypeScriptProjectDetector(),
+    analysis: createTypeScriptStaticAnalysisProvider(),
+    syntaxAndPatch: createTypeScriptPatchSupport(),
+    verification: createTypeScriptVerificationSupport(options?.verification),
+    worktreeDependency: null,
+    nativeTransform: createTypeScriptNativeTransformProvider(),
+  };
+}
+
 export {
   TYPESCRIPT_LANGUAGE_ID,
+  createTypeScriptNativeTransformProvider,
   createTypeScriptPatchSupport,
   createTypeScriptProjectDetector,
+  createTypeScriptStaticAnalysisProvider,
   createTypeScriptVerificationSupport,
 };
 export type { NpmCommandSpec, TypeScriptVerificationSupportOptions };

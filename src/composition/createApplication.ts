@@ -1,27 +1,9 @@
-import type { ProjectUnitDescriptor } from "../languages/contracts/public.js";
-import {
-  TYPESCRIPT_LANGUAGE_ID,
-  createTypeScriptPatchSupport,
-  createTypeScriptProjectDetector,
-  createTypeScriptVerificationSupport,
-} from "../languages/typescript/public.js";
-import { openAnalysisSession } from "../modules/analysis/public.js";
-import { applyVerifiedPatch, planVerifiedPatch } from "../modules/patching/public.js";
-import {
-  applyTransformPlan,
-  planMoveSymbol,
-  planRenameSymbol,
-} from "../modules/refactoring/public.js";
+import type { LanguageAdapter } from "../languages/contracts/public.js";
 import { createSandboxManager } from "../modules/sandbox/public.js";
 import type { SandboxManagerOptions } from "../modules/sandbox/public.js";
-import { runVerificationPipeline } from "../modules/verification/public.js";
-import type { ProjectTestCommandResolverPort } from "../modules/verification/public.js";
-import { inspectWorkspace } from "../modules/workspace/public.js";
 import { createFileClientConfigStore } from "../platform/config/index.js";
 import type { ClientPathEnvironment } from "../platform/config/index.js";
-import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
-import { formatProjectUnitId } from "../shared/languageId.js";
 import type { Result } from "../shared/result.js";
 import {
   runAnalyzeWorkspace,
@@ -29,7 +11,6 @@ import {
 } from "../workflows/analyze-workspace/index.js";
 import type {
   AnalyzeWorkspaceInput,
-  AnalyzeWorkspacePorts,
   AnalyzeWorkspaceReport,
   DoctorWorkspaceInput,
   WorkflowError,
@@ -46,7 +27,6 @@ import type {
 } from "../workflows/evidence/index.js";
 import { executeSafeRefactorStep } from "../workflows/execute-safe-step/index.js";
 import type {
-  ExecuteSafeRefactorPorts,
   ExecuteSafeRefactorStepInput,
   SafeRefactorOutcome,
 } from "../workflows/execute-safe-step/index.js";
@@ -61,14 +41,12 @@ import type {
   GetRefactorSliceWorkflowInput,
   GetRefactorSliceWorkflowReport,
   InspectSymbolsError,
-  InspectSymbolsPorts,
   ListSymbolsWorkflowInput,
   ListSymbolsWorkflowReport,
 } from "../workflows/inspect-symbols/index.js";
 import { runPlanRefactor } from "../workflows/plan-refactor/index.js";
 import type {
   PlanRefactorInput,
-  PlanRefactorPorts,
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../workflows/plan-refactor/index.js";
@@ -79,10 +57,8 @@ import {
 } from "../workflows/sandbox-maintenance/index.js";
 import type {
   SafeRollbackInput,
-  SafeRollbackPorts,
   SafeRollbackReport,
   SandboxMaintenanceError,
-  SandboxMaintenancePorts,
   SandboxRecoverInput,
   SandboxRecoverWorkflowReport,
   SandboxStatusInput,
@@ -94,11 +70,12 @@ import { runVerifyWorkspace } from "../workflows/verify-workspace/index.js";
 import type {
   VerifyWorkflowError,
   VerifyWorkspaceInput,
-  VerifyWorkspacePorts,
   VerifyWorkspaceReport,
 } from "../workflows/verify-workspace/index.js";
+import { buildLanguageRegistry } from "./createLanguageAdapters.js";
 import { createStorageBackends } from "./createStorageBackends.js";
 import type { ApplicationStorageMode } from "./createStorageBackends.js";
+import { createWorkflowPorts } from "./createWorkflowPorts.js";
 
 export type { ApplicationStorageMode } from "./createStorageBackends.js";
 
@@ -110,6 +87,7 @@ export interface CreateApplicationOptions {
   readonly sandboxOptions?: SandboxManagerOptions;
   readonly evidenceStoreOptions?: InMemoryEvidenceStoreOptions;
   readonly clientConfigEnvironment?: ClientPathEnvironment;
+  readonly languageAdapters?: readonly LanguageAdapter[];
 }
 
 export interface Application {
@@ -155,112 +133,29 @@ export interface Application {
   setupClient(input: SetupClientInput): SetupClientReport;
 }
 
-function createDefaultTypeScriptUnit(): ProjectUnitDescriptor {
-  const projectIdResult = formatProjectUnitId({
-    languageId: TYPESCRIPT_LANGUAGE_ID,
-    rootPath: ".",
-  });
-  if (!projectIdResult.ok) {
-    throw new Error(projectIdResult.error.message);
-  }
-  return {
-    projectId: projectIdResult.value,
-    language: TYPESCRIPT_LANGUAGE_ID,
-    ecosystem: "node",
-    displayName: "TypeScript (root)",
-    rootPath: ".",
-    configFiles: [],
-    sourceRoots: ["."],
-    manifestPath: null,
-    graphGranularity: "file",
-  };
-}
-
-function createTypeScriptBasePorts() {
-  const projectDetectors = [createTypeScriptProjectDetector()];
-  const syntaxSupport = createTypeScriptPatchSupport();
-  const verificationSupport = createTypeScriptVerificationSupport();
-  const defaultUnit = createDefaultTypeScriptUnit();
-  const testCommandResolver: ProjectTestCommandResolverPort = ({
-    workspaceRootAbs,
-    projectRootAbs,
-  }) =>
-    verificationSupport.resolveTestCommand({
-      workspaceRootAbs,
-      projectRootAbs,
-      projectUnit: defaultUnit,
-    });
-  const lockBehaviorTestRequirement =
-    verificationSupport.describeLockBehaviorTestRequirement(defaultUnit);
-  const inspectWorkspaceWithDetectors = (input: Parameters<typeof inspectWorkspace>[0]) =>
-    inspectWorkspace({ ...input, projectDetectors: input.projectDetectors ?? projectDetectors });
-  return {
-    syntaxSupport,
-    testCommandResolver,
-    lockBehaviorTestRequirement,
-    inspectWorkspaceWithDetectors,
-  };
-}
-
 export function createApplication(options?: CreateApplicationOptions): Application {
   const { evidenceStore, repoWriteLock } = createStorageBackends(options);
   const sandboxManager = createSandboxManager({ ...options?.sandboxOptions, repoWriteLock });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
-  const tsPorts = createTypeScriptBasePorts();
-  const inspectWs = tsPorts.inspectWorkspaceWithDetectors;
-
-  const analyzePorts: AnalyzeWorkspacePorts = { inspectWorkspace: inspectWs, openAnalysisSession };
-  const inspectSymbolsPorts: InspectSymbolsPorts = {
-    inspectWorkspace: inspectWs,
-    openAnalysisSession,
-  };
-  const planPorts: PlanRefactorPorts = { inspectWorkspace: inspectWs, openAnalysisSession };
-  const verifyPorts: VerifyWorkspacePorts = {
-    inspectWorkspace: inspectWs,
-    openAnalysisSession,
-    runVerificationPipeline,
-    testCommandResolver: tsPorts.testCommandResolver,
-  };
-  const safeRefactorPorts: ExecuteSafeRefactorPorts = {
-    inspectWorkspace: inspectWs,
-    openAnalysisSession,
-    planMoveSymbol,
-    planRenameSymbol,
-    applyTransformPlan,
-    planVerifiedPatch,
-    applyVerifiedPatch,
-    syntaxSupport: tsPorts.syntaxSupport,
-    testCommandResolver: tsPorts.testCommandResolver,
-    lockBehaviorTestRequirement: tsPorts.lockBehaviorTestRequirement,
-    sandboxManager,
-    runVerificationPipeline,
-    evidenceStore,
-    processRunner: { run: (request) => runControlledPackageOrProcess(request) },
-  };
-  const maintenancePorts: SandboxMaintenancePorts = {
-    inspectWorkspace: inspectWs,
-    sandboxManager,
-  };
-  const rollbackPorts: SafeRollbackPorts = {
-    inspectWorkspace: inspectWs,
-    sandboxManager,
-    evidenceStore,
-  };
+  const registry = buildLanguageRegistry(
+    options?.languageAdapters !== undefined ? { languageAdapters: options.languageAdapters } : undefined,
+  );
+  const ports = createWorkflowPorts({ registry, sandboxManager, evidenceStore });
 
   return {
-    doctorWorkspace: (input) => runDoctorWorkspace(analyzePorts, input),
-    analyzeWorkspace: (input) => runAnalyzeWorkspace(analyzePorts, input),
-    listSymbols: (input) => runListSymbols(inspectSymbolsPorts, input),
-    findReferences: (input) => runFindReferences(inspectSymbolsPorts, input),
-    getRefactorSlice: (input) => runGetRefactorSlice(inspectSymbolsPorts, input),
-    planRefactor: (input) => runPlanRefactor(planPorts, input),
-    verifyWorkspace: (input) => runVerifyWorkspace(verifyPorts, input),
-    executeSafeRefactorStep: (input) => executeSafeRefactorStep(safeRefactorPorts, input),
+    doctorWorkspace: (input) => runDoctorWorkspace(ports.analyzePorts, input),
+    analyzeWorkspace: (input) => runAnalyzeWorkspace(ports.analyzePorts, input),
+    listSymbols: (input) => runListSymbols(ports.inspectSymbolsPorts, input),
+    findReferences: (input) => runFindReferences(ports.inspectSymbolsPorts, input),
+    getRefactorSlice: (input) => runGetRefactorSlice(ports.inspectSymbolsPorts, input),
+    planRefactor: (input) => runPlanRefactor(ports.planPorts, input),
+    verifyWorkspace: (input) => runVerifyWorkspace(ports.verifyPorts, input),
+    executeSafeRefactorStep: (input) => executeSafeRefactorStep(ports.safeRefactorPorts, input),
     getEvidence: (input) => runGetEvidence(evidenceStore, input),
     listEvidenceSummaries: (input) => runListEvidenceSummaries(evidenceStore, input),
-    sandboxStatus: (input) => runSandboxStatus(maintenancePorts, input),
-    sandboxRecover: (input) => runSandboxRecover(maintenancePorts, input),
-    safeRollback: (input) => runSafeRollback(rollbackPorts, input),
+    sandboxStatus: (input) => runSandboxStatus(ports.maintenancePorts, input),
+    sandboxRecover: (input) => runSandboxRecover(ports.maintenancePorts, input),
+    safeRollback: (input) => runSafeRollback(ports.rollbackPorts, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
   };
 }

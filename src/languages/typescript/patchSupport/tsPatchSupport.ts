@@ -1,4 +1,4 @@
-import { verifyWrittenTypeScriptSyntax } from "../../../platform/ts-project/syntaxVerifier.js";
+import { verifyWrittenTypeScriptSyntax } from "../runtime/syntaxVerifier.js";
 import { createLanguageId } from "../../../shared/languageId.js";
 import type { LanguageId, ProjectRootPath } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";

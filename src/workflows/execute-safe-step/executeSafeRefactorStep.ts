@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
-import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary } from "../evidence/index.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import { runCandidateInWorktree } from "./candidateRunner.js";
@@ -30,15 +30,18 @@ function defaultEvidenceId(): string {
 function buildCandidateInput(
   input: ExecuteSafeRefactorStepInput,
   tx: SafeRefactorTransactionPort,
-  tsconfigPath: WorkspacePath,
+  projectUnit: ProjectUnitDescriptor,
   execution: PreparedChangeExecution,
   baseline: BaselineEvidence,
 ): RunCandidateInput {
   return {
     transaction: tx,
-    tsconfigPath,
+    projectUnit,
     execution,
     baseline,
+    ...(input.requireFullToolchain !== undefined
+      ? { requireFullToolchain: input.requireFullToolchain }
+      : {}),
     ...(input.verificationPolicy !== undefined ? { policy: input.verificationPolicy } : {}),
     ...(input.publicApiEntryFiles !== undefined
       ? { publicApiEntryFiles: input.publicApiEntryFiles }
@@ -56,15 +59,19 @@ function buildCandidateInput(
 function buildCommitMeta(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
+  projectUnit: ProjectUnitDescriptor,
   step: PreparedChangeStep,
 ): CommitMetadataInput {
+  const verificationProvider = ports.getVerificationProvider?.(projectUnit.language) ?? null;
+  const lockBehaviorTestRequirement =
+    verificationProvider?.describeLockBehaviorTestRequirement(projectUnit) ??
+    ports.lockBehaviorTestRequirement;
+
   return {
     stagedPaths: step.affectedFiles,
     defaultCommitMessage: step.defaultCommitMessage,
     ...(step.requireTestScript === true ? { requireTestScript: true } : {}),
-    ...(ports.lockBehaviorTestRequirement !== undefined
-      ? { lockBehaviorTestRequirement: ports.lockBehaviorTestRequirement }
-      : {}),
+    ...(lockBehaviorTestRequirement !== undefined ? { lockBehaviorTestRequirement } : {}),
     ...(input.commitMessage !== undefined ? { commitMessage: input.commitMessage } : {}),
     ...(input.authorName !== undefined ? { authorName: input.authorName } : {}),
     ...(input.authorEmail !== undefined ? { authorEmail: input.authorEmail } : {}),
@@ -96,7 +103,7 @@ async function executeCandidateAndFinalize(params: {
   readonly meta: ExecutionContextMeta;
   readonly tx: SafeRefactorTransactionPort;
   readonly workspace: WorkspaceDescriptor;
-  readonly tsconfigPath: WorkspacePath;
+  readonly projectUnit: ProjectUnitDescriptor;
   readonly execution: PreparedChangeExecution;
   readonly approvals: readonly ApprovalVerificationSummary[];
   readonly baseline: BaselineEvidence;
@@ -111,7 +118,7 @@ async function executeCandidateAndFinalize(params: {
   const candidateInput = buildCandidateInput(
     meta.input,
     tx,
-    params.tsconfigPath,
+    params.projectUnit,
     execution,
     params.baseline,
   );
@@ -140,7 +147,7 @@ async function executeCandidateAndFinalize(params: {
   const finalization = await finalizeAfterVerification(
     tx,
     candidate.gateReport,
-    buildCommitMeta(ports, meta.input, execution.step),
+    buildCommitMeta(ports, meta.input, params.projectUnit, execution.step),
     meta.cleanupDiagnostics,
   );
   return assembleTransactionOutcome(ports, meta, {
@@ -165,6 +172,8 @@ async function beginAndRunTransaction(
 ): Promise<SafeRefactorOutcome> {
   const txResult = await ports.sandboxManager.begin({
     workspacePath: meta.input.targetPath,
+    ecosystem: preflight.projectUnit.ecosystem,
+    projectRootPath: preflight.projectUnit.rootPath,
     ...(meta.input.dependencyStrategy !== undefined
       ? { dependencyStrategy: meta.input.dependencyStrategy }
       : {}),
@@ -185,7 +194,7 @@ async function beginAndRunTransaction(
     meta,
     tx: txResult.value,
     workspace: preflight.workspace,
-    tsconfigPath: preflight.tsconfigPath,
+    projectUnit: preflight.projectUnit,
     execution: preflight.execution,
     approvals: preflight.approvals,
     baseline,

@@ -245,13 +245,13 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(result.output).toContain("adapters-no-platform");
   });
 
-  it("rejects runtime imports of write modules (refactoring/patching) outside composition while allowing type-only imports", () => {
+  it("rejects runtime imports of write modules (patching and language transforms) outside composition while allowing type-only imports", () => {
     const blocked = withTempWorkspace(
       {
-        "src/modules/refactoring/public.ts": "export const applyTransformPlan = (): number => 1;\n",
+        "src/languages/typescript/transforms/apply.ts": "export const applyTransformPlan = (): number => 1;\n",
         "src/modules/patching/public.ts": "export const applyVerifiedPatch = (): number => 2;\n",
         "src/workflows/bypass/run.ts":
-          'import { applyTransformPlan } from "../../modules/refactoring/public.js";\nexport const run = (): number => applyTransformPlan();\n',
+          'import { applyTransformPlan } from "../../languages/typescript/transforms/apply.js";\nexport const run = (): number => applyTransformPlan();\n',
         "src/adapters/cli/bypass.ts":
           'import { applyVerifiedPatch } from "../../modules/patching/public.js";\nexport const run = (): number => applyVerifiedPatch();\n',
       },
@@ -263,19 +263,44 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
 
     const allowed = withTempWorkspace(
       {
-        "src/modules/refactoring/public.ts":
-          "export interface Plan { readonly id: string; }\nexport const applyTransformPlan = (): number => 1;\n",
         "src/modules/patching/public.ts":
           "export interface Patch { readonly id: string; }\nexport const applyVerifiedPatch = (): number => 2;\n",
         "src/workflows/safe/run.ts":
-          'import type { Plan } from "../../modules/refactoring/public.js";\nimport type { Patch } from "../../modules/patching/public.js";\nexport const idOf = (p: Plan, q: Patch): string => `${p.id}:${q.id}`;\n',
+          'import type { Patch } from "../../modules/patching/public.js";\nexport const idOf = (q: Patch): string => q.id;\n',
         "src/composition/app.ts":
-          'import { applyTransformPlan } from "../modules/refactoring/public.js";\nimport { applyVerifiedPatch } from "../modules/patching/public.js";\nexport const wire = (): number => applyTransformPlan() + applyVerifiedPatch();\n',
+          'import { applyVerifiedPatch } from "../modules/patching/public.js";\nexport const wire = (): number => applyVerifiedPatch();\n',
       },
       (dir) => runDepcruise(dir),
     );
 
     expect(allowed.status, allowed.output).toBe(0);
+  });
+
+  it("blocks ts-morph and typescript imports outside src/languages/typescript/ while allowing them inside it", () => {
+    const blockedOutside = withTempWorkspace(
+      {
+        "src/modules/analysis/bad.ts":
+          'import { Project } from "ts-morph";\nexport const make = (): unknown => Project;\n',
+        "src/workflows/demo/bad.ts":
+          'import ts from "typescript";\nexport const ver = (): unknown => ts;\n',
+        "src/platform/fs/bad.ts":
+          'import { SyntaxKind } from "ts-morph";\nexport const kind = (): unknown => SyntaxKind;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(blockedOutside.status).not.toBe(0);
+    expect(blockedOutside.output).toContain("no-ts-morph-outside-ts-language");
+
+    const allowedInsideTs = withTempWorkspace(
+      {
+        "src/languages/typescript/runtime/ok.ts":
+          'import { Project } from "ts-morph";\nexport const make = (): unknown => Project;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+
+    expect(allowedInsideTs.status, allowedInsideTs.output).toBe(0);
   });
 
   it("allows domain type-only imports from languages/contracts/public.ts while blocking runtime imports", () => {

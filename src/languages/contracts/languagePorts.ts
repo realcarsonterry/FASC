@@ -5,19 +5,29 @@ import type {
   ProjectUnitId,
 } from "../../shared/languageId.js";
 import type { Result } from "../../shared/result.js";
-import type { SymbolId, SymbolKind } from "../../shared/symbolId.js";
+import type { SymbolKind } from "../../shared/symbolId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { LanguageCapabilityMatrix } from "./capabilityTypes.js";
 import type { ProjectUnitDescriptor } from "./projectUnitTypes.js";
 import type {
   ProjectTestCommandResolution,
+  RawKnownCycleRef,
   RawProjectAnalysisFacts,
   RawSliceFacts,
-  RawSymbolReferenceLocation,
+  RawSymbolReferencesResult,
   RawSymbolSummary,
   SyntaxCheckFileInput,
   SyntaxCheckResult,
 } from "./rawAnalysisFacts.js";
+import type {
+  ApplyTransformPlanInput,
+  MoveSymbolTransformPlan,
+  PlanMoveSymbolInput,
+  PlanRenameSymbolInput,
+  RefactoringError,
+  RenameSymbolTransformPlan,
+  TransformReceipt,
+} from "./transformTypes.js";
 import type {
   UnifiedDiagnosticsSnapshot,
   UnifiedPublicApiSnapshot,
@@ -72,6 +82,7 @@ export interface ExtractSliceFactsInput {
   readonly file: WorkspacePath;
   readonly symbolId?: string;
   readonly maxConsumers?: number;
+  readonly knownCycles?: readonly RawKnownCycleRef[];
 }
 
 export interface ListRawSymbolsInput {
@@ -99,7 +110,7 @@ export interface LanguageAnalysisFactsSession {
   ): Promise<Result<readonly RawSymbolSummary[], LanguagePortError>>;
   findReferences(
     input: FindRawReferencesInput,
-  ): Promise<Result<readonly RawSymbolReferenceLocation[], LanguagePortError>>;
+  ): Promise<Result<RawSymbolReferencesResult, LanguagePortError>>;
   capturePublicApi(
     input?: CaptureUnifiedPublicApiInput,
   ): Promise<Result<UnifiedPublicApiSnapshot, LanguagePortError>>;
@@ -197,60 +208,18 @@ export interface WorktreeDependencyProviderPort {
   ): Promise<Result<WorktreeDependencyContextSummary, LanguagePortError>>;
 }
 
-export interface NativeMoveSymbolPlanInput {
-  readonly workspaceRootAbs: string;
-  readonly projectUnit: ProjectUnitDescriptor;
-  readonly symbolId: SymbolId;
-  readonly targetPath: WorkspacePath;
-  readonly preserveReExport?: boolean;
-  readonly expectedSourceFingerprint?: string;
-}
-
-export interface NativeRenameSymbolPlanInput {
-  readonly workspaceRootAbs: string;
-  readonly projectUnit: ProjectUnitDescriptor;
-  readonly symbolId: SymbolId;
-  readonly newName: string;
-  readonly expectedSourceFingerprint?: string;
-}
-
-export interface NativeTransformPlanSummary {
-  readonly operation: "moveSymbol" | "renameSymbol";
-  readonly languageId: LanguageId;
-  readonly projectId: ProjectUnitId;
-  readonly planFingerprint: string;
-  readonly affectedFiles: readonly WorkspacePath[];
-  readonly payload: Readonly<Record<string, unknown>>;
-}
-
-export interface NativeApplyTransformPlanInput {
-  readonly workspaceRootAbs: string;
-  readonly projectUnit: ProjectUnitDescriptor;
-  readonly plan: NativeTransformPlanSummary;
-  readonly readonlyDependencyLookupRoots?: readonly string[];
-}
-
-export interface NativeTransformReceiptSummary {
-  readonly operation: "moveSymbol" | "renameSymbol";
-  readonly languageId: LanguageId;
-  readonly projectId: ProjectUnitId;
-  readonly planFingerprint: string;
-  readonly appliedFiles: readonly WorkspacePath[];
-  readonly syntaxVerified: true;
-}
-
 export interface NativeTransformProviderPort {
   readonly languageId: LanguageId;
   readonly executionTier: "tier0_static";
   planMoveSymbol(
-    input: NativeMoveSymbolPlanInput,
-  ): Promise<Result<NativeTransformPlanSummary, LanguagePortError>>;
+    input: PlanMoveSymbolInput,
+  ): Promise<Result<MoveSymbolTransformPlan, RefactoringError>>;
   planRenameSymbol(
-    input: NativeRenameSymbolPlanInput,
-  ): Promise<Result<NativeTransformPlanSummary, LanguagePortError>>;
+    input: PlanRenameSymbolInput,
+  ): Promise<Result<RenameSymbolTransformPlan, RefactoringError>>;
   applyTransformPlan(
-    input: NativeApplyTransformPlanInput,
-  ): Promise<Result<NativeTransformReceiptSummary, LanguagePortError>>;
+    input: ApplyTransformPlanInput,
+  ): Promise<Result<TransformReceipt, RefactoringError>>;
 }
 
 export interface LanguageAdapter {

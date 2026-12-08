@@ -1,15 +1,23 @@
-import type { PublicApiSnapshot, TypeDiagnosticsReport } from "../../modules/analysis/public.js";
+import type {
+  LanguageCapabilityMatrix,
+  ProjectUnitDescriptor,
+  RuntimeToolchainAvailability,
+  VerificationProviderPort,
+} from "../../languages/contracts/public.js";
+import type {
+  AnalysisError,
+  PublicApiSnapshot,
+  TypeDiagnosticsReport,
+} from "../../modules/analysis/public.js";
 import { STANDALONE_VERIFY_POLICY } from "../../modules/verification/public.js";
 import type {
+  ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
-  VerificationDiagnosticsSnapshot,
-  VerificationPublicApiSnapshot,
 } from "../../modules/verification/public.js";
-import { createLanguageId, formatProjectUnitId } from "../../shared/languageId.js";
-import type { LanguageId, ProjectUnitId } from "../../shared/languageId.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import type { VerifyAnalysisSessionPort, VerifyWorkspacePorts } from "./ports.js";
 import type {
   VerifyWorkflowError,
@@ -19,84 +27,185 @@ import type {
 
 const STANDALONE_LIMITATION_NOTE =
   "Standalone workspace verification has no baseline revision; Public API diff was skipped rather than assuming equivalence.";
+const DEFAULT_EXTERNAL_TYPECHECK_TIMEOUT_MS = 60_000;
 
-function resolveTsLanguageId(): LanguageId {
-  const parsed = createLanguageId("typescript");
-  if (!parsed.ok) {
-    throw new Error(parsed.error.message);
-  }
-  return parsed.value;
-}
-
-const TS_LANGUAGE_ID = resolveTsLanguageId();
-
-function resolveDefaultTsProjectId(): ProjectUnitId {
-  const parsed = formatProjectUnitId({ languageId: TS_LANGUAGE_ID, rootPath: "." });
-  if (!parsed.ok) {
-    throw new Error(parsed.error.message);
-  }
-  return parsed.value;
-}
-
-const DEFAULT_TS_PROJECT_ID = resolveDefaultTsProjectId();
-
-function projectDiagnostics(report: TypeDiagnosticsReport): VerificationDiagnosticsSnapshot {
-  return {
-    languageId: TS_LANGUAGE_ID,
-    projectId: DEFAULT_TS_PROJECT_ID,
-    analyzer: { name: "typescript", version: "builtin" },
-    summary: report.summary,
-    diagnostics: report.diagnostics.map((item) => ({
-      code: item.code,
-      category: item.category,
-      message: item.message,
-      file: item.file,
-      position: item.position,
-      source: "typescript",
-    })),
-  };
-}
-
-function projectPublicApi(snapshot: PublicApiSnapshot): VerificationPublicApiSnapshot {
-  return {
-    schemaVersion: "1.0",
-    languageId: TS_LANGUAGE_ID,
-    entryFiles: snapshot.entryFiles,
-    analyzer: { name: "typescript", version: snapshot.typeScriptVersion },
-    configFingerprint: {
-      hash: snapshot.compilerOptionsFingerprint.hash,
-      options: { ...snapshot.compilerOptionsFingerprint.options },
-    },
-    exportCount: snapshot.exportCount,
-    exports: snapshot.exports.map((entry) => ({
-      entryFile: entry.entryFile,
-      name: entry.name,
-      category: entry.category,
-      signature: entry.signature,
-      reExportSource: entry.reExportSource,
-    })),
-  };
-}
-
-function executeWithManagedSession<T>(
+async function executeWithManagedSession<T>(
   session: VerifyAnalysisSessionPort,
-  work: (activeSession: VerifyAnalysisSessionPort) => T,
-): T {
+  work: (activeSession: VerifyAnalysisSessionPort) => Promise<T>,
+): Promise<T> {
   let hasPrimaryError = false;
   try {
-    return work(session);
+    return await work(session);
   } catch (error: unknown) {
     hasPrimaryError = true;
     throw error;
   } finally {
     try {
-      session.dispose();
+      await session.dispose();
     } catch (disposeError: unknown) {
       if (!hasPrimaryError) {
         throw disposeError;
       }
     }
   }
+}
+
+function buildTypeDiagnosticsProvider(params: {
+  readonly input: VerifyWorkspaceInput;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly builtinDiagnostics: Result<TypeDiagnosticsReport, AnalysisError> | null;
+}): TypeDiagnosticsProviderPort {
+  const {
+    input,
+    projectUnit,
+    capabilityMatrix,
+    verificationProvider,
+    runtimeAvailability,
+    builtinDiagnostics,
+  } = params;
+  if (
+    capabilityMatrix?.typecheckSource === "external_toolchain" &&
+    verificationProvider !== null
+  ) {
+    return {
+      async collectCandidate() {
+        if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
+          return err({
+            code: "TOOL_NOT_AVAILABLE",
+            message: runtimeAvailability.typecheck.detail,
+          });
+        }
+        const collected = await verificationProvider.collectTypeDiagnostics({
+          workspaceRootAbs: input.targetPath,
+          projectRootAbs: input.targetPath,
+          projectUnit,
+          timeoutMs: DEFAULT_EXTERNAL_TYPECHECK_TIMEOUT_MS,
+          ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
+          ...(input.signal !== undefined ? { signal: input.signal } : {}),
+        });
+        return collected.ok
+          ? ok(collected.value)
+          : err({ code: collected.error.code, message: collected.error.message });
+      },
+    };
+  }
+
+  return {
+    collectCandidate: () =>
+      builtinDiagnostics !== null
+        ? builtinDiagnostics
+        : err({
+            code: "DIAGNOSTICS_UNAVAILABLE",
+            message: "No type diagnostics provider was available for this project.",
+          }),
+  };
+}
+
+function resolveTestCommandPort(
+  ports: VerifyWorkspacePorts,
+  verificationProvider: VerificationProviderPort | null,
+  projectUnit: ProjectUnitDescriptor,
+): ProjectTestCommandResolverPort | undefined {
+  if (verificationProvider !== null) {
+    return ({ workspaceRootAbs, projectRootAbs }) =>
+      verificationProvider.resolveTestCommand({ workspaceRootAbs, projectRootAbs, projectUnit });
+  }
+  return ports.testCommandResolver;
+}
+
+function buildVerifyPipelineInput(params: {
+  readonly ports: VerifyWorkspacePorts;
+  readonly input: VerifyWorkspaceInput;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
+  readonly verificationProvider: VerificationProviderPort | null;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly builtinDiagnostics: Result<TypeDiagnosticsReport, AnalysisError> | null;
+  readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
+}) {
+  const {
+    ports,
+    input,
+    projectUnit,
+    capabilityMatrix,
+    verificationProvider,
+    runtimeAvailability,
+    builtinDiagnostics,
+    publicApi,
+  } = params;
+  const testCommandResolver = resolveTestCommandPort(ports, verificationProvider, projectUnit);
+  return {
+    workspacePath: input.targetPath,
+    projectRootPath: projectUnit.rootPath,
+    policy: input.policy ?? STANDALONE_VERIFY_POLICY,
+    ...(capabilityMatrix !== null ? { capabilityMatrix } : {}),
+    ...(runtimeAvailability !== undefined
+      ? { runtimeToolchainAvailability: runtimeAvailability }
+      : {}),
+    policyResolutionOptions: {
+      mode: "refactor" as const,
+      ...(input.requireFullToolchain !== undefined
+        ? { requireFullToolchain: input.requireFullToolchain }
+        : {}),
+    },
+    typeDiagnosticsProvider: buildTypeDiagnosticsProvider({
+      input,
+      projectUnit,
+      capabilityMatrix,
+      verificationProvider,
+      runtimeAvailability,
+      builtinDiagnostics,
+    }),
+    publicApiProvider: { captureCandidate: () => publicApi } satisfies PublicApiProviderPort,
+    additionalLimitations: [STANDALONE_LIMITATION_NOTE],
+    ...(testCommandResolver !== undefined ? { testCommandResolver } : {}),
+    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
+    ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+  };
+}
+
+async function runVerificationForProject(params: {
+  readonly ports: VerifyWorkspacePorts;
+  readonly input: VerifyWorkspaceInput;
+  readonly projectUnit: ProjectUnitDescriptor;
+  readonly session: VerifyAnalysisSessionPort;
+}) {
+  const { ports, input, projectUnit, session } = params;
+  const capabilityMatrix = ports.getLanguageCapabilities?.(projectUnit.language) ?? null;
+  const verificationProvider = ports.getVerificationProvider?.(projectUnit.language) ?? null;
+  const useExternalTypecheck = capabilityMatrix?.typecheckSource === "external_toolchain";
+
+  const captured = await executeWithManagedSession(session, async (activeSession) => {
+    const builtinDiagnostics =
+      useExternalTypecheck || activeSession.supportsBuiltinTypeDiagnostics === false
+        ? null
+        : await activeSession.collectTypeDiagnostics();
+    const publicApi = await activeSession.capturePublicApi();
+    return { builtinDiagnostics, publicApi };
+  });
+
+  const runtimeAvailability =
+    verificationProvider !== null
+      ? await verificationProvider.probeToolchain({ projectRootAbs: input.targetPath, projectUnit })
+      : undefined;
+
+  return ports.runVerificationPipeline(
+    buildVerifyPipelineInput({
+      ports,
+      input,
+      projectUnit,
+      capabilityMatrix,
+      verificationProvider,
+      runtimeAvailability,
+      builtinDiagnostics: captured.builtinDiagnostics,
+      publicApi: captured.publicApi,
+    }),
+  );
 }
 
 export async function runVerifyWorkspace(
@@ -110,58 +219,35 @@ export async function runVerifyWorkspace(
 
   const workspaceResult = await ports.inspectWorkspace(inspectInput);
   if (!workspaceResult.ok) {
-    return err({
-      code: workspaceResult.error.code,
-      message: workspaceResult.error.message,
-    });
+    return err({ code: workspaceResult.error.code, message: workspaceResult.error.message });
   }
 
   const doctorReport = workspaceResult.value;
-  if (doctorReport.descriptor.tsconfigPath === null) {
-    return err({
-      code: "TSCONFIG_NOT_FOUND",
-      message: "Cannot verify workspace without a readable tsconfig file.",
-    });
+  const projectResult = resolveProjectUnit(
+    doctorReport.descriptor.projects,
+    {
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    { fallbackEmptyToTsconfigNotFound: ports.fallbackEmptyToTsconfigNotFound ?? true },
+  );
+  if (!projectResult.ok) {
+    return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
-  const opened = ports.openAnalysisSession({
+  const opened = await ports.openAnalysisSession({
     targetPath: input.targetPath,
-    tsconfigPath: doctorReport.descriptor.tsconfigPath,
+    projectUnit: projectResult.value,
   });
   if (!opened.ok) {
-    return err({
-      code: opened.error.code,
-      message: opened.error.message,
-    });
+    return err({ code: opened.error.code, message: opened.error.message });
   }
 
-  const captured = executeWithManagedSession(opened.value, (session) => ({
-    diagnostics: session.collectTypeDiagnostics(),
-    publicApi: session.capturePublicApi(),
-  }));
-
-  const typeDiagnosticsProvider: TypeDiagnosticsProviderPort = {
-    collectCandidate: () => ok(projectDiagnostics(captured.diagnostics)),
-  };
-
-  const publicApiProvider: PublicApiProviderPort = {
-    captureCandidate: () =>
-      captured.publicApi.ok ? ok(projectPublicApi(captured.publicApi.value)) : captured.publicApi,
-  };
-
-  const verification = await ports.runVerificationPipeline({
-    workspacePath: input.targetPath,
-    policy: input.policy ?? STANDALONE_VERIFY_POLICY,
-    typeDiagnosticsProvider,
-    publicApiProvider,
-    additionalLimitations: [STANDALONE_LIMITATION_NOTE],
-    ...(ports.testCommandResolver !== undefined
-      ? { testCommandResolver: ports.testCommandResolver }
-      : {}),
-    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
-    ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
-    ...(input.signal !== undefined ? { signal: input.signal } : {}),
-    ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+  const verification = await runVerificationForProject({
+    ports,
+    input,
+    projectUnit: projectResult.value,
+    session: opened.value,
   });
 
   return ok({

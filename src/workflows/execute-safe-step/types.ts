@@ -1,3 +1,9 @@
+import type {
+  PublicExportRenamePolicy,
+  RefactoringErrorCode,
+  TransformPlan,
+  TransformReceipt,
+} from "../../languages/contracts/public.js";
 import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
 import type {
   PatchBlastRadiusPolicy,
@@ -8,12 +14,6 @@ import type {
   VerifiedPatchPlan,
   VerifiedPatchReceipt,
 } from "../../modules/patching/public.js";
-import type {
-  PublicExportRenamePolicy,
-  RefactoringErrorCode,
-  TransformPlan,
-  TransformReceipt,
-} from "../../modules/refactoring/public.js";
 import type {
   ManualRecoveryInfo,
   SandboxErrorCode,
@@ -34,6 +34,7 @@ import type {
   ApprovalVerificationSummary,
   CleanupDiagnostic,
 } from "../evidence/index.js";
+import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
 export type SafeRefactorTransformRequest =
   | {
@@ -86,7 +87,9 @@ export interface UnknownApprovalRecord {
 
 export interface ExecuteSafeRefactorStepInput {
   readonly targetPath: string;
+  readonly projectId?: string;
   readonly tsconfigPath?: string;
+  readonly requireFullToolchain?: boolean;
   readonly transform: SafeRefactorTransformRequest;
   readonly dryRun?: boolean;
   readonly expectedRevision?: string;
@@ -103,7 +106,8 @@ export interface ExecuteSafeRefactorStepInput {
 }
 
 export type WorkflowSpecificRefactorErrorCode =
-  | "TSCONFIG_NOT_FOUND"
+  | ProjectUnitResolutionErrorCode
+  | "CAPABILITY_UNSUPPORTED"
   | "GIT_REQUIRED_FOR_TRANSACTION"
   | "SUBDIRECTORY_WORKSPACE_UNSUPPORTED"
   | "SUBMODULE_BOUNDARY_UNSUPPORTED"

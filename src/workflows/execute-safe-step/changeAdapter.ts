@@ -1,16 +1,16 @@
 import type {
+  NativeTransformProviderPort,
+  ProjectUnitDescriptor,
   PublicExportRenamePolicy,
   TransformPlan,
   TransformReceipt,
-} from "../../modules/refactoring/public.js";
+} from "../../languages/contracts/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
+import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { EVIDENCE_SCHEMA_VERSION } from "../evidence/index.js";
-import type {
-  EvidenceReceiptSummary,
-  EvidenceTargetSummary,
-} from "../evidence/index.js";
+import type { EvidenceReceiptSummary, EvidenceTargetSummary } from "../evidence/index.js";
 import {
   buildVerifiedPatchFallbackTarget,
   prepareVerifiedPatchExecution,
@@ -18,11 +18,13 @@ import {
 import type {
   ApplyInWorktreeOptions,
   ExecuteSafeRefactorPorts,
+  PreparedChangeExecution,
   PreparedChangeStep,
   RefactoringChangeAdapter,
 } from "./ports.js";
 import type {
   ExecuteSafeRefactorStepInput,
+  SafeRefactorFailureDetail,
   UnknownApprovalScope,
 } from "./types.js";
 
@@ -55,9 +57,7 @@ function buildExpectedFingerprints(
 }
 
 function matchesPlanScope(plan: TransformPlan, scope: UnknownApprovalScope): boolean {
-  if (scope.operation === "verifiedPatch") {
-    return false;
-  }
+  if (scope.operation === "verifiedPatch") return false;
   if (
     scope.operation !== plan.operation ||
     scope.symbolId !== plan.symbolId ||
@@ -107,20 +107,35 @@ function projectReceiptSummary(receipt: TransformReceipt): EvidenceReceiptSummar
   };
 }
 
-export function adaptTransformPlanToPreparedStep(plan: TransformPlan): PreparedChangeStep {
+export function adaptTransformPlanToPreparedStep(
+  plan: TransformPlan,
+  projectUnit?: ProjectUnitDescriptor,
+): PreparedChangeStep {
   const isMove = plan.operation === "moveSymbol";
   const defaultCommitMessage = isMove
     ? `refactor: move ${plan.symbolName} from ${plan.sourceFile} to ${plan.targetFile}`
     : `refactor: rename ${plan.symbolName} to ${plan.newName} in ${plan.sourceFile}`;
   const evidenceTarget: EvidenceTargetSummary = isMove
-    ? { symbolId: plan.symbolId, sourceFile: plan.sourceFile, targetFile: plan.targetFile, preserveReExport: plan.preserveReExport }
-    : { symbolId: plan.symbolId, sourceFile: plan.sourceFile, targetFile: null, preserveReExport: null, newName: plan.newName };
+    ? {
+        symbolId: plan.symbolId,
+        sourceFile: plan.sourceFile,
+        targetFile: plan.targetFile,
+        preserveReExport: plan.preserveReExport,
+      }
+    : {
+        symbolId: plan.symbolId,
+        sourceFile: plan.sourceFile,
+        targetFile: null,
+        preserveReExport: null,
+        newName: plan.newName,
+      };
   const scopeText = isMove
     ? `${plan.operation} ${plan.symbolId} ${plan.sourceFile} -> ${plan.targetFile}`
     : `${plan.operation} ${plan.symbolId} ${plan.sourceFile} (${plan.symbolName} -> ${plan.newName})`;
 
   return {
     operationKind: plan.operation,
+    ...(projectUnit !== undefined ? { projectId: projectUnit.projectId } : {}),
     tsconfigPath: plan.tsconfigPath,
     planFingerprint: plan.planFingerprint,
     affectedFiles: plan.fileChanges.map((change) => change.file),
@@ -154,61 +169,108 @@ function buildFallbackEvidenceTarget(input: ExecuteSafeRefactorStepInput): Evide
   };
 }
 
+function resolveNativeTransformProvider(
+  ports: ExecuteSafeRefactorPorts,
+  projectUnit: ProjectUnitDescriptor,
+): NativeTransformProviderPort | null {
+  if (ports.getNativeTransformProvider !== undefined) {
+    return ports.getNativeTransformProvider(projectUnit.language);
+  }
+  if (
+    ports.planMoveSymbol === undefined ||
+    ports.planRenameSymbol === undefined ||
+    ports.applyTransformPlan === undefined
+  ) {
+    return null;
+  }
+  const { planMoveSymbol, planRenameSymbol, applyTransformPlan } = ports;
+  return {
+    languageId: projectUnit.language,
+    executionTier: "tier0_static",
+    planMoveSymbol: async (req) => Promise.resolve(planMoveSymbol(req)),
+    planRenameSymbol: async (req) => Promise.resolve(planRenameSymbol(req)),
+    applyTransformPlan: async (req) => Promise.resolve(applyTransformPlan(req)),
+  };
+}
+
+async function prepareNativeTransform(
+  provider: NativeTransformProviderPort,
+  input: ExecuteSafeRefactorStepInput,
+  projectUnit: ProjectUnitDescriptor,
+): Promise<Result<PreparedChangeExecution, SafeRefactorFailureDetail>> {
+  const tsconfigPath = projectUnit.configFiles[0];
+  const planResult =
+    input.transform.kind === "moveSymbol"
+      ? await provider.planMoveSymbol({
+          workspaceRoot: input.targetPath,
+          ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
+          symbolId: input.transform.symbolId,
+          targetPath: input.transform.targetFile,
+          ...(input.transform.preserveReExport !== undefined
+            ? { preserveReExport: input.transform.preserveReExport }
+            : {}),
+        })
+      : input.transform.kind === "renameSymbol"
+        ? await provider.planRenameSymbol({
+            workspaceRoot: input.targetPath,
+            ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
+            symbolId: input.transform.symbolId,
+            newName: input.transform.newName,
+            publicExportPolicy: resolveRenamePublicExportPolicy(
+              input,
+              input.transform.publicExportPolicy,
+            ),
+            ...(input.publicApiEntryFiles !== undefined
+              ? { publicApiEntryFiles: input.publicApiEntryFiles }
+              : {}),
+          })
+        : null;
+
+  if (planResult === null) {
+    return err({ code: "CAPABILITY_UNSUPPORTED", message: "Unsupported transform kind." });
+  }
+  if (!planResult.ok) {
+    return err({ code: planResult.error.code, message: planResult.error.message });
+  }
+  const plan = planResult.value;
+  return ok({
+    step: adaptTransformPlanToPreparedStep(plan, projectUnit),
+    async applyInWorktree(worktreeRoot: string, options?: ApplyInWorktreeOptions) {
+      const applied = await provider.applyTransformPlan({
+        workspaceRoot: worktreeRoot,
+        plan,
+        ...(options?.readonlyDependencyLookupRoots !== undefined
+          ? { readonlyDependencyLookupRoots: options.readonlyDependencyLookupRoots }
+          : {}),
+      });
+      if (!applied.ok) {
+        return err({ code: applied.error.code, message: applied.error.message });
+      }
+      return ok({
+        rawReceipt: applied.value,
+        evidenceReceipt: projectReceiptSummary(applied.value),
+      });
+    },
+  });
+}
+
 export function createRefactoringChangeAdapter(
   ports: ExecuteSafeRefactorPorts,
 ): RefactoringChangeAdapter {
   return {
     buildFallbackTarget: buildFallbackEvidenceTarget,
-    prepare(input, tsconfigPath) {
+    async prepare(input, projectUnit) {
       if (input.transform.kind === "verifiedPatch") {
-        return prepareVerifiedPatchExecution(ports, input, input.transform, tsconfigPath);
+        return prepareVerifiedPatchExecution(ports, input, input.transform, projectUnit);
       }
-      const planResult =
-        input.transform.kind === "moveSymbol"
-          ? ports.planMoveSymbol({
-              workspaceRoot: input.targetPath,
-              tsconfigPath,
-              symbolId: input.transform.symbolId,
-              targetPath: input.transform.targetFile,
-              ...(input.transform.preserveReExport !== undefined
-                ? { preserveReExport: input.transform.preserveReExport }
-                : {}),
-            })
-          : ports.planRenameSymbol({
-              workspaceRoot: input.targetPath,
-              tsconfigPath,
-              symbolId: input.transform.symbolId,
-              newName: input.transform.newName,
-              publicExportPolicy: resolveRenamePublicExportPolicy(
-                input,
-                input.transform.publicExportPolicy,
-              ),
-              ...(input.publicApiEntryFiles !== undefined
-                ? { publicApiEntryFiles: input.publicApiEntryFiles }
-                : {}),
-            });
-
-      if (!planResult.ok) {
-        return err({ code: planResult.error.code, message: planResult.error.message });
+      const provider = resolveNativeTransformProvider(ports, projectUnit);
+      if (provider === null) {
+        return err({
+          code: "CAPABILITY_UNSUPPORTED",
+          message: `Language '${projectUnit.language}' does not support native '${input.transform.kind}'; use 'verifiedPatch' instead.`,
+        });
       }
-      const plan = planResult.value;
-      const step = adaptTransformPlanToPreparedStep(plan);
-      return ok({
-        step,
-        applyInWorktree(worktreeRoot: string, options?: ApplyInWorktreeOptions) {
-          const applied = ports.applyTransformPlan({
-            workspaceRoot: worktreeRoot,
-            plan,
-            ...(options?.readonlyDependencyLookupRoots !== undefined
-              ? { readonlyDependencyLookupRoots: options.readonlyDependencyLookupRoots }
-              : {}),
-          });
-          if (!applied.ok) {
-            return err({ code: applied.error.code, message: applied.error.message });
-          }
-          return ok({ rawReceipt: applied.value, evidenceReceipt: projectReceiptSummary(applied.value) });
-        },
-      });
+      return prepareNativeTransform(provider, input, projectUnit);
     },
   };
 }

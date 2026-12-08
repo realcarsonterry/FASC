@@ -3,13 +3,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApplication } from "../../../src/composition/createApplication.js";
-import { createTypeScriptProjectDetector } from "../../../src/languages/typescript/public.js";
-import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
+import {
+  createTypeScriptProjectDetector,
+  createTypeScriptStaticAnalysisProvider,
+} from "../../../src/languages/typescript/public.js";
 import {
   applyTransformPlan,
   planMoveSymbol,
   planRenameSymbol,
-} from "../../../src/modules/refactoring/public.js";
+} from "../../../src/languages/typescript/transforms/planApplier.js";
+import { openAnalysisSession } from "../../../src/modules/analysis/public.js";
 import { createSandboxManager } from "../../../src/modules/sandbox/public.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
@@ -283,10 +286,19 @@ describe("M11 real-world E2E hardening (Unicode/spaces + CRLF + node-path-readon
     const headBeforeBad = await runGit(repoDir, ["rev-parse", "HEAD"]);
     const evidenceStore = createInMemoryEvidenceStore();
     const tsDetector = createTypeScriptProjectDetector();
+    const tsProvider = createTypeScriptStaticAnalysisProvider();
     const rolledBack = await executeSafeRefactorStep(
       {
         inspectWorkspace: (input) => inspectWorkspace({ ...input, projectDetectors: [tsDetector] }),
-        openAnalysisSession,
+        openAnalysisSession: (input) =>
+          openAnalysisSession({
+            workspaceRootAbs: input.targetPath,
+            projectUnit: input.projectUnit,
+            provider: tsProvider,
+            ...(input.readonlyDependencyLookupRoots !== undefined
+              ? { readonlyDependencyLookupRoots: input.readonlyDependencyLookupRoots }
+              : {}),
+          }),
         planMoveSymbol,
         planRenameSymbol,
         applyTransformPlan: (applyInput) => {

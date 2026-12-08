@@ -2,12 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  findReferences,
-  listSymbols,
-  MAX_SYMBOL_LIST_LIMIT,
-} from "../../../src/modules/analysis/public.js";
+import { MAX_SYMBOL_LIST_LIMIT } from "../../../src/modules/analysis/public.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
+import {
+  findTsReferences as findReferences,
+  listTsSymbols as listSymbols,
+} from "../../helpers/openTsAnalysis.js";
 
 const tempDirs: string[] = [];
 
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("analysis/symbols and semantic references", () => {
-  it("lists top-level declarations across all 5 kinds with pagination and bounds enforcement", () => {
+  it("lists top-level declarations across all 5 kinds with pagination and bounds enforcement", async () => {
     const root = createTempWorkspace({
       "src/defs.ts": [
         "export interface TaxInput { amount: number; }",
@@ -60,7 +60,7 @@ describe("analysis/symbols and semantic references", () => {
       ].join("\n"),
     });
 
-    const all = listSymbols({ targetPath: root });
+    const all = await listSymbols({ targetPath: root });
     expect(all.ok).toBe(true);
     if (!all.ok) return;
 
@@ -68,34 +68,34 @@ describe("analysis/symbols and semantic references", () => {
     expect(kinds).toEqual(new Set(["function", "class", "interface", "type", "variable"]));
     expect(all.value.total).toBe(7);
 
-    const exportedOnly = listSymbols({ targetPath: root }, { exportedOnly: true });
+    const exportedOnly = await listSymbols({ targetPath: root }, { exportedOnly: true });
     expect(exportedOnly.ok).toBe(true);
     if (!exportedOnly.ok) return;
     expect(exportedOnly.value.total).toBe(6);
     expect(exportedOnly.value.items.some((item) => item.name === "privateHelper")).toBe(false);
     expect(exportedOnly.value.items.some((item) => item.name === "internalSecret")).toBe(true);
 
-    const paged = listSymbols({ targetPath: root }, { offset: 2, limit: 3 });
+    const paged = await listSymbols({ targetPath: root }, { offset: 2, limit: 3 });
     expect(paged.ok).toBe(true);
     if (!paged.ok) return;
     expect(paged.value.items).toHaveLength(3);
     expect(paged.value.hasMore).toBe(true);
     expect(paged.value.items).toEqual(all.value.items.slice(2, 5));
 
-    const badOffset = listSymbols({ targetPath: root }, { offset: -1 });
+    const badOffset = await listSymbols({ targetPath: root }, { offset: -1 });
     expect(badOffset.ok).toBe(false);
     if (!badOffset.ok) expect(badOffset.error.code).toBe("INVALID_PAGINATION");
 
-    const badLimitZero = listSymbols({ targetPath: root }, { limit: 0 });
+    const badLimitZero = await listSymbols({ targetPath: root }, { limit: 0 });
     expect(badLimitZero.ok).toBe(false);
     if (!badLimitZero.ok) expect(badLimitZero.error.code).toBe("INVALID_PAGINATION");
 
-    const badLimitMax = listSymbols({ targetPath: root }, { limit: MAX_SYMBOL_LIST_LIMIT + 1 });
+    const badLimitMax = await listSymbols({ targetPath: root }, { limit: MAX_SYMBOL_LIST_LIMIT + 1 });
     expect(badLimitMax.ok).toBe(false);
     if (!badLimitMax.ok) expect(badLimitMax.error.code).toBe("INVALID_PAGINATION");
   });
 
-  it("finds only semantic references, ignores shadowed locals/strings/comments, and classifies import/type/value/export", () => {
+  it("finds only semantic references, ignores shadowed locals/strings/comments, and classifies import/type/value/export", async () => {
     const root = createTempWorkspace({
       "src/tax.ts": [
         "export interface TaxInput { amount: number; }",
@@ -129,7 +129,7 @@ describe("analysis/symbols and semantic references", () => {
     expect(taxFile.ok).toBe(true);
     if (!taxFile.ok) return;
 
-    const listed = listSymbols({ targetPath: root }, { file: taxFile.value });
+    const listed = await listSymbols({ targetPath: root }, { file: taxFile.value });
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
 
@@ -139,7 +139,7 @@ describe("analysis/symbols and semantic references", () => {
     expect(taxInputSym).toBeDefined();
     if (computeTaxSym === undefined || taxInputSym === undefined) return;
 
-    const fnRefs = findReferences({ targetPath: root }, { symbolId: computeTaxSym.symbolId });
+    const fnRefs = await findReferences({ targetPath: root }, { symbolId: computeTaxSym.symbolId });
     expect(fnRefs.ok).toBe(true);
     if (!fnRefs.ok) return;
 
@@ -155,7 +155,7 @@ describe("analysis/symbols and semantic references", () => {
     ]);
     expect(fnRefs.value.references.every((r) => r.preview.length > 0)).toBe(true);
 
-    const typeRefs = findReferences({ targetPath: root }, { symbolId: taxInputSym.symbolId });
+    const typeRefs = await findReferences({ targetPath: root }, { symbolId: taxInputSym.symbolId });
     expect(typeRefs.ok).toBe(true);
     if (!typeRefs.ok) return;
 
