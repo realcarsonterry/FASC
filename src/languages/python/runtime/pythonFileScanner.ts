@@ -56,16 +56,28 @@ export function isPythonSourceFilePath(filePath: WorkspacePath): boolean {
   return filePath.endsWith(".py");
 }
 
-export function isPythonTestFilePath(filePath: WorkspacePath): boolean {
-  const segments = filePath.toLowerCase().split("/");
+export function isPythonTestFilePath(
+  filePath: WorkspacePath,
+  projectRoot: ProjectRootPath = ".",
+): boolean {
+  let relativePath: string = filePath;
+  if (projectRoot !== ".") {
+    const prefix = `${projectRoot}/`;
+    if (!relativePath.startsWith(prefix)) {
+      return false;
+    }
+    relativePath = relativePath.slice(prefix.length);
+  }
+  const segments = relativePath.toLowerCase().split("/");
   const baseName = segments[segments.length - 1] ?? "";
   if (!baseName.endsWith(".py")) {
     return false;
   }
-  if (segments.some((seg) => seg === "tests" || seg === "test")) {
+  const dirSegments = segments.slice(0, -1);
+  if (dirSegments.some((seg) => seg === "tests" || seg === "test")) {
     return true;
   }
-  return baseName.startsWith("test_") || baseName.endsWith("_test.py");
+  return baseName === "conftest.py" || baseName.startsWith("test_") || baseName.endsWith("_test.py");
 }
 
 export function decodeStrictUtf8(
@@ -101,6 +113,7 @@ function readStrictUtf8File(
 
 interface ScanState {
   readonly boundary: WorkspaceBoundary;
+  readonly projectRootPath: ProjectRootPath;
   readonly visitedDirs: Set<string>;
   readonly files: ScannedPythonFile[];
   readonly maxEntries: number;
@@ -155,7 +168,7 @@ function inspectAndEnqueueEntry(
   state.files.push({
     workspacePath: resolved.value.workspacePath,
     sourceText: decoded.value,
-    isTestFile: isPythonTestFilePath(resolved.value.workspacePath),
+    isTestFile: isPythonTestFilePath(resolved.value.workspacePath, state.projectRootPath),
   });
   return ok(undefined);
 }
@@ -179,6 +192,7 @@ export function scanPythonSourceFiles(
 
   const state: ScanState = {
     boundary: input.boundary,
+    projectRootPath: input.projectRootPath,
     visitedDirs: new Set([rootResult.value]),
     files: [],
     maxEntries: input.maxVisitedEntries ?? DEFAULT_MAX_VISITED_ENTRIES,

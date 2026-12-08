@@ -13,8 +13,8 @@ import {
   buildPythonModuleIndex,
   resolvePythonModuleOrParent,
   resolveRelativePythonModule,
-} from "./pythonModuleResolver.js";
-import type { PythonModuleIndex } from "./pythonModuleResolver.js";
+} from "../runtime/pythonModuleResolver.js";
+import type { PythonModuleIndex } from "../runtime/pythonModuleResolver.js";
 
 export interface ParsedPythonImportRecord {
   readonly fromFile: WorkspacePath;

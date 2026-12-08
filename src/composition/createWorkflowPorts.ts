@@ -61,6 +61,21 @@ function createRegistrySessionOpener(registry: LanguageRegistry) {
   };
 }
 
+function createLanguagePortAccessors(registry: LanguageRegistry) {
+  return {
+    getLanguageCapabilities: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.capabilities ?? null,
+    getNativeTransformProvider: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.nativeTransform ?? null,
+    getSyntaxSupport: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.syntaxAndPatch ?? null,
+    getVerificationProvider: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.verification ?? null,
+    getWorktreeDependencyProvider: (languageId: ProjectUnitDescriptor["language"]) =>
+      registry.getAdapter(languageId)?.worktreeDependency ?? null,
+  };
+}
+
 export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkflowPorts {
   const { registry, sandboxManager, evidenceStore } = input;
   const adapters = registry.listAdapters();
@@ -71,15 +86,11 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
   const inspectWs = (req: InspectWorkspaceInput) =>
     inspectWorkspace({ ...req, projectDetectors: req.projectDetectors ?? projectDetectors });
   const openSession = createRegistrySessionOpener(registry);
-  const getLanguageCapabilities = (languageId: ProjectUnitDescriptor["language"]) =>
-    registry.getAdapter(languageId)?.capabilities ?? null;
-  const getNativeTransformProvider = (languageId: ProjectUnitDescriptor["language"]) =>
-    registry.getAdapter(languageId)?.nativeTransform ?? null;
-  const getSyntaxSupport = (languageId: ProjectUnitDescriptor["language"]) =>
-    registry.getAdapter(languageId)?.syntaxAndPatch ?? null;
-  const getVerificationProvider = (languageId: ProjectUnitDescriptor["language"]) =>
-    registry.getAdapter(languageId)?.verification ?? null;
-  const processRunner = { run: (request: Parameters<typeof runControlledPackageOrProcess>[0]) => runControlledPackageOrProcess(request) };
+  const langAccessors = createLanguagePortAccessors(registry);
+  const processRunner = {
+    run: (request: Parameters<typeof runControlledPackageOrProcess>[0]) =>
+      runControlledPackageOrProcess(request),
+  };
 
   return {
     analyzePorts: {
@@ -102,18 +113,15 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       inspectWorkspace: inspectWs,
       openAnalysisSession: openSession,
       runVerificationPipeline,
-      getLanguageCapabilities,
-      getVerificationProvider,
+      getLanguageCapabilities: langAccessors.getLanguageCapabilities,
+      getVerificationProvider: langAccessors.getVerificationProvider,
       processRunner,
       fallbackEmptyToTsconfigNotFound,
     },
     safeRefactorPorts: {
       inspectWorkspace: inspectWs,
       openAnalysisSession: openSession,
-      getLanguageCapabilities,
-      getNativeTransformProvider,
-      getSyntaxSupport,
-      getVerificationProvider,
+      ...langAccessors,
       planVerifiedPatch,
       applyVerifiedPatch,
       sandboxManager,

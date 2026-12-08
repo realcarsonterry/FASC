@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import type {
+  ProjectUnitDescriptor,
+  WorktreeDependencyContextSummary,
+} from "../../languages/contracts/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { ApprovalVerificationSummary } from "../evidence/index.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
@@ -33,12 +36,14 @@ function buildCandidateInput(
   projectUnit: ProjectUnitDescriptor,
   execution: PreparedChangeExecution,
   baseline: BaselineEvidence,
+  languageDependencyContext?: WorktreeDependencyContextSummary,
 ): RunCandidateInput {
   return {
     transaction: tx,
     projectUnit,
     execution,
     baseline,
+    ...(languageDependencyContext !== undefined ? { languageDependencyContext } : {}),
     ...(input.requireFullToolchain !== undefined
       ? { requireFullToolchain: input.requireFullToolchain }
       : {}),
@@ -108,11 +113,13 @@ async function executeCandidateAndFinalize(params: {
   readonly approvals: readonly ApprovalVerificationSummary[];
   readonly baseline: BaselineEvidence;
   readonly baseLimitations: readonly string[];
+  readonly languageDependencyContext?: WorktreeDependencyContextSummary;
 }): Promise<SafeRefactorOutcome> {
   const { ports, meta, tx, execution } = params;
   const baseLimits = [
     ...params.baseLimitations,
     ...tx.dependencyContext.limitations,
+    ...(params.languageDependencyContext?.limitations ?? []),
     ...(execution.step.extraLimitations ?? []),
   ];
   const candidateInput = buildCandidateInput(
@@ -121,6 +128,7 @@ async function executeCandidateAndFinalize(params: {
     params.projectUnit,
     execution,
     params.baseline,
+    params.languageDependencyContext,
   );
 
   const candidate = await runCandidateSafely(ports, candidateInput, meta.cleanupDiagnostics);
@@ -189,6 +197,19 @@ async function beginAndRunTransaction(
     });
   }
 
+  const langDepProvider = ports.getWorktreeDependencyProvider?.(preflight.projectUnit.language) ?? null;
+  let languageDependencyContext: WorktreeDependencyContextSummary | undefined;
+  if (langDepProvider !== null) {
+    const resolvedLangDep = await langDepProvider.resolveDependencyContext({
+      strategy: "readonly-fallback",
+      canonicalRepoRootAbs: meta.input.targetPath,
+      projectUnit: preflight.projectUnit,
+    });
+    if (resolvedLangDep.ok) {
+      languageDependencyContext = resolvedLangDep.value;
+    }
+  }
+
   return executeCandidateAndFinalize({
     ports,
     meta,
@@ -199,6 +220,7 @@ async function beginAndRunTransaction(
     approvals: preflight.approvals,
     baseline,
     baseLimitations: preflight.limitations,
+    ...(languageDependencyContext !== undefined ? { languageDependencyContext } : {}),
   });
 }
 

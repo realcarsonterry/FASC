@@ -28,27 +28,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Clean and run full verification gates
-        run: npm run clean && npm run check
+      - name: Clean, run full verification gates, and enforce coverage thresholds
+        run: npm run clean && npm run check && npm run test:coverage
 
-      - name: Enforce test coverage thresholds (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: npm run test:coverage
-
-      - name: Smoke test built CLI artifacts
+      - name: Smoke test built CLI artifacts (TypeScript & Python)
         shell: bash
         env:
           FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-state
         run: |
+          # TypeScript fixture smoke
           node dist/composition/cliEntry.js doctor fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js analyze fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js plan fixtures/messy-monolith --json > /dev/null
           node dist/composition/cliEntry.js slice fixtures/messy-monolith --file src/godService.ts --json > /dev/null
+          # Python fixture smoke
+          node dist/composition/cliEntry.js doctor fixtures/messy-python-monolith --json > /dev/null
+          node dist/composition/cliEntry.js analyze fixtures/messy-python-monolith --json > /dev/null
+          node dist/composition/cliEntry.js plan fixtures/messy-python-monolith --json > /dev/null
+          node dist/composition/cliEntry.js slice fixtures/messy-python-monolith --file src/messy_app/billing.py --json > /dev/null
+          # Sandbox & setup dry-run smoke
           node dist/composition/cliEntry.js sandbox status . --tsconfig tsconfig.build.json --json > /dev/null
           node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null
           test ! -e "${RUNNER_TEMP}/ci-smoke-mcp.json"
 
-      - name: Smoke test built MCP stdio server
+      - name: Smoke test built MCP stdio server (TypeScript & Python)
         shell: bash
         env:
           FASC_STATE_DIR: ${{ runner.temp }}/ci-smoke-mcp-state
@@ -63,7 +66,7 @@ jobs:
               cwd: process.cwd(),
               stderr: "pipe",
             });
-            const client = new Client({ name: "ci-smoke", version: "1.0.0" });
+            const client = new Client({ name: "ci-smoke", version: "2.0.0" });
             await client.connect(transport);
             try {
               const tools = await client.listTools();
@@ -85,19 +88,21 @@ jobs:
               if (JSON.stringify(names) !== JSON.stringify(expected)) {
                 throw new Error(`Unexpected MCP tools: ${JSON.stringify(names)}`);
               }
-              const res = await client.callTool({
-                name: "open_workspace",
-                arguments: { workspacePath: "fixtures/messy-monolith" },
-              });
-              if (res.isError) {
-                throw new Error(`open_workspace failed: ${JSON.stringify(res)}`);
+              for (const ws of ["fixtures/messy-monolith", "fixtures/messy-python-monolith"]) {
+                const res = await client.callTool({
+                  name: "open_workspace",
+                  arguments: { workspacePath: ws },
+                });
+                if (res.isError) {
+                  throw new Error(`open_workspace failed for ${ws}: ${JSON.stringify(res)}`);
+                }
               }
             } finally {
               await client.close();
             }
           '
 
-      - name: Verify npm pack manifest excludes tests, fixtures, and internal playbooks
+      - name: Verify npm pack manifest bundles WASM cleanly and excludes tests/fixtures/scripts
         shell: bash
         run: |
           node --input-type=module -e '
@@ -113,6 +118,7 @@ jobs:
               (p) =>
                 p.startsWith("tests/") ||
                 p.startsWith("fixtures/") ||
+                p.startsWith("scripts/") ||
                 p.includes("DEVELOPMENT_PLAYBOOK") ||
                 p.startsWith(".git/") ||
                 p.startsWith(".env")
@@ -120,8 +126,15 @@ jobs:
             if (forbidden.length > 0) {
               throw new Error(`Forbidden files in npm pack: ${JSON.stringify(forbidden)}`);
             }
-            if (!paths.includes("dist/composition/cliEntry.js") || !paths.includes("dist/composition/mcpEntry.js")) {
-              throw new Error("Missing built CLI/MCP entrypoints in npm pack output.");
+            const required = [
+              "dist/composition/cliEntry.js",
+              "dist/composition/mcpEntry.js",
+              "dist/platform/treesitter/wasm/tree-sitter-python.wasm",
+            ];
+            for (const req of required) {
+              if (!paths.includes(req)) {
+                throw new Error(`Missing required artifact in npm pack: ${req}`);
+              }
             }
-            console.log(`npm pack verified: ${paths.length} files clean.`);
+            console.log(`npm pack verified: ${paths.length} files clean (including tree-sitter-python.wasm).`);
           '

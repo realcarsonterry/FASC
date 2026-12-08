@@ -6,17 +6,22 @@ import type {
 } from "../contracts/public.js";
 import { createPythonStaticAnalysisProvider } from "./analysis/pythonAnalysisSession.js";
 import { createPythonProjectDetector } from "./detector/pythonProjectDetector.js";
+import { createPythonPatchSupport } from "./patchSupport/pythonPatchSupport.js";
 import { PYTHON_LANGUAGE_ID } from "./runtime/pythonConfigParser.js";
 import {
-  createPythonPhase4PatchSupport,
-  createPythonPhase4VerificationSupport,
-} from "./runtime/pythonPhase4StubPorts.js";
+  PYTHON_PUBLIC_API_LIMITATION,
+  capturePythonPublicApiSnapshot,
+} from "./verification/pythonPublicApi.js";
+import { createPythonWorktreeDependencyProvider } from "./verification/pythonTestRunner.js";
+import type { PythonProcessRunner } from "./verification/pythonToolchainProbe.js";
+import { createPythonVerificationSupport } from "./verification/pythonVerificationSupport.js";
+import type { PythonVerificationSupportOptions } from "./verification/pythonVerificationSupport.js";
 
 export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
   languageId: PYTHON_LANGUAGE_ID,
   displayName: "Python",
   graphGranularity: "file",
-  typecheckSource: "none",
+  typecheckSource: "external_toolchain",
   capabilities: {
     dependency_graph: {
       id: "dependency_graph",
@@ -36,9 +41,8 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     verified_patch: {
       id: "verified_patch",
-      status: "unsupported",
+      status: "supported",
       executionTier: "tier0_static",
-      notes: "Python write-time syntax validation is scheduled for P5/M19B.",
     },
     native_move_symbol: {
       id: "native_move_symbol",
@@ -52,15 +56,15 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     gate_typecheck: {
       id: "gate_typecheck",
-      status: "unsupported",
+      status: "requires_toolchain",
       executionTier: "tier1_exec",
-      notes: "External Pyright/Mypy typecheck integration is scheduled for P5/M19B.",
+      requiredTools: ["pyright", "mypy"],
     },
     gate_public_api: {
       id: "gate_public_api",
-      status: "unsupported",
+      status: "supported",
       executionTier: "tier0_static",
-      notes: "Python public API snapshot comparison is scheduled for P5/M19B.",
+      notes: PYTHON_PUBLIC_API_LIMITATION,
     },
     gate_architecture_fitness: {
       id: "gate_architecture_fitness",
@@ -69,15 +73,16 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     gate_project_tests: {
       id: "gate_project_tests",
-      status: "unsupported",
+      status: "requires_toolchain",
       executionTier: "tier1_exec",
-      notes: "External Pytest/Unittest execution is scheduled for P5/M19B.",
+      requiredTools: ["pytest", "python"],
     },
   },
 };
 
 export interface PythonLanguageAdapterOptions {
   readonly treeSitterRuntime?: TreeSitterRuntime;
+  readonly verification?: PythonVerificationSupportOptions;
 }
 
 export function createPythonLanguageAdapter(
@@ -88,16 +93,23 @@ export function createPythonLanguageAdapter(
     languageId: PYTHON_LANGUAGE_ID,
     capabilities: PYTHON_CAPABILITY_MATRIX,
     detector: createPythonProjectDetector(),
-    analysis: createPythonStaticAnalysisProvider(runtime),
-    syntaxAndPatch: createPythonPhase4PatchSupport(),
-    verification: createPythonPhase4VerificationSupport(),
-    worktreeDependency: null,
+    analysis: createPythonStaticAnalysisProvider(runtime, {
+      capturePublicApi: capturePythonPublicApiSnapshot,
+    }),
+    syntaxAndPatch: createPythonPatchSupport(runtime),
+    verification: createPythonVerificationSupport(options?.verification),
+    worktreeDependency: createPythonWorktreeDependencyProvider(options?.verification?.platform),
     nativeTransform: null,
   };
 }
 
 export {
   PYTHON_LANGUAGE_ID,
+  PYTHON_PUBLIC_API_LIMITATION,
+  createPythonPatchSupport,
   createPythonProjectDetector,
   createPythonStaticAnalysisProvider,
+  createPythonVerificationSupport,
+  createPythonWorktreeDependencyProvider,
 };
+export type { PythonProcessRunner, PythonVerificationSupportOptions };

@@ -1,4 +1,4 @@
-import { Node, SyntaxKind } from "ts-morph";
+import { Node, SyntaxKind, ts } from "ts-morph";
 import type { CallExpression, NewExpression, SourceFile } from "ts-morph";
 import type {
   UnifiedResidualUnknown,
@@ -130,6 +130,19 @@ function inspectNewExpression(
   });
 }
 
+function isResolvedExternalLibrary(sourceFile: SourceFile, specifier: string): boolean {
+  if (specifier.startsWith(".") || specifier.startsWith("/")) {
+    return false;
+  }
+  const resolved = ts.resolveModuleName(
+    specifier,
+    sourceFile.getFilePath(),
+    sourceFile.getProject().getCompilerOptions(),
+    ts.sys,
+  );
+  return resolved.resolvedModule?.isExternalLibraryImport === true;
+}
+
 function inspectUnresolvedImports(
   file: WorkspacePath,
   sourceFile: SourceFile,
@@ -137,7 +150,11 @@ function inspectUnresolvedImports(
 ): void {
   for (const declaration of sourceFile.getImportDeclarations()) {
     const specifier = declaration.getModuleSpecifierValue();
-    if (!specifier.startsWith("node:") && declaration.getModuleSpecifierSourceFile() === undefined) {
+    if (
+      !specifier.startsWith("node:") &&
+      declaration.getModuleSpecifierSourceFile() === undefined &&
+      !isResolvedExternalLibrary(sourceFile, specifier)
+    ) {
       findings.push({
         category: "unresolved_import",
         rawCategory: "unresolved_import",
@@ -157,7 +174,8 @@ function inspectUnresolvedImports(
     if (
       specifier !== undefined &&
       !specifier.startsWith("node:") &&
-      declaration.getModuleSpecifierSourceFile() === undefined
+      declaration.getModuleSpecifierSourceFile() === undefined &&
+      !isResolvedExternalLibrary(sourceFile, specifier)
     ) {
       findings.push({
         category: "unresolved_import",

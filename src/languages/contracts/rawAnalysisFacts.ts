@@ -153,6 +153,7 @@ export interface ProjectTestCommandSpec {
   readonly display: string;
   readonly cwdAbs: string;
   readonly runnerLabel: string;
+  readonly envOverrides?: Readonly<Record<string, string>>;
   readonly extraAllowedEnvKeys?: readonly string[];
 }
 

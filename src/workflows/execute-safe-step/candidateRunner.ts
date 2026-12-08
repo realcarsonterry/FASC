@@ -3,6 +3,7 @@ import type {
   ProjectUnitDescriptor,
   RuntimeToolchainAvailability,
   VerificationProviderPort,
+  WorktreeDependencyContextSummary,
 } from "../../languages/contracts/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type {
@@ -36,6 +37,7 @@ export interface RunCandidateInput {
   readonly projectUnit: ProjectUnitDescriptor;
   readonly execution: PreparedChangeExecution;
   readonly baseline: BaselineEvidence;
+  readonly languageDependencyContext?: WorktreeDependencyContextSummary;
   readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
@@ -154,9 +156,9 @@ function buildCandidateDiagnosticsProvider(params: {
   readonly capabilityMatrix: LanguageCapabilityMatrix | null;
   readonly verificationProvider: VerificationProviderPort | null;
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
 }): TypeDiagnosticsProviderPort {
-  const { input, candidateSession, capabilityMatrix, verificationProvider, runtimeAvailability } =
-    params;
+  const { input, candidateSession, capabilityMatrix, verificationProvider, runtimeAvailability, mergedEnvOverrides } = params;
   if (
     capabilityMatrix?.typecheckSource === "external_toolchain" &&
     verificationProvider !== null
@@ -165,16 +167,13 @@ function buildCandidateDiagnosticsProvider(params: {
       collectBaseline: () => input.baseline.diagnostics,
       async collectCandidate() {
         if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
-          return err({
-            code: "TOOL_NOT_AVAILABLE",
-            message: runtimeAvailability.typecheck.detail,
-          });
+          return err({ code: "TOOL_NOT_AVAILABLE", message: runtimeAvailability.typecheck.detail });
         }
         const collected = await verificationProvider.collectTypeDiagnostics({
           workspaceRootAbs: input.transaction.worktreePath,
           projectRootAbs: input.transaction.worktreePath,
           projectUnit: input.projectUnit,
-          envOverrides: input.transaction.dependencyContext.envOverrides,
+          envOverrides: mergedEnvOverrides,
           timeoutMs: DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS,
           ...(input.signal !== undefined ? { signal: input.signal } : {}),
         });
@@ -195,10 +194,16 @@ function resolveCandidateTestCommandPort(
   ports: ExecuteSafeRefactorPorts,
   verificationProvider: VerificationProviderPort | null,
   projectUnit: ProjectUnitDescriptor,
+  readonlyLookupRoots: readonly string[],
 ): ProjectTestCommandResolverPort | undefined {
   if (verificationProvider !== null) {
     return ({ workspaceRootAbs, projectRootAbs }) =>
-      verificationProvider.resolveTestCommand({ workspaceRootAbs, projectRootAbs, projectUnit });
+      verificationProvider.resolveTestCommand({
+        workspaceRootAbs,
+        projectRootAbs,
+        projectUnit,
+        ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
+      });
   }
   return ports.testCommandResolver;
 }
@@ -210,27 +215,20 @@ function buildCandidatePipelineInput(params: {
   readonly capabilityMatrix: LanguageCapabilityMatrix | null;
   readonly verificationProvider: VerificationProviderPort | null;
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly readonlyLookupRoots: readonly string[];
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
 }) {
-  const { ports, candidateSession, input, capabilityMatrix, verificationProvider, runtimeAvailability } =
-    params;
-  const testCommandResolver = resolveCandidateTestCommandPort(
-    ports,
-    verificationProvider,
-    input.projectUnit,
-  );
+  const { ports, candidateSession, input, capabilityMatrix, verificationProvider, runtimeAvailability, readonlyLookupRoots, mergedEnvOverrides } = params;
+  const testCommandResolver = resolveCandidateTestCommandPort(ports, verificationProvider, input.projectUnit, readonlyLookupRoots);
   return {
     workspacePath: input.transaction.worktreePath,
     projectRootPath: input.projectUnit.rootPath,
     policy: buildEffectiveVerificationPolicy(ports, input),
     ...(capabilityMatrix !== null ? { capabilityMatrix } : {}),
-    ...(runtimeAvailability !== undefined
-      ? { runtimeToolchainAvailability: runtimeAvailability }
-      : {}),
+    ...(runtimeAvailability !== undefined ? { runtimeToolchainAvailability: runtimeAvailability } : {}),
     policyResolutionOptions: {
       mode: input.execution.step.fitnessContext?.mode ?? ("refactor" as const),
-      ...(input.requireFullToolchain !== undefined
-        ? { requireFullToolchain: input.requireFullToolchain }
-        : {}),
+      ...(input.requireFullToolchain !== undefined ? { requireFullToolchain: input.requireFullToolchain } : {}),
     },
     typeDiagnosticsProvider: buildCandidateDiagnosticsProvider({
       input,
@@ -238,6 +236,7 @@ function buildCandidatePipelineInput(params: {
       capabilityMatrix,
       verificationProvider,
       runtimeAvailability,
+      mergedEnvOverrides,
     }),
     publicApiProvider: {
       captureBaseline: () => input.baseline.publicApi,
@@ -250,15 +249,14 @@ function buildCandidatePipelineInput(params: {
       captureBaseline: () => ok(input.baseline.architectureFitness),
       captureCandidate: () => candidateSession.captureArchitectureFitness(),
     } satisfies ArchitectureFitnessProviderPort,
-    envOverrides: input.transaction.dependencyContext.envOverrides,
+    envOverrides: mergedEnvOverrides,
     additionalLimitations: [
       ...input.transaction.dependencyContext.limitations,
+      ...(input.languageDependencyContext?.limitations ?? []),
       ...(input.execution.step.extraLimitations ?? []),
     ],
     ...(testCommandResolver !== undefined ? { testCommandResolver } : {}),
-    ...(input.executionAuthorization !== undefined
-      ? { authorization: input.executionAuthorization }
-      : {}),
+    ...(input.executionAuthorization !== undefined ? { authorization: input.executionAuthorization } : {}),
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
     ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
   };
@@ -272,13 +270,21 @@ async function verifyWithCandidateSession(
 ): Promise<VerificationReport> {
   try {
     const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
-    const verificationProvider =
-      ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
+    const verificationProvider = ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
+    const readonlyLookupRoots = [
+      ...input.transaction.dependencyContext.readonlyDependencyLookupRoots,
+      ...(input.languageDependencyContext?.readonlyLookupRoots ?? []),
+    ];
+    const mergedEnvOverrides: Record<string, string> = {
+      ...input.transaction.dependencyContext.envOverrides,
+      ...(input.languageDependencyContext?.envOverrides ?? {}),
+    };
     const runtimeAvailability =
       verificationProvider !== null
         ? await verificationProvider.probeToolchain({
             projectRootAbs: input.transaction.worktreePath,
             projectUnit: input.projectUnit,
+            ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
           })
         : undefined;
 
@@ -290,6 +296,8 @@ async function verifyWithCandidateSession(
         capabilityMatrix,
         verificationProvider,
         runtimeAvailability,
+        readonlyLookupRoots,
+        mergedEnvOverrides,
       }),
     );
   } finally {
@@ -317,12 +325,7 @@ export async function runCandidateInWorktree(
 
   const installResult = await runWorktreeDependencyInstall(ports, input);
   if (!installResult.ok) {
-    return {
-      ok: false,
-      rawReceipt: null,
-      evidenceReceipt: null,
-      failure: installResult.error,
-    };
+    return { ok: false, rawReceipt: null, evidenceReceipt: null, failure: installResult.error };
   }
 
   const lookupRoots = input.transaction.dependencyContext.readonlyDependencyLookupRoots;
@@ -331,12 +334,7 @@ export async function runCandidateInWorktree(
     lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : undefined,
   );
   if (!applyResult.ok) {
-    return {
-      ok: false,
-      rawReceipt: null,
-      evidenceReceipt: null,
-      failure: applyResult.error,
-    };
+    return { ok: false, rawReceipt: null, evidenceReceipt: null, failure: applyResult.error };
   }
 
   const { rawReceipt, evidenceReceipt } = applyResult.value;
@@ -354,11 +352,6 @@ export async function runCandidateInWorktree(
     };
   }
 
-  const gateReport = await verifyWithCandidateSession(
-    ports,
-    openedCandidate.value,
-    input,
-    cleanupDiagnostics,
-  );
+  const gateReport = await verifyWithCandidateSession(ports, openedCandidate.value, input, cleanupDiagnostics);
   return { ok: true, rawReceipt, evidenceReceipt, gateReport };
 }

@@ -106,6 +106,9 @@ function evaluateSingleGateRule(params: {
     : params.baseRule;
 
   if (params.entry.status === "supported") {
+    if (params.entry.notes !== undefined && params.entry.notes.trim().length > 0) {
+      params.limitations.push(params.entry.notes);
+    }
     return effectiveBase;
   }
 

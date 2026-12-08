@@ -56,6 +56,12 @@ export default defineConfig({
           branches: 70,
           functions: 85,
         },
+        "src/languages/python/**": {
+          lines: 78,
+          statements: 78,
+          branches: 65,
+          functions: 85,
+        },
       },
     },
   },

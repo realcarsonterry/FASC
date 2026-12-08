@@ -2,6 +2,7 @@ import type { TreeSitterRuntime } from "../../../platform/treesitter/index.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type {
+  CaptureUnifiedPublicApiInput,
   ExtractSliceFactsInput,
   FindRawReferencesInput,
   LanguageAnalysisFactsSession,
@@ -11,6 +12,7 @@ import type {
   RawAnalyzedFileFact,
   RawProjectAnalysisFacts,
   StaticAnalysisProviderPort,
+  UnifiedPublicApiSnapshot,
 } from "../../contracts/public.js";
 import { PYTHON_LANGUAGE_ID } from "../runtime/pythonConfigParser.js";
 import { openPythonProjectContext } from "../runtime/pythonProjectContext.js";
@@ -30,10 +32,20 @@ import { discoverPythonRelatedTestsByFile } from "./pythonTestDiscovery.js";
 import { scanPythonProjectUnknowns } from "./pythonUnknownScanner.js";
 
 const PYTHON_L1_LIMITATIONS: readonly string[] = [
-  "Python L1 static analysis uses zero-execution Tree-sitter WASM AST parsing and does not invoke a Python interpreter, Pyright/Mypy, or Pytest.",
+  "Python L1 static analysis uses zero-execution Tree-sitter WASM AST parsing and does not invoke a Python interpreter during read-only analysis.",
   "Symbol reference resolution in L1 is AST/import-based (partial) and does not perform dynamic duck-typing or runtime metaprogramming inference.",
+  "Python Public API snapshot is based on static Tree-sitter AST signatures (__all__ or top-level non-_ exports) and does not resolve runtime dynamic assignments or type-alias reduction.",
   "Files inside ignored environments and caches (.venv, venv, __pycache__, .mypy_cache, .pytest_cache, build, dist, *.egg-info) are excluded.",
 ];
+
+export type PythonPublicApiCaptureFn = (
+  context: PythonProjectContext,
+  input?: CaptureUnifiedPublicApiInput,
+) => Result<UnifiedPublicApiSnapshot, LanguagePortError>;
+
+export interface PythonStaticAnalysisProviderOptions {
+  readonly capturePublicApi?: PythonPublicApiCaptureFn;
+}
 
 interface CachedPythonFacts {
   readonly rawFacts: RawProjectAnalysisFacts;
@@ -73,6 +85,7 @@ function collectPythonFacts(context: PythonProjectContext): CachedPythonFacts {
 
 function createPythonAnalysisFactsSession(
   context: PythonProjectContext,
+  capturePublicApiFn?: PythonPublicApiCaptureFn,
 ): LanguageAnalysisFactsSession {
   let cached: CachedPythonFacts | null = null;
   let disposed = false;
@@ -125,15 +138,18 @@ function createPythonAnalysisFactsSession(
       );
     },
 
-    async capturePublicApi() {
+    async capturePublicApi(input?: CaptureUnifiedPublicApiInput) {
       ensureOpen();
-      return Promise.resolve(
-        err({
-          code: "ANALYSIS_FAILED",
-          languageId: PYTHON_LANGUAGE_ID,
-          message: "Python public API snapshot capture is unsupported in P4/M19A (planned for P5/M19B).",
-        }),
-      );
+      if (capturePublicApiFn === undefined) {
+        return Promise.resolve(
+          err({
+            code: "ANALYSIS_FAILED",
+            languageId: PYTHON_LANGUAGE_ID,
+            message: "Python Public API snapshot provider was not wired into this session.",
+          }),
+        );
+      }
+      return Promise.resolve(capturePublicApiFn(context, input));
     },
 
     async dispose(): Promise<void> {
@@ -148,6 +164,7 @@ function createPythonAnalysisFactsSession(
 
 export function createPythonStaticAnalysisProvider(
   runtime: TreeSitterRuntime,
+  options?: PythonStaticAnalysisProviderOptions,
 ): StaticAnalysisProviderPort {
   return {
     languageId: PYTHON_LANGUAGE_ID,
@@ -170,7 +187,7 @@ export function createPythonStaticAnalysisProvider(
           message: contextResult.error.message,
         });
       }
-      return ok(createPythonAnalysisFactsSession(contextResult.value));
+      return ok(createPythonAnalysisFactsSession(contextResult.value, options?.capturePublicApi));
     },
   };
 }

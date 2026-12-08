@@ -109,17 +109,34 @@ function classifyProcessOutcome(output: ControlledProcessResult): {
   return { status: "failed", reasonCode: "TEST_EXIT_NON_ZERO", summary: `Project tests failed with exit code ${String(output.exitCode ?? "null")} in ${ms}.` };
 }
 
+function mergeGateEnvOverrides(
+  specEnv: Readonly<Record<string, string>> | undefined,
+  inputEnv: Readonly<Record<string, string>> | undefined,
+): Record<string, string> {
+  const merged: Record<string, string> = {
+    CI: "true",
+    NO_COLOR: "1",
+    ...(specEnv ?? {}),
+    ...(inputEnv ?? {}),
+  };
+  const specPy = specEnv?.PYTHONPATH?.trim() ?? "";
+  const inputPy = inputEnv?.PYTHONPATH?.trim() ?? "";
+  if (specPy.length > 0 && inputPy.length > 0) {
+    const combined = [...specPy.split(path.delimiter), ...inputPy.split(path.delimiter)]
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    merged.PYTHONPATH = [...new Set(combined)].join(path.delimiter);
+  }
+  return merged;
+}
+
 async function executeAuthorizedTests(
   input: ProjectTestGateInput,
   sanitizeRoots: readonly string[],
   spec: ProjectTestCommandSpec,
   startedAt: number,
 ): Promise<VerificationGateReport> {
-  const mergedEnvOverrides: Record<string, string> = {
-    CI: "true",
-    NO_COLOR: "1",
-    ...(input.envOverrides ?? {}),
-  };
+  const mergedEnvOverrides = mergeGateEnvOverrides(spec.envOverrides, input.envOverrides);
   const allowedEnvKeys = [
     ...new Set([...getMinimalAllowedEnvKeys(), ...(spec.extraAllowedEnvKeys ?? [])]),
   ];

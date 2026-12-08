@@ -91,11 +91,15 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
 
     const pyMatrix = doctor.value.capabilities?.find((m) => m.languageId === "python");
     expect(pyMatrix).toEqual(PYTHON_CAPABILITY_MATRIX);
+    expect(pyMatrix?.typecheckSource).toBe("external_toolchain");
     expect(pyMatrix?.capabilities.symbols_and_references.status).toBe("partial");
-    expect(pyMatrix?.capabilities.verified_patch.status).toBe("unsupported");
-    expect(pyMatrix?.capabilities.gate_typecheck.status).toBe("unsupported");
-    expect(pyMatrix?.capabilities.gate_public_api.status).toBe("unsupported");
-    expect(pyMatrix?.capabilities.gate_project_tests.status).toBe("unsupported");
+    expect(pyMatrix?.capabilities.verified_patch.status).toBe("supported");
+    expect(pyMatrix?.capabilities.gate_typecheck.status).toBe("requires_toolchain");
+    expect(pyMatrix?.capabilities.gate_public_api.status).toBe("supported");
+    expect(pyMatrix?.capabilities.gate_architecture_fitness.status).toBe("supported");
+    expect(pyMatrix?.capabilities.gate_project_tests.status).toBe("requires_toolchain");
+    expect(pyMatrix?.capabilities.native_move_symbol.status).toBe("unsupported");
+    expect(pyMatrix?.capabilities.native_rename_symbol.status).toBe("unsupported");
 
     const analyzed = await app.analyzeWorkspace({ targetPath: MESSY_PYTHON_DIR });
     expect(analyzed.ok).toBe(true);
@@ -311,12 +315,16 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
       }
     }
 
-    // 5. Phase 4 stub ports fail closed honestly
+    // 5. Phase 5 write-time syntax verification accepts valid Python and rejects syntax errors
     const pyAdapter = createPythonLanguageAdapter();
-    const syntaxCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
-      { file: "app.py" as never, content: "x = 1\n" },
+    const validCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
+      { file: "app.py" as never, content: "def ok() -> int:\n    return 1\n" },
     ]);
-    expect(syntaxCheck.ok).toBe(false);
+    expect(validCheck.ok).toBe(true);
+    const brokenCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
+      { file: "app.py" as never, content: "def broken(\n    return 1\n" },
+    ]);
+    expect(brokenCheck.ok).toBe(false);
   });
 
   it("runs compiled dist/ CLI and MCP smoke tests against messy-python-monolith from an external cwd", async () => {

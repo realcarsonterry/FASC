@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ProjectRootPath } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import type { PythonProjectContext } from "../runtime/pythonProjectContext.js";
+import type { PythonProjectContext } from "./pythonProjectContext.js";
 
 export interface PythonModuleIndex {
   readonly moduleToFile: ReadonlyMap<string, WorkspacePath>;

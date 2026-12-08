@@ -150,6 +150,7 @@ export interface RuntimeToolchainAvailability {
 export interface ProbeToolchainInput {
   readonly projectRootAbs: string;
   readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyLookupRoots?: readonly string[];
 }
 
 export interface CollectTypeDiagnosticsInput {
@@ -165,6 +166,7 @@ export interface ResolveTestCommandInput {
   readonly workspaceRootAbs: string;
   readonly projectRootAbs: string;
   readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyLookupRoots?: readonly string[];
 }
 
 export interface VerificationProviderPort {

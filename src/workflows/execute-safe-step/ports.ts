@@ -11,6 +11,7 @@ import type {
   SyntaxAndPatchSupportPort,
   TransformReceipt,
   VerificationProviderPort,
+  WorktreeDependencyProviderPort,
 } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
@@ -160,6 +161,7 @@ export interface ExecuteSafeRefactorPorts {
   getNativeTransformProvider?(languageId: LanguageId): NativeTransformProviderPort | null;
   getSyntaxSupport?(languageId: LanguageId): SyntaxAndPatchSupportPort | null;
   getVerificationProvider?(languageId: LanguageId): VerificationProviderPort | null;
+  getWorktreeDependencyProvider?(languageId: LanguageId): WorktreeDependencyProviderPort | null;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
   planMoveSymbol?(
     input: PlanMoveSymbolInput,

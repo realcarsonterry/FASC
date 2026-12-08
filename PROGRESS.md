@@ -30,6 +30,44 @@
 | M17B | P2：零过渡债切净 Core 4 模块 + 建立 `src/languages/typescript/` 基础 4 端口 | 已完成 | 243 模块 0 架构违规、262 项测试（+11 项新增跨语言/双路径/能力策略测试，既有全部用例零削弱全绿）、`projectTestGate.ts` 329 → 225 有效行、`verificationTypes.ts` → 241 有效行、`patchApplier.ts` 279 → 251 有效行、全部新建/改造生产文件 ≤ 258 有效行、`modules/patching` 零依赖 `platform/ts-project`、`npm run clean && npm run check && npm run test:coverage`（全局 82.23% 行 / `capabilityPolicy.ts` 97.36% 行）全绿 |
 | M18 | P3：`analysis` 事实与算法彻底分离 + `refactoring` 去空壳收敛 + 全链路异步化 + 异步 `FakeLanguageAdapter` E2E 验收 | 已完成 | 245 模块 0 架构违规（启用 `no-ts-morph-outside-ts-language`，全仓除 `src/languages/typescript/` 外零 `ts-morph`/`typescript` 导入）、62 文件 267 项测试全绿（+5 项新增测试，既有 262 项零削弱断言）、删除 `src/modules/refactoring/` 与 `src/platform/ts-project/`、覆盖率门槛平移至 `src/languages/typescript/transforms/**`（84.36% 行 / 74.16% 分支 / 96.59% 函数）、`createApplication.ts` 150 行、全量 `npm run clean && npm run check && npm run test:coverage`（全局 82.62% 行 / 90.28% 函数）全绿 |
 | M19A | P4：纯 JS/WASM Tree-sitter 底座 + Python L1 只读事实分析闭环（零修改 `src/modules/`） | 已完成 | 268 模块 0 架构违规（`git diff --stat src/modules/` 严格为空）、64 文件 276 项测试全绿（+9 项新增测试，含 `messy-python-monolith` 全链路分析、5 类逃生舱 docstring/字符串零误报、负向矩阵与外部 `cwd` 编译产物 CLI/MCP 冒烟）、全部新增生产文件 ≤ 234 有效行、`npm pack --dry-run --json` 精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 且零泄漏、`npm run clean && npm run check && npm run test:coverage`（全局 83.17% 行 / 90.43% 函数、`platform/treesitter` 83.12% 行、`languages/python/analysis` 88.94% 行）全绿 |
+| M19B | P5：Python 控制平面安全重构闭环 + L2 门禁 + v2.0 生产级收口 | 已完成 | 274 模块 0 架构违规、66 文件 282 项测试全绿（+6 项新增单测与真实 Python 屎山全链路 E2E）、新增 `src/languages/python/**` 覆盖率硬门槛（78/78/65/85）一次过线、`npm pack --dry-run --json` 洁净打包 1042 文件（含 `tree-sitter-python.wasm`）、本仓真实 Dogfooding 0 cycles / 0 unknowns（顺带根治 `tsUnknownScanner.ts` 外部包解析误报）、全量 `npm run clean && npm run check && npm run test:coverage` 全绿 |
+
+---
+
+## M19B（P5）：Python 控制平面安全重构闭环 + L2 门禁 + v2.0 生产级收口
+
+### 交付范围
+- **切片 1：Python 写后语法与缩进校验 + 运行时路径/模块共享（`src/languages/python/{runtime,patchSupport}/`）**：
+  - 将 `pythonModuleResolver.ts` 迁入 `runtime/` 供 `analysis/` 与 `verification/` 复用（严守 `no-language-subdomain-mesh`），删除 P4 桩文件 `pythonPhase4StubPorts.ts`；
+  - `runtime/pythonFileScanner.ts` 增强 `isPythonTestFilePath(filePath, projectRoot)`，相对 `projectRootPath` 精准识别 `tests/`、`test/`、`test_*.py`、`*_test.py`、`conftest.py`；
+  - 新建 `patchSupport/pythonPatchSupport.ts`：异步复用 `platform/treesitter` 扫描 `ERROR`/`MISSING` 节点并叠加 AST 块级缩进/Tab 混用校验，精确定位 `file:line:column` 触发 `POST_WRITE_PARSE_FAILED` 与本地逆序回滚。
+- **切片 2：Python 4 门禁闭环与 Worktree 只读 `.venv` / `PYTHONPATH` 合并（`src/languages/python/verification/` + 最小核心接线）**：
+  - 新建 `verification/pythonSignatureNormalizer.ts` + `verification/pythonPublicApi.ts`：Tier 0 格式无关 AST Public API 快照（优先 `__all__`，追踪跨模块重导出，AST 剥离注释/换行/多余空白/尾逗号免疫格式化误报，并在 `PYTHON_PUBLIC_API_LIMITATION` 诚实声明不解析运行时动态赋值与类型别名归约）；
+  - 新建 `verification/pythonToolchainProbe.ts` + `verification/pythonTypeChecker.ts` + `verification/pythonTestRunner.ts` + `verification/pythonVerificationSupport.ts`：
+    - 3-OS 安全探测 `.venv` / `PATH` 上的 Python / Pyright / Mypy / Pytest（`shell:false` + `--version` 活体校验过滤 WindowsApps `python3.exe` 商店占位 stub）；
+    - L2 `pyright --outputjson`（优先）或 `mypy --no-error-summary --show-column-numbers --no-incremental --cache-dir=<NUL|/dev/null>` 无缓存污染执行，诊断路径脱敏为工作区相对 POSIX 路径，双缺失诚实返 `TOOLCHAIN_UNAVAILABLE`（`TOOL_NOT_AVAILABLE`）；
+    - L2 测试执行按 `.venv` pytest → `pytest` → `python -m pytest`（`-p no:cacheprovider`）→ `python -m unittest discover` 探测，严格绑定 `ExecutionAuthorization` 与 `resolveProjectRoot`；实现 `WorktreeDependencyProviderPort` 只读透传主仓 `.venv`/`site-packages` 与 `PYTHONDONTWRITEBYTECODE=1`；
+  - 最小核心扩展：`ProjectTestCommandSpec.envOverrides`、`ProbeToolchainInput`/`ResolveTestCommandInput.readonlyLookupRoots`、`capabilityPolicy.ts` 透传 `supported` 能力 `notes` 至 `VerificationReport.limitations` 与 `Evidence.limitations`，以及 `projectTestGate.ts`（保持 ≤ 245 有效行）按 `worktree sourceRoots` 优先 + 主仓只读 `site-packages` 在后以 `path.delimiter` 拼接 `PYTHONPATH`；更新 `PYTHON_CAPABILITY_MATRIX`（点亮 `verified_patch`/`gate_public_api`/`gate_architecture_fitness: "supported"`、`gate_typecheck`/`gate_project_tests: "requires_toolchain"`、`typecheckSource: "external_toolchain"`，保持 `native_*`: `"unsupported"`）。
+- **切片 3：单测与真实 Python 屎山控制平面全链路 E2E + 覆盖率硬门槛 + Dogfooding 根治**：
+  - 新增 `tests/languages/python/pythonVerification.test.ts`（4 项）与 `tests/e2e/pythonControlPlane.e2e.test.ts`（2 项完整套件：4 场景确定性 3-OS L2 工具矩阵 + 0 测试 Python 屎山 `lock_behavior` → 格式化零误报 → 4 连负向回滚[语法缩进、逃生舱、Public API 改参、循环导入] 0 字节变动 0 残留 Worktree → 正向拆解+`break_cycle` 消环 `cycles === 0` → `safeRollback --apply` 落盘 `rollback` Evidence）；
+  - `vitest.config.ts` 新增 `"src/languages/python/**": { lines: 78, statements: 78, branches: 65, functions: 85 }` 覆盖率硬门槛；
+  - Dogfooding 本仓发现并根治 `src/languages/typescript/analysis/tsUnknownScanner.ts` 对 `package.json#exports` 将 `"import"` 置于 `"types"` 前的外部依赖（如 `web-tree-sitter`）的 `unresolved_import` 误报，实现本仓 **0 cycles, 0 unknowns**。
+- **切片 4：v2.0 生产可用收口**：
+  - 升级 `.agents/skills/monolith-refactor/SKILL.md` 为 TS + Python 双语言能力矩阵、7 步控制平面 SOP 与 3 轮失败止损规则；
+  - 同步更新 `README.md`、`ARCHITECTURE.md`、`docs/security-and-limitations.md`、`docs/supported-transformations.md` 与 3-OS `.github/workflows/ci.yml`（全平台 `npm ci && npm run clean && npm run check && npm run test:coverage` + TS/Python CLI & MCP 冒烟 + `npm pack` `.wasm` 校验）。
+
+### 门禁验证记录
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run clean` | PASSED | 清除 `dist/` |
+| `npm run lint:arch` | PASSED | `depcruise`: 0 violations (274 modules, 1596 dependencies)；`src/**/public.ts` 0 errors |
+| `npm run lint` | PASSED | `eslint .` 0 errors, 0 warnings（零 `any`、零豁免、全部生产文件 ≤ 350 有效行） |
+| `npm run typecheck` | PASSED | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | `vitest run`: 66 files, 282 passed（+6 项新增单测与控制平面 E2E，43.65s） |
+| `npm run build` | PASSED | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 0 errors |
+| `npm run test:coverage` | PASSED | `vitest run --coverage`: 66 files, 282 passed（70.42s）；全局 83.48% 行 / 82.63% 语句 / 70.14% 分支 / 90.98% 函数；`languages/python/patchSupport` 89.13% 行、`languages/python/verification` 86.61% 行、`languages/python/analysis` 89.12% 行，全 6 目录阈值一次达标 |
+| `npm pack --dry-run --json` | PASSED | 1042 文件（614 KB 压缩 / 3.17 MB 解压），精确携带 `dist/platform/treesitter/wasm/tree-sitter-python.wasm` 与 CLI/MCP 入口，零 `tests/`/`fixtures/`/`scripts/`/`.git/` 泄漏 |
+| 本仓 Dogfooding（`doctor .` & `analyze . --json`） | PASSED | `tsconfig.build.json`：`healthy`，258 files，1415 edges，**0 cycles，0 unknowns** |
 
 ---
 
