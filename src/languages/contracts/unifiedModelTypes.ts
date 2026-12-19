@@ -1,5 +1,9 @@
 import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../shared/languageId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type {
+  PublicExportIdentity,
+  UnifiedPublicApiIdentityVersion,
+} from "./publicApiIdentity.js";
 
 export interface UnifiedSourcePosition {
   readonly line: number;
@@ -81,10 +85,22 @@ export interface UnifiedPublicApiReExportSource {
 }
 
 export interface UnifiedPublicApiExportEntry {
+  /** Locating information only — never part of the logical identity. */
   readonly entryFile: WorkspacePath;
+  /** Exported alias as seen by a consumer (display name). */
   readonly name: string;
   readonly category: UnifiedPublicExportCategory;
+  /** Human-readable signature. Never used for equality. */
   readonly signature: string;
+  /**
+   * Canonical comparison representation owned by the language pack.
+   * `null` means the language pack could not prove a determinate canonical form;
+   * the comparator must then refuse to compare instead of falling back to text.
+   */
+  readonly comparisonSignature: string | null;
+  /** Stable reason when `comparisonSignature` is `null`. */
+  readonly comparisonIndeterminateReason: string | null;
+  readonly identity: PublicExportIdentity;
   readonly reExportSource: UnifiedPublicApiReExportSource | null;
 }
 
@@ -94,7 +110,13 @@ export interface UnifiedAnalyzerConfigFingerprint {
 }
 
 export interface UnifiedPublicApiSnapshot {
-  readonly schemaVersion: "1.0";
+  readonly schemaVersion: "2.0";
+  readonly identityVersion: UnifiedPublicApiIdentityVersion;
+  /**
+   * Fingerprint of the resolved LOGICAL protection scope (never the physical file
+   * list), so adding source files inside an already protected scope stays comparable.
+   */
+  readonly scopeFingerprint: string;
   readonly languageId: LanguageId;
   readonly entryFiles: readonly WorkspacePath[];
   readonly analyzer: UnifiedAnalyzerInfo;

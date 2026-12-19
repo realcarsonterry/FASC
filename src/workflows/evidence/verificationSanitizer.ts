@@ -149,6 +149,8 @@ function sanitizeGateDetails(
         removed: [...details.removed],
         changed: [...details.changed],
         compilerMismatch: details.compilerMismatch,
+        incomparableReason: details.incomparableReason,
+        incomparableDetail: details.incomparableDetail,
       };
     case "architecture_fitness":
       return sanitizeArchitectureFitnessDetails(details, context);

@@ -14,9 +14,18 @@ import type {
   VerificationFileComplexityMetrics,
   VerificationGateReport,
 } from "../../../src/modules/verification/public.js";
+import { createProjectUnitId } from "../../../src/shared/languageId.js";
 import { ok } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 import type { WorkspacePath } from "../../../src/shared/workspacePath.js";
+
+const TEST_PROJECT_ID = (() => {
+  const parsed = createProjectUnitId("typescript:.");
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  return parsed.value;
+})();
 
 const tsPatchSupport = createTypeScriptPatchSupport();
 const isTsTestFile = (file: WorkspacePath): boolean => tsPatchSupport.isTestFilePath(file, ".");
@@ -370,11 +379,20 @@ describe("verification/domain/architectureFitnessDiff", () => {
               name: "run",
               category: "value",
               signature: "() => void",
+              comparisonSignature: "() => void",
+              comparisonIndeterminateReason: null,
+              identity: {
+                projectId: TEST_PROJECT_ID,
+                scopeId: ".",
+                qualifiedName: "run",
+              },
               reExportSource: null,
             },
           ],
           changed: [],
           compilerMismatch: null,
+          incomparableReason: null,
+          incomparableDetail: null,
         },
       },
       {

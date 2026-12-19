@@ -290,18 +290,28 @@ function createFakeToyLanguageAdapter(options: {
               for (const line of content.split(/\r?\n/)) {
                 const match = /^\s*export\s+fn\s+([a-zA-Z0-9_]+)\(([^)]*)\)/.exec(line);
                 if (match?.[1] !== undefined) {
+                  const signature = `fn(${match[2] ?? ""})`;
                   exports.push({
                     entryFile: entry,
                     name: match[1],
                     category: "callable",
-                    signature: `fn(${match[2] ?? ""})`,
+                    signature,
+                    comparisonSignature: signature,
+                    comparisonIndeterminateReason: null,
+                    identity: {
+                      projectId: input.projectUnit.projectId,
+                      scopeId: ".",
+                      qualifiedName: match[1],
+                    },
                     reExportSource: null,
                   });
                 }
               }
             }
             return ok({
-              schemaVersion: "1.0",
+              schemaVersion: "2.0",
+              identityVersion: "toy-identity-1.0",
+              scopeFingerprint: "toy-scope-fp-1",
               languageId: toyLangId,
               entryFiles: [entry],
               analyzer: { name: "toy-static", version: "0.1.0" },

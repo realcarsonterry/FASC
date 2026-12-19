@@ -57,7 +57,9 @@ const FAILING_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
 };
 
 const SAMPLE_API: VerificationPublicApiSnapshot = {
-  schemaVersion: "1.0",
+  schemaVersion: "2.0",
+  identityVersion: "ts-identity-1.0",
+  scopeFingerprint: "ts-scope-fp-1",
   languageId: TYPESCRIPT_LANGUAGE_ID,
   entryFiles: [wsPath("src/index.ts")],
   analyzer: { name: "typescript", version: "6.0.3" },
@@ -69,6 +71,13 @@ const SAMPLE_API: VerificationPublicApiSnapshot = {
       name: "hello",
       category: "value",
       signature: "() => string",
+      comparisonSignature: "() => string",
+      comparisonIndeterminateReason: null,
+      identity: {
+        projectId: DEFAULT_PROJECT_ID,
+        scopeId: ".",
+        qualifiedName: "hello",
+      },
       reExportSource: null,
     },
   ],

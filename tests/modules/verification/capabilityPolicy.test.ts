@@ -114,7 +114,9 @@ function makePythonPublicApi(): VerificationPublicApiSnapshot {
     throw new Error(entry.error.message);
   }
   return {
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
+    identityVersion: "py-identity-1.0",
+    scopeFingerprint: "py-scope-fp-1",
     languageId: PYTHON_LANGUAGE_ID,
     entryFiles: [entry.value],
     analyzer: { name: "python-tree-sitter", version: "1.0.0" },

@@ -277,7 +277,9 @@ function createFakeWorkflow(opts: {
     summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
   };
   const emptyApi: PublicApiSnapshot = {
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
+    identityVersion: "ts-identity-1.0",
+    scopeFingerprint: "ts-scope-fp-1",
     languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [SRC_FILE],
     analyzer: { name: "typescript", version: "5.9.0" },

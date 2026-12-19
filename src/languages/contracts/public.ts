@@ -50,6 +50,11 @@ export type {
 } from "./unifiedModelTypes.js";
 
 export type {
+  PublicExportIdentity,
+  UnifiedPublicApiIdentityVersion,
+} from "./publicApiIdentity.js";
+
+export type {
   ProjectTestCommandResolution,
   ProjectTestCommandSpec,
   RawAnalyzedFileFact,

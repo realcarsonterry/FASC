@@ -330,7 +330,9 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
     diagnostics: [],
   };
   const emptyApi: PublicApiSnapshot = {
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
+    identityVersion: "ts-identity-1.0",
+    scopeFingerprint: "ts-scope-fp-1",
     languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [wp("src/index.ts")],
     analyzer: { name: "typescript", version: "6.0.3" },

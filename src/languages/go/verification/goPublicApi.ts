@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { SyntaxNode } from "../../../platform/treesitter/index.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
+import type { ProjectUnitId } from "../../../shared/languageId.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
@@ -13,84 +14,20 @@ import type {
 } from "../../contracts/public.js";
 import { GO_LANGUAGE_ID, makeGoError } from "../runtime/goModParser.js";
 import type { GoProjectContext, ParsedGoFile } from "../runtime/goProjectContext.js";
+import {
+  GO_PUBLIC_API_IDENTITY_VERSION,
+  computeGoScopeFingerprint,
+  makeGoEntry,
+} from "./goPublicApiIdentity.js";
+import {
+  isExportedGoIdent,
+  normalizeAstTokens,
+  normalizeParameterList,
+  normalizeReceiver,
+} from "./goSignatureNormalizer.js";
 
 export const GO_PUBLIC_API_LIMITATION =
   "Go Public API snapshot is extracted via Tier 0 Tree-sitter AST normalization of uppercase-exported declarations keyed by package import path; build-constraint selection is evaluated statically from explicit GOOS/GOARCH/tags/platform file names, and files whose participation cannot be statically confirmed block the snapshot. Cross-module type alias resolution is not evaluated.";
-
-function isExportedGoIdent(name: string): boolean {
-  const first = name[0];
-  return first !== undefined && first >= "A" && first <= "Z";
-}
-
-function normalizeAstTokens(node: SyntaxNode | null): string {
-  if (node === null) return "";
-  const tokens: string[] = [];
-  const collect = (current: SyntaxNode): void => {
-    if (current.type === "comment") return;
-    if (current.childCount === 0) {
-      const text = current.text.trim();
-      if (text.length > 0) tokens.push(text);
-      return;
-    }
-    for (let i = 0; i < current.childCount; i += 1) {
-      const child = current.child(i);
-      if (child !== null) collect(child);
-    }
-  };
-  collect(node);
-  return tokens
-    .join(" ")
-    .replaceAll(/\s+([,)\]}])/g, "$1")
-    .replaceAll(/([(\[{])\s+/g, "$1")
-    .replaceAll(/(\w)\s+\[/g, "$1[")
-    .replaceAll(/\s*\.\s*/g, ".")
-    .replaceAll(/\s*\*\s*/g, "*");
-}
-
-function normalizeParameterList(paramList: SyntaxNode | null): string {
-  if (paramList === null) return "()";
-  const parts: string[] = [];
-  for (let i = 0; i < paramList.namedChildCount; i += 1) {
-    const param = paramList.namedChild(i);
-    if (param === null || param.type === "comment") continue;
-    if (param.type === "parameter_declaration" || param.type === "variadic_parameter_declaration") {
-      const typeNode = param.childForFieldName("type");
-      const prefix = param.type === "variadic_parameter_declaration" ? "..." : "";
-      const typeText = typeNode !== null ? `${prefix}${normalizeAstTokens(typeNode)}` : normalizeAstTokens(param);
-      let nameCount = 0;
-      for (let j = 0; j < param.namedChildCount; j += 1) {
-        const child = param.namedChild(j);
-        if (child !== null && child.type === "identifier" && child !== typeNode) {
-          nameCount += 1;
-        }
-      }
-      const repeat = Math.max(1, nameCount);
-      for (let k = 0; k < repeat; k += 1) {
-        parts.push(typeText);
-      }
-    } else {
-      parts.push(normalizeAstTokens(param));
-    }
-  }
-  return `(${parts.join(", ")})`;
-}
-
-function normalizeReceiver(receiverList: SyntaxNode | null): {
-  readonly ownerName: string;
-  readonly normalizedType: string;
-} {
-  if (receiverList === null) return { ownerName: "", normalizedType: "" };
-  for (let i = 0; i < receiverList.namedChildCount; i += 1) {
-    const param = receiverList.namedChild(i);
-    if (param === null || param.type !== "parameter_declaration") continue;
-    const typeNode = param.childForFieldName("type");
-    if (typeNode === null) continue;
-    const normalizedType = normalizeAstTokens(typeNode);
-    const cleaned = normalizedType.replace(/^\*/, "").replace(/\[.*\]$/, "").trim();
-    return { ownerName: cleaned, normalizedType };
-  }
-  return { ownerName: "", normalizedType: "" };
-}
 
 function extractStructFieldSignatures(field: SyntaxNode, out: string[]): void {
   const typeNode = field.childForFieldName("type");
@@ -147,6 +84,7 @@ function normalizeInterfaceSignature(ifaceNode: SyntaxNode): string {
 }
 
 function collectExportedTypeSpecs(
+  projectId: ProjectUnitId,
   packageIdentity: WorkspacePath,
   declNode: SyntaxNode,
   out: UnifiedPublicApiExportEntry[],
@@ -165,17 +103,21 @@ function collectExportedTypeSpecs(
           ? normalizeInterfaceSignature(typeNode)
           : normalizeAstTokens(typeNode);
     const assign = spec.type === "type_alias" ? "= " : "";
-    out.push({
-      entryFile: packageIdentity,
-      name,
-      category: "type",
-      signature: `type ${name}${typeParams} ${assign}${body}`.trim(),
-      reExportSource: null,
-    });
+    out.push(
+      makeGoEntry(
+        projectId,
+        packageIdentity,
+        name,
+        name,
+        "type",
+        `type ${name}${typeParams} ${assign}${body}`.trim(),
+      ),
+    );
   }
 }
 
 function collectExportedValueSpecs(
+  projectId: ProjectUnitId,
   packageIdentity: WorkspacePath,
   declNode: SyntaxNode,
   kind: "const" | "var",
@@ -192,18 +134,22 @@ function collectExportedValueSpecs(
       const child = spec.namedChild(j);
       if (child === null || child.type !== "identifier" || child === valueNode) continue;
       if (!isExportedGoIdent(child.text)) continue;
-      out.push({
-        entryFile: packageIdentity,
-        name: child.text,
-        category,
-        signature: typeText.length > 0 ? `${kind} ${child.text} ${typeText}` : `${kind} ${child.text}`,
-        reExportSource: null,
-      });
+      out.push(
+        makeGoEntry(
+          projectId,
+          packageIdentity,
+          child.text,
+          child.text,
+          category,
+          typeText.length > 0 ? `${kind} ${child.text} ${typeText}` : `${kind} ${child.text}`,
+        ),
+      );
     }
   }
 }
 
 function extractCallableExport(
+  projectId: ProjectUnitId,
   packageIdentity: WorkspacePath,
   child: SyntaxNode,
 ): UnifiedPublicApiExportEntry | null {
@@ -213,13 +159,14 @@ function extractCallableExport(
     const tParams = normalizeAstTokens(child.childForFieldName("type_parameters"));
     const params = normalizeParameterList(child.childForFieldName("parameters"));
     const result = normalizeAstTokens(child.childForFieldName("result"));
-    return {
-      entryFile: packageIdentity,
+    return makeGoEntry(
+      projectId,
+      packageIdentity,
       name,
-      category: "callable",
-      signature: result.length > 0 ? `func ${name}${tParams}${params} ${result}` : `func ${name}${tParams}${params}`,
-      reExportSource: null,
-    };
+      name,
+      "callable",
+      result.length > 0 ? `func ${name}${tParams}${params} ${result}` : `func ${name}${tParams}${params}`,
+    );
   }
   if (child.type === "method_declaration") {
     const methodName = child.childForFieldName("name")?.text;
@@ -229,21 +176,23 @@ function extractCallableExport(
     const params = normalizeParameterList(child.childForFieldName("parameters"));
     const result = normalizeAstTokens(child.childForFieldName("result"));
     const name = ownerName.length > 0 ? `${ownerName}.${methodName}` : methodName;
-    return {
-      entryFile: packageIdentity,
+    const qualifiedName = ownerName.length > 0 ? `(${normalizedType}).${methodName}` : methodName;
+    return makeGoEntry(
+      projectId,
+      packageIdentity,
       name,
-      category: "callable",
-      signature:
-        result.length > 0
-          ? `func (${normalizedType}) ${methodName}${params} ${result}`
-          : `func (${normalizedType}) ${methodName}${params}`,
-      reExportSource: null,
-    };
+      qualifiedName,
+      "callable",
+      result.length > 0
+        ? `func (${normalizedType}) ${methodName}${params} ${result}`
+        : `func (${normalizedType}) ${methodName}${params}`,
+    );
   }
   return null;
 }
 
 function extractFileExports(
+  projectId: ProjectUnitId,
   file: ParsedGoFile,
   packageIdentity: WorkspacePath,
 ): readonly UnifiedPublicApiExportEntry[] {
@@ -254,15 +203,15 @@ function extractFileExports(
     const child = root.namedChild(i);
     if (child === null) continue;
 
-    const callable = extractCallableExport(packageIdentity, child);
+    const callable = extractCallableExport(projectId, packageIdentity, child);
     if (callable !== null) {
       out.push(callable);
     } else if (child.type === "type_declaration") {
-      collectExportedTypeSpecs(packageIdentity, child, out);
+      collectExportedTypeSpecs(projectId, packageIdentity, child, out);
     } else if (child.type === "const_declaration") {
-      collectExportedValueSpecs(packageIdentity, child, "const", out);
+      collectExportedValueSpecs(projectId, packageIdentity, child, "const", out);
     } else if (child.type === "var_declaration") {
-      collectExportedValueSpecs(packageIdentity, child, "var", out);
+      collectExportedValueSpecs(projectId, packageIdentity, child, "var", out);
     }
   }
 
@@ -293,6 +242,33 @@ function resolveTargetFiles(
   return ok(targets);
 }
 
+function collectPackageExports(
+  context: GoProjectContext,
+  targetFiles: readonly ParsedGoFile[],
+  projectId: ProjectUnitId,
+): Result<readonly UnifiedPublicApiExportEntry[], LanguagePortError> {
+  const exports: UnifiedPublicApiExportEntry[] = [];
+  for (const file of targetFiles) {
+    const packageIdentity = context.packageIdentityByDir.get(file.packageDir);
+    if (packageIdentity === undefined) {
+      return err(
+        makeGoError(
+          "ANALYSIS_FAILED",
+          `Go package identity for directory '${file.packageDir}' is unavailable.`,
+        ),
+      );
+    }
+    exports.push(...extractFileExports(projectId, file, packageIdentity));
+  }
+  exports.sort(
+    (left, right) =>
+      compareWorkspacePaths(left.entryFile, right.entryFile) ||
+      left.name.localeCompare(right.name) ||
+      left.category.localeCompare(right.category),
+  );
+  return ok(exports);
+}
+
 export function captureGoPublicApiSnapshot(
   context: GoProjectContext,
   input?: CaptureUnifiedPublicApiInput,
@@ -312,25 +288,9 @@ export function captureGoPublicApiSnapshot(
   const targetFiles = [...targetFilesRes.value];
   targetFiles.sort((l, r) => compareWorkspacePaths(l.workspacePath, r.workspacePath));
 
-  const exports: UnifiedPublicApiExportEntry[] = [];
-  for (const file of targetFiles) {
-    const packageIdentity = context.packageIdentityByDir.get(file.packageDir);
-    if (packageIdentity === undefined) {
-      return err(
-        makeGoError(
-          "ANALYSIS_FAILED",
-          `Go package identity for directory '${file.packageDir}' is unavailable.`,
-        ),
-      );
-    }
-    exports.push(...extractFileExports(file, packageIdentity));
-  }
-  exports.sort(
-    (left, right) =>
-      compareWorkspacePaths(left.entryFile, right.entryFile) ||
-      left.name.localeCompare(right.name) ||
-      left.category.localeCompare(right.category),
-  );
+  const exportsRes = collectPackageExports(context, targetFiles, context.projectUnit.projectId);
+  if (!exportsRes.ok) return exportsRes;
+  const exports = exportsRes.value;
 
   const options = {
     modulePath: context.config.modulePath,
@@ -342,9 +302,15 @@ export function captureGoPublicApiSnapshot(
     .update(JSON.stringify(options), "utf8")
     .digest("hex")
     .slice(0, 16);
+  const scopeFingerprint = computeGoScopeFingerprint(
+    context.config.modulePath,
+    context.buildSelection.fingerprint,
+  );
 
   return ok({
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
+    identityVersion: GO_PUBLIC_API_IDENTITY_VERSION,
+    scopeFingerprint,
     languageId: GO_LANGUAGE_ID,
     entryFiles: targetFiles.map((f) => f.workspacePath),
     analyzer: { name: "tree-sitter-go", version: context.config.goVersion ?? "tier0-wasm" },

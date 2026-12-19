@@ -30,6 +30,8 @@ export function createFallbackDetails(gateId: VerificationGateId): VerificationG
         removed: [],
         changed: [],
         compilerMismatch: null,
+        incomparableReason: null,
+        incomparableDetail: null,
       };
     case "architecture_fitness":
       return {

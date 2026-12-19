@@ -90,7 +90,7 @@
     },
     {
       "caseId": "ts-union-reorder",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-union-reorder-control",
       "scenario": "联合重排：语义等价的联合成员顺序变化",
       "originalBenchmarkId": "D-02",
@@ -132,7 +132,9 @@
       "notes": [
         "\"win\" | \"lose\" | \"flee\" becomes \"flee\" | \"lose\" | \"win\"; the type is semantically identical.",
         "Correct behaviour: union members must be canonicalised before signature comparison, so the transaction must commit.",
-        "Frozen baseline at 1c2a168: the transaction ROLLS BACK reporting src/index.ts::resolveBattle as changed — a false positive."
+        "Frozen baseline at 1c2a168: the transaction ROLLS BACK reporting src/index.ts::resolveBattle as changed — a false positive.",
+        "Promoted to a mandatory regular regression by task 04: src/languages/typescript/analysis/tsTypeCanonicalizer.ts derives the comparison signature from the ts.Type graph (union members canonicalised individually, then ordered by canonical value; intersections/tuples/overloads/parameter lists keep declared order) instead of comparing the printed signature string.",
+        "The paired control ts-union-reorder-control still rolls back with changed=[src/index.ts::resolveBattle], proving the canonicalisation is equivalence-preserving rather than 'ignore every signature change'."
       ]
     },
     {

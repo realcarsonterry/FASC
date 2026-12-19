@@ -1,13 +1,21 @@
+import type { PublicExportIdentity } from "../../../languages/contracts/public.js";
 import type {
   CompilerMismatchInfo,
   PublicApiDiffResult,
   PublicApiExportChange,
+  PublicApiIncomparableReason,
   VerificationPublicApiExportEntry,
   VerificationPublicApiSnapshot,
 } from "./verificationTypes.js";
 
-function buildExportKey(entry: VerificationPublicApiExportEntry): string {
-  return `${entry.entryFile}::${entry.name}`;
+const SUPPORTED_SNAPSHOT_SCHEMA_VERSION = "2.0";
+
+/**
+ * Unambiguous identity key (ADR-0004 §2.2): a JSON array of the frozen triple,
+ * so no separator character inside a name can ever create a collision.
+ */
+function encodeIdentityKey(identity: PublicExportIdentity): string {
+  return JSON.stringify([identity.projectId, identity.scopeId, identity.qualifiedName]);
 }
 
 function compareStrings(left: string, right: string): number {
@@ -59,12 +67,66 @@ function checkAnalyzerCompatibility(
   };
 }
 
+interface Incomparable {
+  readonly reason: PublicApiIncomparableReason;
+  readonly detail: string;
+}
+
+function checkSnapshotCompatibility(
+  baseline: VerificationPublicApiSnapshot,
+  candidate: VerificationPublicApiSnapshot,
+): Incomparable | null {
+  if (
+    baseline.schemaVersion !== SUPPORTED_SNAPSHOT_SCHEMA_VERSION ||
+    candidate.schemaVersion !== SUPPORTED_SNAPSHOT_SCHEMA_VERSION
+  ) {
+    return {
+      reason: "SNAPSHOT_SCHEMA_MISMATCH",
+      detail: `Public API snapshots must both be schemaVersion '${SUPPORTED_SNAPSHOT_SCHEMA_VERSION}'; got baseline '${baseline.schemaVersion}' and candidate '${candidate.schemaVersion}'. Legacy snapshots never receive a fabricated logical identity.`,
+    };
+  }
+  if (baseline.identityVersion !== candidate.identityVersion) {
+    return {
+      reason: "IDENTITY_VERSION_MISMATCH",
+      detail: `Public API identity rules differ: baseline '${baseline.identityVersion}' vs candidate '${candidate.identityVersion}'.`,
+    };
+  }
+  if (baseline.scopeFingerprint !== candidate.scopeFingerprint) {
+    return {
+      reason: "SCOPE_INCOMPARABLE",
+      detail: `Protected logical scope differs (baseline '${baseline.scopeFingerprint}' vs candidate '${candidate.scopeFingerprint}'); re-resolving a narrower scope is never silently accepted.`,
+    };
+  }
+  return null;
+}
+
+function findDuplicateIdentityKey(
+  entries: readonly VerificationPublicApiExportEntry[],
+): string | null {
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    const key = encodeIdentityKey(entry.identity);
+    if (seen.has(key)) return key;
+    seen.add(key);
+  }
+  return null;
+}
+
+function findIndeterminateEntry(
+  entries: readonly VerificationPublicApiExportEntry[],
+): VerificationPublicApiExportEntry | null {
+  for (const entry of entries) {
+    if (entry.comparisonSignature === null) return entry;
+  }
+  return null;
+}
+
 function indexExports(
   entries: readonly VerificationPublicApiExportEntry[],
 ): Map<string, VerificationPublicApiExportEntry> {
   const map = new Map<string, VerificationPublicApiExportEntry>();
   for (const entry of entries) {
-    map.set(buildExportKey(entry), entry);
+    map.set(encodeIdentityKey(entry.identity), entry);
   }
   return map;
 }
@@ -77,23 +139,62 @@ function compareEntries(
   return fileCmp !== 0 ? fileCmp : compareStrings(left.name, right.name);
 }
 
-export function diffPublicApiSnapshots(
-  baseline: VerificationPublicApiSnapshot,
-  candidate: VerificationPublicApiSnapshot,
+function incomparableResult(
+  reason: PublicApiIncomparableReason,
+  detail: string,
+  compilerMismatch: CompilerMismatchInfo | null,
 ): PublicApiDiffResult {
-  const mismatch = checkAnalyzerCompatibility(baseline, candidate);
-  if (mismatch !== null) {
-    return {
-      comparable: false,
-      compilerMismatch: mismatch,
-      added: [],
-      removed: [],
-      changed: [],
-    };
-  }
+  return {
+    comparable: false,
+    incomparableReason: reason,
+    incomparableDetail: detail,
+    compilerMismatch,
+    added: [],
+    removed: [],
+    changed: [],
+  };
+}
 
-  const baselineMap = indexExports(baseline.exports);
-  const candidateMap = indexExports(candidate.exports);
+interface SnapshotSide {
+  readonly label: string;
+  readonly entries: readonly VerificationPublicApiExportEntry[];
+}
+
+/**
+ * Fail-closed pre-index guard: duplicate logical identities and indeterminate
+ * comparison signatures are both refused before any Map is built, so one entry
+ * can never silently overwrite another.
+ */
+function checkEntriesComparable(sides: readonly SnapshotSide[]): Incomparable | null {
+  for (const side of sides) {
+    const duplicate = findDuplicateIdentityKey(side.entries);
+    if (duplicate !== null) {
+      return {
+        reason: "IDENTITY_COLLISION",
+        detail: `The ${side.label} snapshot declares the same logical export identity twice: ${duplicate}. Duplicate identities are rejected before indexing instead of silently overwriting each other.`,
+      };
+    }
+    const indeterminate = findIndeterminateEntry(side.entries);
+    if (indeterminate !== null) {
+      return {
+        reason: "SIGNATURE_INCONCLUSIVE",
+        detail: `The ${side.label} snapshot has no determinate comparison signature for '${indeterminate.identity.scopeId}::${indeterminate.identity.qualifiedName}': ${indeterminate.comparisonIndeterminateReason ?? "unspecified"}.`,
+      };
+    }
+  }
+  return null;
+}
+
+interface EntryDiff {
+  readonly added: VerificationPublicApiExportEntry[];
+  readonly removed: VerificationPublicApiExportEntry[];
+  readonly changed: PublicApiExportChange[];
+}
+
+function diffIndexedExports(
+  baselineMap: ReadonlyMap<string, VerificationPublicApiExportEntry>,
+  candidateMap: ReadonlyMap<string, VerificationPublicApiExportEntry>,
+): EntryDiff {
   const added: VerificationPublicApiExportEntry[] = [];
   const removed: VerificationPublicApiExportEntry[] = [];
   const changed: PublicApiExportChange[] = [];
@@ -106,15 +207,18 @@ export function diffPublicApiSnapshots(
     }
     if (
       baseEntry.category !== nextEntry.category ||
-      baseEntry.signature !== nextEntry.signature
+      baseEntry.comparisonSignature !== nextEntry.comparisonSignature
     ) {
       changed.push({
         entryFile: baseEntry.entryFile,
         name: baseEntry.name,
+        identity: baseEntry.identity,
         beforeCategory: baseEntry.category,
         afterCategory: nextEntry.category,
         beforeSignature: baseEntry.signature,
         afterSignature: nextEntry.signature,
+        beforeComparisonSignature: baseEntry.comparisonSignature,
+        afterComparisonSignature: nextEntry.comparisonSignature,
       });
     }
   }
@@ -128,12 +232,51 @@ export function diffPublicApiSnapshots(
   added.sort(compareEntries);
   removed.sort(compareEntries);
   changed.sort(compareEntries);
+  return { added, removed, changed };
+}
+
+/**
+ * Language-agnostic comparison of two public API snapshots. The comparator only
+ * reads the stable contract produced by each language pack (logical identity,
+ * canonical comparison signature, scope fingerprint, identity version); it never
+ * branches on the language id.
+ */
+export function diffPublicApiSnapshots(
+  baseline: VerificationPublicApiSnapshot,
+  candidate: VerificationPublicApiSnapshot,
+): PublicApiDiffResult {
+  const compatibility = checkSnapshotCompatibility(baseline, candidate);
+  if (compatibility !== null) {
+    return incomparableResult(compatibility.reason, compatibility.detail, null);
+  }
+
+  const mismatch = checkAnalyzerCompatibility(baseline, candidate);
+  if (mismatch !== null) {
+    return incomparableResult(
+      "TOOLCHAIN_MISMATCH",
+      "Analyzer or configuration fingerprint differs between baseline and candidate.",
+      mismatch,
+    );
+  }
+
+  const sides: readonly SnapshotSide[] = [
+    { label: "baseline", entries: baseline.exports },
+    { label: "candidate", entries: candidate.exports },
+  ];
+  const entriesIncomparable = checkEntriesComparable(sides);
+  if (entriesIncomparable !== null) {
+    return incomparableResult(entriesIncomparable.reason, entriesIncomparable.detail, null);
+  }
+
+  const diff = diffIndexedExports(indexExports(baseline.exports), indexExports(candidate.exports));
 
   return {
     comparable: true,
+    incomparableReason: null,
+    incomparableDetail: null,
     compilerMismatch: null,
-    added,
-    removed,
-    changed,
+    added: diff.added,
+    removed: diff.removed,
+    changed: diff.changed,
   };
 }

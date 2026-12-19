@@ -77,17 +77,24 @@ const FROZEN_SNAPSHOT_KEYS = [
   "entryFiles",
   "exportCount",
   "exports",
+  "identityVersion",
   "languageId",
   "schemaVersion",
+  "scopeFingerprint",
 ];
 
 const FROZEN_EXPORT_ENTRY_KEYS = [
   "category",
+  "comparisonIndeterminateReason",
+  "comparisonSignature",
   "entryFile",
+  "identity",
   "name",
   "reExportSource",
   "signature",
 ];
+
+const FROZEN_IDENTITY_KEYS = ["projectId", "qualifiedName", "scopeId"];
 
 const FROZEN_ADAPTER_FIELDS = [
   "analysis",
@@ -276,12 +283,14 @@ describe("language port contract (frozen capability, error-code, and snapshot su
     }
   });
 
-  it("keeps the TypeScript public API snapshot structure at schemaVersion 1.0", async () => {
+  it("keeps the TypeScript public API snapshot structure at schemaVersion 2.0", async () => {
     const adapter = createTypeScriptLanguageAdapter();
     const snapshot = await captureSnapshot(adapter, createTempTsProject());
 
     expect(Object.keys(snapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(snapshot.schemaVersion).toBe("1.0");
+    expect(snapshot.schemaVersion).toBe("2.0");
+    expect(snapshot.identityVersion).toBe("ts-identity-1.0");
+    expect(snapshot.scopeFingerprint.length).toBeGreaterThan(0);
     expect(snapshot.languageId).toBe("typescript");
     expect(Object.keys(snapshot.analyzer).sort()).toEqual(["name", "version"]);
     expect(snapshot.analyzer.name).toBe("typescript");
@@ -290,19 +299,24 @@ describe("language port contract (frozen capability, error-code, and snapshot su
     expect(snapshot.exportCount).toBe(snapshot.exports.length);
     for (const entry of snapshot.exports) {
       expect(Object.keys(entry).sort()).toEqual([...FROZEN_EXPORT_ENTRY_KEYS].sort());
+      expect(Object.keys(entry.identity).sort()).toEqual([...FROZEN_IDENTITY_KEYS].sort());
+      expect(entry.identity.scopeId.length).toBeGreaterThan(0);
+      expect(entry.comparisonIndeterminateReason).toBeNull();
     }
   });
 
-  it("keeps the Python and Go public API snapshot structures at schemaVersion 1.0", async () => {
+  it("keeps the Python and Go public API snapshot structures at schemaVersion 2.0", async () => {
     const pythonSnapshot = await captureSnapshot(
       createPythonLanguageAdapter(),
       copyFixtureToTemp("fixtures/messy-python-monolith"),
     );
     expect(Object.keys(pythonSnapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(pythonSnapshot.schemaVersion).toBe("1.0");
+    expect(pythonSnapshot.schemaVersion).toBe("2.0");
+    expect(pythonSnapshot.identityVersion).toBe("py-identity-1.0");
     expect(pythonSnapshot.languageId).toBe("python");
     for (const entry of pythonSnapshot.exports) {
       expect(Object.keys(entry).sort()).toEqual([...FROZEN_EXPORT_ENTRY_KEYS].sort());
+      expect(Object.keys(entry.identity).sort()).toEqual([...FROZEN_IDENTITY_KEYS].sort());
     }
 
     const goSnapshot = await captureSnapshot(
@@ -310,10 +324,12 @@ describe("language port contract (frozen capability, error-code, and snapshot su
       copyFixtureToTemp("fixtures/messy-go-monolith"),
     );
     expect(Object.keys(goSnapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(goSnapshot.schemaVersion).toBe("1.0");
+    expect(goSnapshot.schemaVersion).toBe("2.0");
+    expect(goSnapshot.identityVersion).toBe("go-identity-1.0");
     expect(goSnapshot.languageId).toBe("go");
     for (const entry of goSnapshot.exports) {
       expect(Object.keys(entry).sort()).toEqual([...FROZEN_EXPORT_ENTRY_KEYS].sort());
+      expect(Object.keys(entry.identity).sort()).toEqual([...FROZEN_IDENTITY_KEYS].sort());
     }
   });
 

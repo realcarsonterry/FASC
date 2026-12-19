@@ -97,7 +97,9 @@ function makeCleanCoreSnapshots(): {
       diagnostics: [],
     },
     api: {
-      schemaVersion: "1.0",
+      schemaVersion: "2.0",
+      identityVersion: "ts-identity-1.0",
+      scopeFingerprint: "ts-scope-fp-1",
       languageId: TS_LANG,
       entryFiles: [wp("src/index.ts")],
       analyzer: { name: "typescript", version: "5.8.0" },

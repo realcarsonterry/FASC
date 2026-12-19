@@ -1,4 +1,5 @@
 import type {
+  PublicExportIdentity,
   UnifiedAnalyzerConfigFingerprint,
   UnifiedAnalyzerInfo,
   UnifiedDiagnostic,
@@ -80,6 +81,8 @@ export type GateReasonCode =
   | "BASELINE_ERRORS_DISCLOSED" | "NEW_TYPE_ERRORS" | "STANDALONE_TYPE_ERRORS" | "DIAGNOSTICS_UNAVAILABLE"
   | "NO_BASELINE_SNAPSHOT" | "PUBLIC_API_ENTRY_NOT_FOUND" | "PUBLIC_API_UNAVAILABLE"
   | "COMPILER_FINGERPRINT_MISMATCH" | "BREAKING_PUBLIC_API_CHANGE" | "PUBLIC_API_ADDED_EXPORTS"
+  | "API_IDENTITY_COLLISION" | "API_SIGNATURE_INCONCLUSIVE" | "API_SCOPE_INCOMPARABLE"
+  | "BUILD_CONTEXT_UNRESOLVED"
   | "ANTI_CHEAT_ESCAPE_HATCH_ADDED" | "CYCLE_REGRESSION" | "CYCLE_NOT_REDUCED"
   | "COMPLEXITY_REGRESSION" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
   | "NEW_EXTERNAL_CHECK_VIOLATIONS" | "EXECUTABLE_CONFIG_AUTHORIZATION_REQUIRED"
@@ -171,10 +174,13 @@ export interface TypeCheckDiffResult {
 export interface PublicApiExportChange {
   readonly entryFile: WorkspacePath;
   readonly name: string;
+  readonly identity: PublicExportIdentity;
   readonly beforeCategory: VerificationExportCategory;
   readonly afterCategory: VerificationExportCategory;
   readonly beforeSignature: string;
   readonly afterSignature: string;
+  readonly beforeComparisonSignature: string | null;
+  readonly afterComparisonSignature: string | null;
 }
 
 export interface CompilerMismatchInfo {
@@ -187,8 +193,22 @@ export interface CompilerMismatchInfo {
   readonly changedConfigOptions: readonly string[];
 }
 
+/**
+ * Why two public API snapshots may not be compared at all. Every value maps to a
+ * stable gate reason code; the comparator never silently degrades to "changed".
+ */
+export type PublicApiIncomparableReason =
+  | "SNAPSHOT_SCHEMA_MISMATCH"
+  | "IDENTITY_VERSION_MISMATCH"
+  | "SCOPE_INCOMPARABLE"
+  | "TOOLCHAIN_MISMATCH"
+  | "IDENTITY_COLLISION"
+  | "SIGNATURE_INCONCLUSIVE";
+
 export interface PublicApiDiffResult {
   readonly comparable: boolean;
+  readonly incomparableReason: PublicApiIncomparableReason | null;
+  readonly incomparableDetail: string | null;
   readonly compilerMismatch: CompilerMismatchInfo | null;
   readonly added: readonly VerificationPublicApiExportEntry[];
   readonly removed: readonly VerificationPublicApiExportEntry[];
@@ -215,6 +235,8 @@ export interface PublicApiGateDetails {
   readonly removed: readonly VerificationPublicApiExportEntry[];
   readonly changed: readonly PublicApiExportChange[];
   readonly compilerMismatch: CompilerMismatchInfo | null;
+  readonly incomparableReason: PublicApiIncomparableReason | null;
+  readonly incomparableDetail: string | null;
 }
 
 export interface ProjectTestEnvironmentFingerprint {

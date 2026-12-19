@@ -55,6 +55,8 @@ function makeGateReport(
               removed: [],
               changed: [],
               compilerMismatch: null,
+              incomparableReason: null,
+              incomparableDetail: null,
             }
           : gateId === "architecture_fitness"
             ? {

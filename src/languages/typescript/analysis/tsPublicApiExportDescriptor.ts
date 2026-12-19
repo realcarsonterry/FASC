@@ -1,0 +1,237 @@
+import { ts } from "ts-morph";
+import type { ExportDeclaration, SourceFile, Symbol as MorphSymbol } from "ts-morph";
+import type {
+  UnifiedPublicApiReExportSource,
+  UnifiedPublicExportCategory,
+} from "../../contracts/public.js";
+import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type { ManagedTsProject } from "../runtime/managedTsProject.js";
+import { canonicalizeTsType } from "./tsTypeCanonicalizer.js";
+
+const TYPE_FORMAT_FLAGS =
+  ts.TypeFormatFlags.NoTruncation |
+  ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope |
+  ts.TypeFormatFlags.InTypeAlias;
+
+export interface DescribedExport {
+  readonly category: UnifiedPublicExportCategory;
+  /** Human-readable signature; never used for equality. */
+  readonly signature: string;
+  /** Canonical comparison representation, or `null` when indeterminate. */
+  readonly comparisonSignature: string | null;
+  readonly comparisonIndeterminateReason: string | null;
+  readonly reExportSource: UnifiedPublicApiReExportSource | null;
+}
+
+function isExportedAsTypeOnly(entryFile: SourceFile, exportName: string): boolean {
+  for (const exportDecl of entryFile.getExportDeclarations()) {
+    for (const specifier of exportDecl.getNamedExports()) {
+      const exportedName = specifier.getAliasNode()?.getText() ?? specifier.getName();
+      if (exportedName === exportName) {
+        return exportDecl.isTypeOnly() || specifier.isTypeOnly();
+      }
+    }
+  }
+  return false;
+}
+
+function findExplicitReExportDeclaration(
+  entryFile: SourceFile,
+  exportName: string,
+): { readonly declaration: ExportDeclaration; readonly originalName: string } | null {
+  for (const exportDecl of entryFile.getExportDeclarations()) {
+    if (!exportDecl.hasModuleSpecifier()) {
+      continue;
+    }
+    for (const specifier of exportDecl.getNamedExports()) {
+      const exportedName = specifier.getAliasNode()?.getText() ?? specifier.getName();
+      if (exportedName === exportName) {
+        return { declaration: exportDecl, originalName: specifier.getName() };
+      }
+    }
+  }
+  return null;
+}
+
+function resolveReExportSource(
+  managedProject: ManagedTsProject,
+  entryPath: WorkspacePath,
+  entryFile: SourceFile,
+  exportName: string,
+  resolvedSymbol: MorphSymbol,
+): UnifiedPublicApiReExportSource | null {
+  const explicit = findExplicitReExportDeclaration(entryFile, exportName);
+  if (explicit !== null) {
+    const targetSf = explicit.declaration.getModuleSpecifierSourceFile();
+    const targetPath = targetSf !== undefined ? managedProject.resolveWorkspacePath(targetSf) : null;
+    if (targetPath !== null && targetPath !== entryPath) {
+      return {
+        fromFile: targetPath,
+        externalSpecifier: null,
+        originalName: explicit.originalName,
+      };
+    }
+    const specifier = explicit.declaration.getModuleSpecifierValue() ?? null;
+    return {
+      fromFile: targetPath,
+      externalSpecifier: targetPath === null ? specifier : null,
+      originalName: explicit.originalName,
+    };
+  }
+
+  const declarations = resolvedSymbol.getDeclarations();
+  for (const decl of declarations) {
+    const declPath = managedProject.resolveWorkspacePath(decl.getSourceFile());
+    if (declPath !== null && declPath !== entryPath) {
+      return {
+        fromFile: declPath,
+        externalSpecifier: null,
+        originalName: resolvedSymbol.getName(),
+      };
+    }
+  }
+  return null;
+}
+
+function classifyExportCategory(
+  entryFile: SourceFile,
+  exportName: string,
+  resolvedSymbol: MorphSymbol,
+): UnifiedPublicExportCategory {
+  if (isExportedAsTypeOnly(entryFile, exportName)) {
+    return "type";
+  }
+  const flags = resolvedSymbol.getFlags();
+  const hasValue = (flags & ts.SymbolFlags.Value) !== 0;
+  const hasType = (flags & ts.SymbolFlags.Type) !== 0;
+  if (hasValue && hasType) {
+    return "value-and-type";
+  }
+  if (hasType) {
+    return "type";
+  }
+  return "value";
+}
+
+function formatStructuralType(
+  checker: ts.TypeChecker,
+  tsType: ts.Type,
+  location: ts.Node,
+): string {
+  const printed = checker.typeToString(tsType, undefined, TYPE_FORMAT_FLAGS);
+  const symbolName = tsType.getSymbol()?.getName();
+  const isOpaqueNamedInterface =
+    symbolName !== undefined &&
+    printed === symbolName &&
+    (tsType.flags & ts.TypeFlags.Object) !== 0;
+
+  if (!isOpaqueNamedInterface) {
+    return printed;
+  }
+
+  const props = checker
+    .getPropertiesOfType(tsType)
+    .slice()
+    .sort((a, b) => (a.getName() < b.getName() ? -1 : a.getName() > b.getName() ? 1 : 0));
+
+  const members = props.map((prop) => {
+    const optionalMark = (prop.flags & ts.SymbolFlags.Optional) !== 0 ? "?" : "";
+    const propType = checker.getTypeOfSymbolAtLocation(prop, location);
+    const propSig = checker.typeToString(propType, undefined, TYPE_FORMAT_FLAGS);
+    return `${prop.getName()}${optionalMark}: ${propSig};`;
+  });
+
+  return `{ ${members.join(" ")} }`;
+}
+
+function normalizeDisplay(managedProject: ManagedTsProject, raw: string): string {
+  return managedProject.sanitizeText(raw).replace(/\s+/g, " ").trim();
+}
+
+interface TypePair {
+  readonly display: string;
+  readonly comparison: string | null;
+  readonly indeterminateReason: string | null;
+}
+
+function describeType(
+  checker: ts.TypeChecker,
+  tsType: ts.Type,
+  location: ts.Node,
+  structuralDisplay: boolean,
+): TypePair {
+  const canonical = canonicalizeTsType(checker, tsType);
+  return {
+    display: structuralDisplay
+      ? formatStructuralType(checker, tsType, location)
+      : checker.typeToString(tsType, undefined, TYPE_FORMAT_FLAGS),
+    comparison: canonical.value,
+    indeterminateReason: canonical.indeterminateReason,
+  };
+}
+
+function combinePairs(value: TypePair, declared: TypePair | null): TypePair {
+  if (declared === null) return value;
+  const display = value.display === declared.display ? value.display : `${value.display} & type(${declared.display})`;
+  if (value.comparison === null || declared.comparison === null) {
+    return {
+      display,
+      comparison: null,
+      indeterminateReason: value.indeterminateReason ?? declared.indeterminateReason,
+    };
+  }
+  return {
+    display,
+    comparison:
+      value.comparison === declared.comparison
+        ? value.comparison
+        : `${value.comparison} & type(${declared.comparison})`,
+    indeterminateReason: null,
+  };
+}
+
+export function resolveTargetSymbol(exportSymbol: MorphSymbol): MorphSymbol {
+  if (!exportSymbol.isAlias()) {
+    return exportSymbol;
+  }
+  return exportSymbol.getAliasedSymbol() ?? exportSymbol;
+}
+
+export function describePublicExport(
+  managedProject: ManagedTsProject,
+  entryPath: WorkspacePath,
+  entryFile: SourceFile,
+  exportName: string,
+  resolvedSymbol: MorphSymbol,
+): DescribedExport {
+  const checker = managedProject.getTypeChecker().compilerObject;
+  const tsSymbol = resolvedSymbol.compilerSymbol;
+  const firstDecl = resolvedSymbol.getDeclarations()[0]?.compilerNode ?? entryFile.compilerNode;
+  const category = classifyExportCategory(entryFile, exportName, resolvedSymbol);
+
+  let pair: TypePair;
+  if (category === "type") {
+    pair = describeType(checker, checker.getDeclaredTypeOfSymbol(tsSymbol), firstDecl, true);
+  } else if (category === "value-and-type") {
+    pair = combinePairs(
+      describeType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), firstDecl, false),
+      describeType(checker, checker.getDeclaredTypeOfSymbol(tsSymbol), firstDecl, true),
+    );
+  } else {
+    pair = describeType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), firstDecl, false);
+  }
+
+  return {
+    category,
+    signature: normalizeDisplay(managedProject, pair.display),
+    comparisonSignature: pair.comparison,
+    comparisonIndeterminateReason: pair.indeterminateReason,
+    reExportSource: resolveReExportSource(
+      managedProject,
+      entryPath,
+      entryFile,
+      exportName,
+      resolvedSymbol,
+    ),
+  };
+}

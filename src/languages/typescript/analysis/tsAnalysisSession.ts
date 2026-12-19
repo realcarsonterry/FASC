@@ -76,6 +76,20 @@ function collectRawProjectFacts(
   };
 }
 
+function capturePublicApiForSession(
+  managedProject: ManagedTsProject,
+  projectUnit: ProjectUnitDescriptor,
+  input: CaptureUnifiedPublicApiInput | undefined,
+) {
+  return captureTsPublicApiSnapshot(
+    managedProject,
+    projectUnit.language,
+    projectUnit.projectId,
+    projectUnit.rootPath,
+    input,
+  );
+}
+
 function createTsAnalysisFactsSession(
   managedProject: ManagedTsProject,
   projectUnit: ProjectUnitDescriptor,
@@ -130,9 +144,7 @@ function createTsAnalysisFactsSession(
 
     async capturePublicApi(input?: CaptureUnifiedPublicApiInput) {
       ensureOpen();
-      return Promise.resolve(
-        captureTsPublicApiSnapshot(managedProject, projectUnit.language, input),
-      );
+      return Promise.resolve(capturePublicApiForSession(managedProject, projectUnit, input));
     },
 
     async collectBuiltinTypeDiagnostics() {

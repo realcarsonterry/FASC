@@ -4,6 +4,7 @@ import type {
   GateStatus,
   PublicApiDiffResult,
   PublicApiGateDetails,
+  PublicApiIncomparableReason,
   VerificationGateReport,
   VerificationPolicy,
 } from "../domain/verificationTypes.js";
@@ -30,6 +31,8 @@ function buildMissingOrErrorReport(params: {
     removed: [],
     changed: [],
     compilerMismatch: null,
+    incomparableReason: null,
+    incomparableDetail: null,
   };
   return {
     gateId: "public_api",
@@ -59,6 +62,16 @@ function mapProviderFailure(
       durationMs,
     });
   }
+  if (error.code === "BUILD_CONTEXT_UNRESOLVED") {
+    return buildMissingOrErrorReport({
+      status: "inconclusive",
+      reasonCode: "BUILD_CONTEXT_UNRESOLVED",
+      summary: `${side} Public API snapshot unavailable [BUILD_CONTEXT_UNRESOLVED] because build participation cannot be statically confirmed: ${error.message}`,
+      mode: hasBaselineProvider ? "diff" : "baseline_missing",
+      candidateExportCount: null,
+      durationMs,
+    });
+  }
   return buildMissingOrErrorReport({
     status: "inconclusive",
     reasonCode: isEntryMissing ? "PUBLIC_API_ENTRY_NOT_FOUND" : "PUBLIC_API_UNAVAILABLE",
@@ -67,6 +80,37 @@ function mapProviderFailure(
     candidateExportCount: null,
     durationMs,
   });
+}
+
+const INCOMPARABLE_REASON_CODES: Readonly<Record<PublicApiIncomparableReason, GateReasonCode>> = {
+  SNAPSHOT_SCHEMA_MISMATCH: "API_SCOPE_INCOMPARABLE",
+  IDENTITY_VERSION_MISMATCH: "API_SCOPE_INCOMPARABLE",
+  SCOPE_INCOMPARABLE: "API_SCOPE_INCOMPARABLE",
+  TOOLCHAIN_MISMATCH: "COMPILER_FINGERPRINT_MISMATCH",
+  IDENTITY_COLLISION: "API_IDENTITY_COLLISION",
+  SIGNATURE_INCONCLUSIVE: "API_SIGNATURE_INCONCLUSIVE",
+};
+
+function evaluateIncomparable(diff: PublicApiDiffResult): {
+  readonly status: GateStatus;
+  readonly reasonCode: GateReasonCode;
+  readonly summary: string;
+  readonly warnings: readonly string[];
+} {
+  const reason = diff.incomparableReason;
+  const reasonCode = reason === null ? "PUBLIC_API_UNAVAILABLE" : INCOMPARABLE_REASON_CODES[reason];
+  const detail = diff.incomparableDetail ?? "The two snapshots may not be compared.";
+  const mismatch = diff.compilerMismatch;
+  const optNote =
+    mismatch !== null && mismatch.changedConfigOptions.length > 0
+      ? ` Changed options: ${mismatch.changedConfigOptions.join(", ")}.`
+      : "";
+  return {
+    status: "inconclusive",
+    reasonCode,
+    summary: `Public API comparison refused [${reason ?? "UNKNOWN"}]: ${detail}${optNote}`,
+    warnings: ["Refusing to claim Public API equivalence across non-comparable snapshots."],
+  };
 }
 
 function evaluatePublicApiDiff(
@@ -78,20 +122,8 @@ function evaluatePublicApiDiff(
   readonly summary: string;
   readonly warnings: readonly string[];
 } {
-  if (!diff.comparable && diff.compilerMismatch !== null) {
-    const m = diff.compilerMismatch;
-    const optNote =
-      m.changedConfigOptions.length > 0
-        ? ` Changed options: ${m.changedConfigOptions.join(", ")}.`
-        : "";
-    return {
-      status: "inconclusive",
-      reasonCode: "COMPILER_FINGERPRINT_MISMATCH",
-      summary: `Public API comparison is inconclusive: analyzer (${m.baselineAnalyzer.name}@${m.baselineAnalyzer.version} vs ${m.candidateAnalyzer.name}@${m.candidateAnalyzer.version}) or configuration fingerprint mismatch.${optNote}`,
-      warnings: [
-        "Refusing to claim Public API equivalence across mismatched analyzer configurations.",
-      ],
-    };
+  if (!diff.comparable) {
+    return evaluateIncomparable(diff);
   }
 
   const breakingCount = diff.removed.length + diff.changed.length;
@@ -179,6 +211,8 @@ export async function runPublicApiGate(
     removed: diff.removed,
     changed: diff.changed,
     compilerMismatch: diff.compilerMismatch,
+    incomparableReason: diff.incomparableReason,
+    incomparableDetail: diff.incomparableDetail,
   };
 
   return {

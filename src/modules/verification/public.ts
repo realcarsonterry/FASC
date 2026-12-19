@@ -54,6 +54,7 @@ export type {
   PublicApiDiffResult,
   PublicApiExportChange,
   PublicApiGateDetails,
+  PublicApiIncomparableReason,
   TypeCheckDiffResult,
   TypeCheckGateDetails,
   VerificationArchitectureFitnessSnapshot,

@@ -250,7 +250,11 @@ describe("Go build selection drives files, packages, edges and cache keys", () =
       const report = "gateReport" in outcome ? outcome.gateReport : null;
       const gate = report?.gates.find((item) => item.gateId === "public_api");
       expect(gate?.status).toBe("inconclusive");
-      expect(gate?.reasonCode).toBe("PUBLIC_API_UNAVAILABLE");
+      // Task 04 (plan slice 29.5) replaced the generic PUBLIC_API_UNAVAILABLE reason code with
+      // the dedicated BUILD_CONTEXT_UNRESOLVED code so the gate says exactly why it cannot
+      // compare. The verdict is unchanged: status stays `inconclusive` and the write is rolled
+      // back, so no unverifiable Go write can ever reach the target repository.
+      expect(gate?.reasonCode).toBe("BUILD_CONTEXT_UNRESOLVED");
       expect(gate?.summary).toContain("BUILD_CONTEXT_UNRESOLVED");
       expect(fs.readFileSync(path.join(repoDir, target), "utf8")).toBe(before);
     } finally {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { SyntaxNode } from "../../../platform/treesitter/index.js";
+import type { ProjectUnitId } from "../../../shared/languageId.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
@@ -21,6 +22,12 @@ import {
 } from "../runtime/pythonModuleResolver.js";
 import type { PythonModuleIndex } from "../runtime/pythonModuleResolver.js";
 import type { ParsedPythonFile, PythonProjectContext } from "../runtime/pythonProjectContext.js";
+import {
+  PYTHON_PUBLIC_API_IDENTITY_VERSION,
+  computePythonScopeFingerprint,
+  makePythonEntry,
+  resolvePythonEntryScopeId,
+} from "./pythonPublicApiIdentity.js";
 import {
   formatPythonClassSignature,
   formatPythonFunctionSignature,
@@ -231,6 +238,8 @@ function resolveEntryFiles(
 function resolveReExportEntry(
   context: PythonProjectContext,
   moduleIndex: PythonModuleIndex,
+  projectId: ProjectUnitId,
+  scopeId: string,
   entryFile: WorkspacePath,
   name: string,
   binding: ReExportBinding,
@@ -243,26 +252,32 @@ function resolveReExportEntry(
   if (binding.fromFile !== null) {
     const targetDef = resolveReExportedDefinition(context, moduleIndex, binding, 1);
     if (targetDef === null) return null;
-    return {
+    return makePythonEntry(
+      projectId,
+      scopeId,
       entryFile,
       name,
-      category: targetDef.category,
-      signature: targetDef.signature,
+      targetDef.category,
+      targetDef.signature,
       reExportSource,
-    };
+    );
   }
-  return {
+  return makePythonEntry(
+    projectId,
+    scopeId,
     entryFile,
     name,
-    category: "value",
-    signature: "external-reexport",
+    "value",
+    "external-reexport",
     reExportSource,
-  };
+  );
 }
 
 function captureEntryExports(
   context: PythonProjectContext,
   moduleIndex: PythonModuleIndex,
+  projectId: ProjectUnitId,
+  scopeId: string,
   entry: ParsedPythonFile,
 ): readonly UnifiedPublicApiExportEntry[] {
   const dunderAll = extractStaticDunderAll(entry.tree.rootNode);
@@ -277,18 +292,30 @@ function captureEntryExports(
   for (const name of exportNames) {
     const local = localDefs.get(name);
     if (local !== undefined) {
-      entries.push({
-        entryFile: entry.workspacePath,
-        name,
-        category: local.category,
-        signature: local.signature,
-        reExportSource: null,
-      });
+      entries.push(
+        makePythonEntry(
+          projectId,
+          scopeId,
+          entry.workspacePath,
+          name,
+          local.category,
+          local.signature,
+          null,
+        ),
+      );
       continue;
     }
     const binding = bindings.get(name);
     if (binding !== undefined) {
-      const resolved = resolveReExportEntry(context, moduleIndex, entry.workspacePath, name, binding);
+      const resolved = resolveReExportEntry(
+        context,
+        moduleIndex,
+        projectId,
+        scopeId,
+        entry.workspacePath,
+        name,
+        binding,
+      );
       if (resolved !== null) entries.push(resolved);
     }
   }
@@ -303,9 +330,13 @@ export function capturePythonPublicApiSnapshot(
   if (!entriesResult.ok) return entriesResult;
 
   const moduleIndex = buildPythonModuleIndex(context);
+  const projectId = context.projectUnit.projectId;
   const exports: UnifiedPublicApiExportEntry[] = [];
+  const scopeIds: string[] = [];
   for (const entry of entriesResult.value) {
-    exports.push(...captureEntryExports(context, moduleIndex, entry));
+    const scopeId = resolvePythonEntryScopeId(entry, moduleIndex);
+    scopeIds.push(scopeId);
+    exports.push(...captureEntryExports(context, moduleIndex, projectId, scopeId, entry));
   }
 
   const configOptions = {
@@ -314,9 +345,12 @@ export function capturePythonPublicApiSnapshot(
     manifestPath: context.config.manifestPath,
   };
   const hash = createHash("sha256").update(JSON.stringify(configOptions)).digest("hex").slice(0, 16);
+  const scopeFingerprint = computePythonScopeFingerprint(scopeIds);
 
   return ok({
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
+    identityVersion: PYTHON_PUBLIC_API_IDENTITY_VERSION,
+    scopeFingerprint,
     languageId: PYTHON_LANGUAGE_ID,
     entryFiles: entriesResult.value.map((entry) => entry.workspacePath),
     analyzer: { name: "python-tree-sitter", version: "1.0.0" },
