@@ -18,7 +18,12 @@ import type { Result } from "../../shared/result.js";
  * `modules/patching/`; this module only owns entry shape validation.
  */
 
-export const PATCH_OPERATION_KINDS = ["create", "replace_full", "edit_hunks", "delete"] as const;
+export const PATCH_OPERATION_KINDS = [
+  "create",
+  "replace_full",
+  "edit_hunks",
+  "delete",
+] as const satisfies readonly PatchFileOperationInput["kind"][];
 export type PatchOperationKind = (typeof PATCH_OPERATION_KINDS)[number];
 
 export const PATCH_EXECUTION_MODES = [

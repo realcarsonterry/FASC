@@ -151,6 +151,8 @@ fasc setup --client cursor --dry-run
 
 An agent workflow skill matching all 16 tools and the **8-Step Control Plane SOP** is shipped at [.agents/skills/monolith-refactor/SKILL.md](./.agents/skills/monolith-refactor/SKILL.md).
 
+**Structured JSON Pointer error surface (declared limit).** Exact RFC 6901 JSON Pointer issues (`{ pointer, code, message }`) cover only the CLI `--patch-file` entry and the MCP `describe_patch_contract` tool. MCP `apply_verified_patch` advertises the full per-branch `oneOf` union in its `inputSchema`, so `operations` violations are rejected by the MCP SDK **before** the handler runs and surface as JSON-RPC `-32602` (dot-separated paths, no issue code). Arguments that pass the advertised wire schema but fail the stricter internal schema (for example an empty `workspacePath`) return an `isError` tool result carrying the same `issues[{ pointer, code, message }]` shape. Validate a candidate patch with `describe_patch_contract` before calling `apply_verified_patch`.
+
 ---
 
 ## Architecture & Persistent Cache Boundaries

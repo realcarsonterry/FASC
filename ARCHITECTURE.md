@@ -202,6 +202,31 @@ flowchart LR
 3. **禁止泄漏底层类型**：严禁在 `public.ts` 中导出 `ts-morph`、`node:fs`、Git CLI 或 MCP SDK 类型；对外路径统一使用工作区相对 POSIX 路径（`/`）。
 4. **可预期失败显式建模**：所有预期业务失败必须返回判别联合结果或带稳定 `code` 的领域错误。
 
+### 3.1 新增 Patch 操作必改清单（R1-03 登记）
+
+`PatchFileOperationInput["kind"]`（`create` / `replace_full` / `edit_hunks` / `delete`）是跨 CLI 与 MCP 的唯一操作联合。**新增或重命名一个 kind 必须同步下列全部位置**；标 **【编译期】** 的位置在漏改时会让 `npm run typecheck` 直接失败，标 **【约定】** 的位置不会报错、只能靠本清单与评审发现。
+
+| # | 位置 | 强制方式 |
+|---|---|---|
+| 1 | `src/adapters/contracts/patchOperations.ts` `patchOperationSchema` 新增 `z.strictObject` 分支 | 【约定】入口形状真相源，漏改即运行期 `UNKNOWN_OPERATION_KIND` |
+| 2 | `src/adapters/contracts/patchOperations.ts` `PATCH_OPERATION_KINDS` | **【编译期】** `as const satisfies readonly PatchFileOperationInput["kind"][]` |
+| 3 | `src/modules/patching/domain/patchTypes.ts` `PatchFileOperation` 联合 | 【编译期】下游穷尽 switch 依赖它 |
+| 4 | `src/modules/patching/domain/patchTypes.ts` `PatchFileOperationInput` 联合 | 【编译期】同上 |
+| 5 | `src/modules/patching/patchPathResolver.ts` `bindCanonicalOperationPath` | 【编译期】穷尽 `switch`（无 `default`） |
+| 6 | `src/modules/patching/domain/patchPolicy.ts` `normalizeOperationForFingerprint` | 【编译期】穷尽 `switch`（无 `default`） |
+| 7 | `src/modules/patching/patchComputation.ts` `computeSinglePatchOperation` | **【编译期】** 末尾 `const unsupportedOperation: never = op` |
+| 8 | `src/modules/patching/domain/patchPolicy.ts` `isDeleteOperation` | **【编译期】** `default: { const unsupportedOperation: never = op }` |
+| 9 | `src/workflows/execute-safe-step/projectBoundaryGuard.ts` `readExpectedBeforeFingerprint` | **【编译期】** `default: { const unsupportedOperation: never = op }` |
+| 10 | `src/adapters/contracts/patchContractDocument.ts` `PATCH_FIELD_SAMPLES` | 【约定】按**字段名**索引（非 `(kind, field)`），新分支引入新必填字段时必须补样本，否则 `getPatchContractExample()` 抛错（由 `describe_patch_contract` 的 `UNEXPECTED_TOOL_ERROR` 兜底暴露） |
+| 11 | `src/modules/patching/patchPlanner.ts` `assembleVerifiedPatchPlan` 的 `hunkCount` | 【约定】当前仅 `edit_hunks` 产出 `hunkCount` |
+| 12 | `src/modules/patching/domain/patchTypes.ts` `AppliedPatchFileRecord.action` / `PatchBlastRadiusSummary` 三分类 | 【约定】第三套 `create` / `modify` / `delete` 分类，无穷尽守卫 |
+| 13 | `src/adapters/mcp/tools/patchTool.ts` 工具 description 中列出的四种操作 | 【约定】纯文案 |
+| 14 | `src/adapters/contracts/patchContractDocument.ts` 的示例 / 帮助派生逻辑 | 【约定】自动派生，但需人工复核 |
+| 15 | 测试：`tests/adapters/contracts/patchContract.unit.test.ts`（`CROSS_VALIDATION_PROBES`、`PATCH_OPERATION_KINDS` 覆盖断言）、`tests/adapters/entryPatchContract.e2e.test.ts` | 【约定】 |
+| 16 | 文档：`README.md` MCP 工具表、`PROGRESS.md`、`.agents/skills/monolith-refactor/SKILL.md` | 【约定】 |
+
+**不变式**：新增 kind 时，`npm run typecheck` 必须因第 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 项之一失败；若 typecheck 仍然为 0，说明本清单已过期，必须先更新本清单。
+
 ---
 
 ## 4. 双门禁与排除说明

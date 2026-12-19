@@ -42,6 +42,7 @@
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
+| R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
 
 ---
 
@@ -87,6 +88,18 @@
 3. `npm run lint` 2 处复杂度超限修复：`buildPatchStepInput`（16 → ≤ 15，拆 3 个具名纯函数）与 `tests/adapters/contracts/patchContract.unit.test.ts` 的 `matchesSchema`（30 → 拆为 `matchesStringSchema` / `matchesArraySchema` / `matchesObjectSchema` / `hasAllRequiredKeys` / `matchesExactlyOneOf`）。**未放宽任何 ESLint / depcruise / TypeScript 规则。**
 4. 删除上一位 Agent 的临时探针目录 `.fasc-scratch/`（`probe2..5.mjs` / `sdkprobe.mjs` / `zprobe.mjs`，已逐文件确认零用户内容）。
 
+### 与计划草案的偏离（必须知悉，R1-05 登记）
+
+`FASC-M28-M34-PLAN.md` 第 93 行冻结的入口签名为
+`parsePatchOperations(value: unknown): Result<readonly PatchFileOperationInput[], readonly InputIssue[]>`。
+落地实现为
+`parsePatchOperations(value: unknown, basePointer: string): Result<readonly PatchFileOperationInput[], readonly PatchInputIssue[]>`（`src/adapters/contracts/patchOperations.ts`）。两处偏离及其理由：
+
+1. **新增必填参数 `basePointer: string`**。CLI `--patch-file` 同时接受**对象外壳**（`{ operations: [...] }`，错误指针必须落在 `/operations/0/...`）与**数组短格式**（`[...]`，错误指针必须落在 `/0/...`）；MCP `describe_patch_contract` 的 `candidateOperations` 又是第三种调用形态。指针必须相对**调用方传入的原始文档**，因此解析器必须显式接收基准指针；靠内部猜测会重新制造「指针漂移」缺陷。数组短格式传 `""`、对象外壳传 `"/operations"`（见 `src/adapters/cli/patchFileLoader.ts` 与 `src/adapters/mcp/tools/patchContractTools.ts`）。
+2. **错误项类型 `InputIssue` → `PatchInputIssue`**。计划草案的 `InputIssue` 未冻结字段集合；落地形态为 `{ pointer: string; code: PatchInputIssueCode; message: string }`，其中 `PatchInputIssueCode ∈ INVALID_TYPE | UNEXPECTED_FIELD | VALUE_TOO_SMALL | UNKNOWN_OPERATION_KIND | INVALID_VALUE`（由 `toPatchInputIssues` 从 Zod issue code 映射，`unrecognized_keys` 逐字段展开为独立 `UNEXPECTED_FIELD` 项）。改名是为了避免与 `languages/contracts/` 及 `modules/` 中既有的 `*Issue` 类型同名冲突，并让 `code` 成为可穷尽的字面量联合。
+
+无运行期行为风险：两处偏离都只影响错误项的**定位基准**与**类型名**，解析判定逻辑与 `patchOperationsSchema` 完全一致（由 `tests/adapters/contracts/patchContract.unit.test.ts` 的 JSON Schema × 真实解析器交叉校验用例覆盖）。
+
 ### 门禁验证记录（真实输出）
 
 | 命令 | 结果 | 退出码 | 说明 |
@@ -111,6 +124,61 @@
 - `--entry-files` 仅落地 CLI 面（对应 `ts-missing-entry-cli-phantom-option` 的责任边界）。MCP `apply_verified_patch` 的 `entryFiles` / `publicApiMode` 按 `FASC-M28-M34-PLAN.md` **29.1** 归属 M29，本轮**未扩 scope**。
 - `patch-fingerprint` 用例当前行覆盖 85.71%（未覆盖分支为 `createWorkspacePath` 失败路径在组合根外的边界）；覆盖率门槛未新增该目录。
 - 本轮未运行 `npm pack --dry-run`（非本任务验收项）。
+
+---
+
+## R1 返修记录（独立审查 R1 登记的 6 条问题）
+
+> 返修起点 `f46c645d4fc9d5f7c68868a6e5c738cea31fdea1`（R1 审查的冻结候选）。**只修 R1-01～R1-06，未重做任务 01 / 02**；未触碰 `tests/regression/baseline/*.json`（27 份冻结证据）、未改 `tests/regression/manifest.json` 的任何 `defect` / `control` `expected`、未放宽任何门禁或覆盖率阈值、未删除或弱化任何既有测试断言。
+
+### R1-01 · P1 · MCP `apply_verified_patch` 错误面未接入共享结构化契约
+
+**选择路线 (b)**（显式声明面限定），理由：SDK 1.32.2 的 `McpServer.setToolRequestHandlers` 用**同一份** `tool.inputSchema` 同时生成 `tools/list` 的 advertised JSON Schema 与 `tools/call` 的入参校验（`validateToolInput`），二者无法在不削弱 advertised Schema 的前提下解耦；要让 handler 接管就必须把 `inputSchema` 换成放行结构（`.catch()` / 非对象 schema → `EMPTY_OBJECT_JSON_SCHEMA`），这正是 R1 禁止的「丢失分支条件的宽松结构」，且会重新制造「advertised 与 enforced 漂移」缺陷。
+
+**修复前可观察失败**（InMemoryTransport 实测）：`apply_verified_patch` 传入 `{ kind: "replace_full", path: "src/a.ts" }` 返回 `isError:true` 且文本为 `MCP error -32602: Input validation error: Invalid arguments for tool apply_verified_patch: Invalid input: expected string, received undefined at operations[0].expectedBeforeFingerprint`（**点分路径、无 `code`、无 `issues`**）；同时 `patchTool.ts` 的 `formatValidationError(parsed.error)` 路径对 `operations` 违规**不可达**（SDK 先拦截），却对 `workspacePath: ""` 这类「wire 放行 / 严格拒绝」的入参只产出点分路径字符串，与共享 `PatchInputIssue` 不同构 —— 属于「看起来已覆盖」的死代码。
+
+**修复后结果**：
+1. `src/adapters/mcp/tools/patchTool.ts`：删除 `formatValidationError` 依赖，新增内部 `formatArgsIssues(ZodError)`，把**可达**的严格 schema 拒绝映射为 `isError:true` 工具结果 `{ schemaVersion, ok:false, error:{code:"INVALID_ARGUMENTS", message}, issues:[{pointer,code,message}] }`，`issues` 直接由共享 `toPatchInputIssues(error, "")` 产出（与 `describe_patch_contract` 逐字同构），`message` 经 `sanitizeMcpMessage` 脱敏。**未改动 advertised `inputSchema`**（仍为含 `oneOf` / `required` / `additionalProperties:false` 的 `applyVerifiedPatchWireSchema`）。
+2. 面限定声明四处落地：工具 description（`registerPatchTool`）、`README.md`「Structured JSON Pointer error surface (declared limit)」、本节、以及 `tests/regression/manifest.json` 的 `patch-invalid.notes`（**仅新增一条 notes，未改 `expected` / `baseline` / `role`**）。
+3. 新增测试 `tests/adapters/entryPatchContract.e2e.test.ts`「pins the apply_verified_patch argument error surface without weakening the advertised schema」：
+   - (1) `operations` 违规 → `isError:true` + 文本含 `MCP error -32602` 与 `operations[0].expectedBeforeFingerprint`，且**不含** `"issues"`（钉死 SDK 拦截面）；
+   - (2) `workspacePath: ""` → `isError:true` + `issues[0].pointer === "/workspacePath"`、`code === "VALUE_TOO_SMALL"`；
+   - 两条路径均断言零写入（仓库快照 / `git status --porcelain` / `HEAD` 三重不变）。
+
+**对 D-08 的实际影响范围**：D-08（`patch-invalid`）的责任入口是 **CLI `--patch-file`**，其精确 JSON Pointer 能力**未受影响**；本次只是把 MCP `apply_verified_patch` 的 `operations` 错误面**如实声明为 SDK `-32602`**，并把 MCP 侧原本可达却用点分路径的那部分补齐为共享结构。**未宣称 MCP `apply_verified_patch` 具备与 `describe_patch_contract` 等价的 `operations` 结构化校验。**
+
+### R1-02 · P2 · `describe_patch_contract` 无异常兜底
+
+**修复前可观察失败**：`handleDescribePatchContract` 同步且无 `try/catch`；`patchContractDocument.ts` 的 `sampleForField` 在必填字段无样本时 `throw`，该异常会越过工具边界（与同文件 `handleGetPatchFingerprint` 的 `formatUnexpectedToolError` 兜底风格不一致）。
+
+**修复后结果**：`handleDescribePatchContract(ctx, rawArgs)` 外层补 `try/catch → formatUnexpectedToolError(error, ctx.logger, "describe_patch_contract")`，注册回调改为传入 `ctx`。新增测试 `tests/adapters/mcp/describePatchContractError.unit.test.ts`：以 `vi.mock` 局部替换 `src/adapters/contracts/public.js` 的 `getPatchContractExample` 使其抛错，断言 `describe_patch_contract` 返回 `isError:true` 工具结果（**非协议错误**）且 `error.code === "UNEXPECTED_TOOL_ERROR"`、消息脱敏。
+
+### R1-03 · P2 · 新增 Patch 操作的同步点缺乏编译期强制
+
+**修复后结果**（未改变任何现有运行时行为）：
+1. `src/adapters/contracts/patchOperations.ts`：`PATCH_OPERATION_KINDS` 改为 `as const satisfies readonly PatchFileOperationInput["kind"][]`。
+2. `src/modules/patching/patchComputation.ts`：`edit_hunks` 由「末尾隐式 else」改为显式 `if (op.kind === "edit_hunks") { … }`，其后 `const unsupportedOperation: never = op;` + `throw`（原先「同时带 `expectedBeforeFingerprint` 与 `hunks` 的新 kind 会被静默当作 `edit_hunks`」的 fail-open 消失）。
+3. `src/modules/patching/domain/patchPolicy.ts`：新增 `isDeleteOperation(op)` 穷尽 `switch`（`default: { const unsupportedOperation: never = op; throw … }`），`validateSingleOperationPolicy` 改用 `isDeleteOperation(op) && !policy.allowDeleteFiles`。
+4. `src/workflows/execute-safe-step/projectBoundaryGuard.ts`：新增 `readExpectedBeforeFingerprint(op)` 穷尽 `switch`（`create → undefined`，其余三分支返回指纹，`default: { const unsupportedOperation: never = op; throw … }`），替换原先 `op.kind !== "create" && "expectedBeforeFingerprint" in op` 的 fail-open 表达式。
+5. `ARCHITECTURE.md` 新增「### 3.1 新增 Patch 操作必改清单（R1-03 登记）」：16 项清单，逐项标注 **【编译期】** / **【约定】**，并写明不变式「新增 kind 时 `npm run typecheck` 必须失败，否则清单已过期」。
+
+**运行时影响说明**：第 2 / 3 / 4 项的 `throw` 分支在类型层面**不可达**（入口 `patchOperationsSchema` 是 `strictObject` 判别联合，未知 kind 在入口即被拒绝）；它们把「新增 kind 忘记处理」从静默误判改为编译期失败 + 防御性 fail-closed。
+
+### R1-04 · P2 · U-02 在任务 01 中被静默丢弃
+
+**修复后结果**：见上文 M28.1 的「### 未采集项：U-02（并发 / 崩溃注入标注集与故障注入基线）— **NOT RUN**」小节（最小所需条件、归属任务 07 / 08 / 13、验收阈值 合法放行率 ≥95% / 非法拦截率 ≥99% / 故障恢复率 100%）。**未补做采集，未声称任何并发或崩溃安全结论。**
+
+### R1-05 · P2 · `parsePatchOperations` 签名偏离冻结计划且未登记
+
+**修复后结果**：见上文 M28.2 的「### 与计划草案的偏离（必须知悉，R1-05 登记）」小节（`basePointer` 参数与 `InputIssue` → `PatchInputIssue` 改名的理由与无风险论证）。**签名未改动。**
+
+### R1-06 · P2 · `patchOperationSchema`（单数）无生产消费者却经 `public.ts` 导出
+
+**修复后结果**：`src/adapters/contracts/public.ts` 移除 `patchOperationSchema` 导出（`patchOperationsSchema` 已足够；单数 schema 仅在 `patchOperations.ts` 内部被 `z.array(patchOperationSchema)` 组合）。移除后 `grep -rn "patchOperationSchema" src/` 仅剩定义（`patchOperations.ts:65`）与内部组合（`patchOperations.ts:91`）。
+
+### 回退方法
+
+`git revert <本轮返修提交>`。本轮不触碰任何用户仓库、不写目标仓缓存、不改客户端配置；`tests/regression/baseline/*.json` 零改动。
 
 ---
 
@@ -160,6 +228,19 @@
 | `npm run build` | PASSED（退出码 0） | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` |
 | `npm run test:coverage` | PASSED（退出码 0） | Statements 84.27% (13246/15717)、Branches 71.48% (8857/12390)、Functions 92.80% (2347/2529)、Lines 86.08% (12663/14710)；10 核心目录门槛全绿 |
 | `git diff --check` | PASSED（退出码 0） | 仅 `ARCHITECTURE.md` 的 LF→CRLF 提示，无空白错误 |
+
+### 未采集项：U-02（并发 / 崩溃注入标注集与故障注入基线）— **NOT RUN**（R1-04 登记）
+
+`FASC-M28-M34-PLAN.md` M28 范围要求「启动 U-02、U-03 数据采集」，`FASC-AGENT-PROMPTS.md` 任务 01 覆盖 `U-02～U-03`。**U-03（冷/热测量脚本 + 初始基线）已完整交付**；**U-02 在任务 01 中未启动，零产物、零归属**，属于静默丢弃。本轮**不补做采集**（缺真实并发/崩溃注入能力，见下），改为如实登记，与 U-03 的处置对称。
+
+- **状态**：`NOT RUN`（无标注集、无故障注入基线、无实测数据）。
+- **最小所需条件（缺一不可）**：
+  1. **真实并发能力**：跨进程文件写锁（`platform/storage` 的 repo write lock）与 MCP `WorkspaceConcurrencyGuard` 在**多进程**下可稳定复现竞争的隔离夹具（当前仓库只有进程内 guard 单测）。
+  2. **崩溃注入能力**：可在任意事务阶段（取得写锁后 / 写入中 / 提交前 / 提交中）确定性 kill 进程或断电模拟的手段（例如可注入的 `SIGKILL` 时点钩子），且不依赖目标仓库自身脚本。
+  3. **可判定真值**：合法/非法请求标注集（每条含期望放行/拦截结论）与「故障后仓库必须回到已知状态」的可机器校验不变量。
+- **归属任务**：**任务 07**（`FASC-M28-M34-PLAN.md` 30.6 / 34.5 故障注入）为主责；**任务 08**（服务测试命中候选版本）与 **任务 13**（可回滚组合变更）为依赖方。
+- **验收阈值**：合法请求放行率 **≥ 95%**、非法请求拦截率 **≥ 99%**、故障恢复率 **100%**（任一注入点崩溃后工作区必须 100% 回到事务前状态且零残留 worktree / 锁）。
+- **本轮未声称**：任何并发正确性、崩溃安全性或恢复率的实测结论。
 
 ### 与计划草案的偏离（必须知悉）
 

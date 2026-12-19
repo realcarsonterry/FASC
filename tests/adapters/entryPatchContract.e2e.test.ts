@@ -556,4 +556,70 @@ describe("shared patch entry contract across CLI and MCP", () => {
       await fixture.app.dispose();
     }
   }, 180_000);
+
+  it("pins the apply_verified_patch argument error surface without weakening the advertised schema", async () => {
+    const fixture = createFixture();
+    try {
+      const before = snapshotRepo(fixture.repoDir);
+
+      await withMcpClient(fixture.app, async (client) => {
+        // (1) `operations` violations never reach the handler: the advertised inputSchema keeps
+        // the full per-branch oneOf union, so the MCP SDK rejects them with JSON-RPC -32602
+        // before `handleApplyVerifiedPatch` runs. The SDK surfaces that as an isError tool
+        // result whose text is the raw protocol message (dot-separated paths, no issue code),
+        // which is why structured JSON Pointer issues are documented as covering only
+        // `describe_patch_contract` and the CLI `--patch-file` entry.
+        const rejected = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: {
+            workspacePath: fixture.repoDir,
+            operations: [{ kind: "replace_full", path: "src/a.ts" }],
+            dryRun: true,
+          },
+        });
+        expect(rejected.isError).toBe(true);
+        const rejectedText = extractText(rejected);
+        expect(rejectedText).toContain("MCP error -32602");
+        expect(rejectedText).toContain("operations[0].expectedBeforeFingerprint");
+        expect(rejectedText).not.toContain('"issues"');
+        expectNoHostPath(rejectedText, fixture.repoDir);
+
+        // (2) Arguments the wire schema accepts but the stricter internal schema rejects must
+        // return an isError tool result carrying the SAME structured issue shape as
+        // describe_patch_contract (pointer + code + message).
+        const raw = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: {
+            workspacePath: "",
+            operations: [{ kind: "create", path: "src/b.ts", content: "export const b = 2;\n" }],
+            dryRun: true,
+          },
+        });
+        expect(raw.isError).toBe(true);
+        const text = extractText(raw);
+        expectNoHostPath(text, fixture.repoDir);
+        const payload = JSON.parse(text) as {
+          readonly ok: boolean;
+          readonly error: { readonly code: string; readonly message: string };
+          readonly issues: readonly {
+            readonly pointer: string;
+            readonly code: string;
+            readonly message: string;
+          }[];
+        };
+        expect(payload.ok).toBe(false);
+        expect(payload.error.code).toBe("INVALID_ARGUMENTS");
+        expect(payload.error.message).toContain("/workspacePath");
+        expect(payload.issues.map((issue) => issue.pointer)).toEqual(["/workspacePath"]);
+        expect(payload.issues[0]?.code).toBe("VALUE_TOO_SMALL");
+        expect(payload.issues[0]?.message).toContain("workspacePath");
+      });
+
+      expect(snapshotRepo(fixture.repoDir)).toBe(before);
+      expect(runGit(fixture.repoDir, ["status", "--porcelain"])).toBe("");
+      expect(runGit(fixture.repoDir, ["rev-parse", "HEAD"])).toBe(fixture.initialSha);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
 });

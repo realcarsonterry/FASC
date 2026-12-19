@@ -4,7 +4,6 @@ export {
   PATCH_OPERATION_KINDS,
   formatPatchInputIssues,
   parsePatchOperations,
-  patchOperationSchema,
   patchOperationsSchema,
   patchPolicySchema,
   toJsonPointer,

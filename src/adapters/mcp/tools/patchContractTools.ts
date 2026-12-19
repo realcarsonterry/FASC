@@ -46,12 +46,16 @@ function buildContractPayload(candidate: unknown): Record<string, unknown> {
   return { ...contract, validation };
 }
 
-function handleDescribePatchContract(rawArgs: unknown): CallToolResult {
-  const parsed = describePatchContractArgsSchema.safeParse(rawArgs);
-  if (!parsed.success) {
-    return formatValidationError(parsed.error);
+function handleDescribePatchContract(ctx: McpToolContext, rawArgs: unknown): CallToolResult {
+  try {
+    const parsed = describePatchContractArgsSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return formatValidationError(parsed.error);
+    }
+    return formatToolSuccess(buildContractPayload(parsed.data.candidateOperations));
+  } catch (error: unknown) {
+    return formatUnexpectedToolError(error, ctx.logger, "describe_patch_contract");
   }
-  return formatToolSuccess(buildContractPayload(parsed.data.candidateOperations));
 }
 
 async function handleGetPatchFingerprint(
@@ -98,7 +102,7 @@ export function registerPatchContractTools(server: McpServer, ctx: McpToolContex
         openWorldHint: false,
       },
     },
-    (args) => handleDescribePatchContract(args),
+    (args) => handleDescribePatchContract(ctx, args),
   );
 
   server.registerTool(

@@ -58,6 +58,27 @@ function readExistingForOperation(
   return ok({ content, fingerprint });
 }
 
+function computeEditHunksOperation(
+  op: Extract<PatchFileOperation, { readonly kind: "edit_hunks" }>,
+  absolutePath: string,
+  existing: { readonly content: string; readonly fingerprint: string },
+): Result<ComputedPatchOperation, PatchingError> {
+  const hunkApplied = applyTextHunks(existing.content, op.hunks, op.path);
+  if (!hunkApplied.ok) {
+    return hunkApplied;
+  }
+  return ok({
+    operation: op,
+    absolutePath,
+    action: "modify",
+    changedLines: hunkApplied.value.changedLines,
+    beforeContent: existing.content,
+    beforeFingerprint: existing.fingerprint,
+    afterFingerprint: computeContentFingerprint(hunkApplied.value.content),
+    nextContent: hunkApplied.value.content,
+  });
+}
+
 export function computeSinglePatchOperation(
   op: PatchFileOperation,
   absolutePath: string,
@@ -112,18 +133,15 @@ export function computeSinglePatchOperation(
     });
   }
 
-  const hunkApplied = applyTextHunks(existing.value.content, op.hunks, op.path);
-  if (!hunkApplied.ok) {
-    return hunkApplied;
+  if (op.kind === "edit_hunks") {
+    return computeEditHunksOperation(op, absolutePath, existing.value);
   }
-  return ok({
-    operation: op,
-    absolutePath,
-    action: "modify",
-    changedLines: hunkApplied.value.changedLines,
-    beforeContent: existing.value.content,
-    beforeFingerprint: existing.value.fingerprint,
-    afterFingerprint: computeContentFingerprint(hunkApplied.value.content),
-    nextContent: hunkApplied.value.content,
-  });
+
+  // Compile-time exhaustiveness guard: adding a new PatchFileOperation kind without
+  // handling it here must fail `npm run typecheck` instead of silently falling through
+  // into the `edit_hunks` branch above.
+  const unsupportedOperation: never = op;
+  throw new Error(
+    `Unsupported patch operation kind: ${JSON.stringify(unsupportedOperation)}`,
+  );
 }

@@ -99,13 +99,31 @@ function validateUniqueOperationPaths(
   return null;
 }
 
+function isDeleteOperation(op: PatchFileOperation): boolean {
+  switch (op.kind) {
+    case "create":
+    case "replace_full":
+    case "edit_hunks":
+      return false;
+    case "delete":
+      return true;
+    default: {
+      // Compile-time exhaustiveness guard for `PatchFileOperation["kind"]`.
+      const unsupportedOperation: never = op;
+      throw new Error(
+        `Unsupported patch operation kind: ${JSON.stringify(unsupportedOperation)}`,
+      );
+    }
+  }
+}
+
 function validateSingleOperationPolicy(
   mode: PatchExecutionMode,
   op: PatchFileOperation,
   policy: PatchBlastRadiusPolicy,
   isTestFilePath: PatchTestPathPredicate,
 ): PatchingError | null {
-  if (op.kind === "delete" && !policy.allowDeleteFiles) {
+  if (isDeleteOperation(op) && !policy.allowDeleteFiles) {
     return {
       code: "FILE_DELETE_FORBIDDEN",
       message: `Deleting file '${op.path}' is forbidden unless allowDeleteFiles is explicitly enabled.`,

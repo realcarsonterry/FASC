@@ -439,7 +439,8 @@
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "02" },
       "notes": [
         "Correct behaviour: the rejection must name every offending JSON Pointer plus the accepted shape.",
-        "Frozen baseline at 1c2a168: stderr is exactly \"Error [INVALID_ARGUMENTS]: Invalid --patch-file schema: Invalid input\" — no pointer, no field name, no accepted shape."
+        "Frozen baseline at 1c2a168: stderr is exactly \"Error [INVALID_ARGUMENTS]: Invalid --patch-file schema: Invalid input\" — no pointer, no field name, no accepted shape.",
+        "R1-01 surface limit: structured JSON Pointer errors cover the CLI `--patch-file` entry and MCP `describe_patch_contract` only. MCP `apply_verified_patch` rejects `operations` violations through the advertised inputSchema before the handler runs, so the MCP SDK returns JSON-RPC -32602 (dot-separated paths, no issue code)."
       ]
     },
     {

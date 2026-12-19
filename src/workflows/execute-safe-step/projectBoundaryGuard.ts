@@ -1,5 +1,6 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type { ContractDiscoveryReport } from "../../modules/contracts/public.js";
+import type { PatchFileOperationInput } from "../../modules/patching/public.js";
 import { isPathInsideProjectRoot } from "../../shared/languageId.js";
 import type { ProjectUnitId } from "../../shared/languageId.js";
 import { parseSymbolId } from "../../shared/symbolId.js";
@@ -34,6 +35,28 @@ function normalizePath(raw: string): WorkspacePath | null {
   return parsed.ok ? parsed.value : null;
 }
 
+/**
+ * Compile-time exhaustiveness guard for `PatchFileOperationInput["kind"]`: a new operation
+ * kind must be classified explicitly here instead of silently fail-open (no fingerprint
+ * recorded, therefore no contract-impact approval check).
+ */
+function readExpectedBeforeFingerprint(op: PatchFileOperationInput): string | undefined {
+  switch (op.kind) {
+    case "create":
+      return undefined;
+    case "replace_full":
+    case "edit_hunks":
+    case "delete":
+      return op.expectedBeforeFingerprint;
+    default: {
+      const unsupportedOperation: never = op;
+      throw new Error(
+        `Unsupported patch operation kind: ${JSON.stringify(unsupportedOperation)}`,
+      );
+    }
+  }
+}
+
 export function extractTransformTargetPaths(
   input: ExecuteSafeRefactorStepInput,
 ): readonly TargetPathEntry[] {
@@ -43,10 +66,7 @@ export function extractTransformTargetPaths(
     for (const op of transform.operations) {
       const normalized = normalizePath(op.path);
       if (normalized === null) continue;
-      const fp =
-        op.kind !== "create" && "expectedBeforeFingerprint" in op
-          ? op.expectedBeforeFingerprint
-          : undefined;
+      const fp = readExpectedBeforeFingerprint(op);
       entries.push({
         path: normalized,
         ...(fp !== undefined ? { expectedBeforeFingerprint: fp } : {}),

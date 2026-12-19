@@ -1,5 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ZodError } from "zod";
+import { formatPatchInputIssues, toPatchInputIssues } from "../../contracts/public.js";
 import type {
   PatchBlastRadiusPolicy,
   PatchExecutionMode,
@@ -15,7 +17,7 @@ import {
   formatToolJsonError,
   formatToolSuccess,
   formatUnexpectedToolError,
-  formatValidationError,
+  sanitizeMcpMessage,
 } from "../responseFormatter.js";
 import { applyVerifiedPatchArgsSchema, applyVerifiedPatchWireSchema } from "../schemas/index.js";
 import type { ApplyVerifiedPatchArgs } from "../schemas/index.js";
@@ -138,6 +140,31 @@ function formatPatchOutcome(outcome: SafeRefactorOutcome): CallToolResult {
   return formatToolJsonError(outcome);
 }
 
+/**
+ * Renders entry-argument violations as the SAME structured issue shape that
+ * `describe_patch_contract` returns (`pointer` + `code` + `message`), so a client can
+ * consume one error model.
+ *
+ * Reachability is deliberately narrow: `operations` violations never reach this function
+ * because the advertised `inputSchema` already carries the full per-branch `oneOf` union and
+ * the MCP SDK rejects them with JSON-RPC `-32602` before the handler runs. Only arguments
+ * that the advertised wire schema accepts but the stricter internal schema rejects (for
+ * example an empty `workspacePath`, or an approval scope missing both `planFingerprint` and
+ * `touchedFiles`) land here.
+ */
+function formatArgsIssues(error: ZodError): CallToolResult {
+  const issues = toPatchInputIssues(error, "");
+  return formatToolJsonError({
+    schemaVersion: "1.0",
+    ok: false,
+    error: {
+      code: "INVALID_ARGUMENTS",
+      message: sanitizeMcpMessage(formatPatchInputIssues(issues)),
+    },
+    issues,
+  });
+}
+
 async function handleApplyVerifiedPatch(
   ctx: McpToolContext,
   rawArgs: unknown,
@@ -145,7 +172,7 @@ async function handleApplyVerifiedPatch(
 ): Promise<CallToolResult> {
   const parsed = applyVerifiedPatchArgsSchema.safeParse(rawArgs);
   if (!parsed.success) {
-    return formatValidationError(parsed.error);
+    return formatArgsIssues(parsed.error);
   }
   const args = parsed.data;
 
@@ -201,7 +228,7 @@ export function registerPatchTool(server: McpServer, ctx: McpToolContext): void 
     "apply_verified_patch",
     {
       description:
-        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Applies a bounded, fingerprint-verified multi-file patch (create, replace_full, edit_hunks, delete) inside an isolated temporary Git worktree with TypeCheckGate, PublicApiGate, and ProjectTestGate verification. Supports mode='refactor' (default: forbids editing test files and deleting files unless explicitly allowed in policy) and mode='lock_behavior' (characterization-test-only mode that forbids non-test edits and requires all 3 gates including an executable package.json#scripts.test). Never executes tests unless allowProjectTestExecution is explicitly true. Fast-forward merges only if all required gates pass; otherwise rolls back cleanly. Never runs git push. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
+        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Applies a bounded, fingerprint-verified multi-file patch (create, replace_full, edit_hunks, delete) inside an isolated temporary Git worktree with TypeCheckGate, PublicApiGate, and ProjectTestGate verification. Supports mode='refactor' (default: forbids editing test files and deleting files unless explicitly allowed in policy) and mode='lock_behavior' (characterization-test-only mode that forbids non-test edits and requires all 3 gates including an executable package.json#scripts.test). Never executes tests unless allowProjectTestExecution is explicitly true. Fast-forward merges only if all required gates pass; otherwise rolls back cleanly. Never runs git push. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY. ERROR SURFACE: the advertised inputSchema enforces the full per-branch union, so `operations` violations are rejected by the MCP SDK with JSON-RPC -32602 before this handler runs (the SDK surfaces it as an isError tool result whose text is the raw protocol message with dot-separated paths and no issue code). Arguments that pass the wire schema but fail the stricter internal schema return an isError tool result carrying `issues[{pointer, code, message}]` identical in shape to describe_patch_contract. Structured JSON Pointer errors for `operations` are only available from describe_patch_contract and the CLI `--patch-file` entry.",
       inputSchema: applyVerifiedPatchWireSchema,
       annotations: {
         readOnlyHint: false,
