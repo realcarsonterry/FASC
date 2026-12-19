@@ -15,14 +15,6 @@ import type {
 export const GO_PUBLIC_API_IDENTITY_VERSION = "go-identity-1.0";
 
 /**
- * `internal/` packages stay inside the protected scope on purpose: a package that
- * is only importable from inside the module still has in-module consumers, so
- * removing or moving one of its exports is a breaking change for them.
- */
-export const GO_INTERNAL_SCOPE_NOTE =
-  "Go internal/ packages are protected as in-module public contracts; they are never exempted from the snapshot.";
-
-/**
  * Logical identity for one Go export: the module-relative package import path is
  * the scope, and the receiver-qualified name is the qualified name.
  *
@@ -32,6 +24,11 @@ export const GO_INTERNAL_SCOPE_NOTE =
  * overwrite each other. The pointer difference is additionally visible in the
  * comparison signature. `name` stays the human-facing display name and
  * `entryFile` stays the package import path for locating findings.
+ *
+ * `internal/` packages deliberately stay inside the protected scope: they are
+ * still importable from inside the module, so removing or moving one of their
+ * exports breaks real in-module consumers. There is no internal-package
+ * exemption anywhere in the Go producer.
  */
 export function makeGoEntry(
   projectId: ProjectUnitId,
