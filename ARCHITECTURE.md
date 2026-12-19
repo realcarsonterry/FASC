@@ -234,6 +234,14 @@ flowchart LR
 - **新增端口字段**：`languages/contracts/languagePorts.ts` 的 `StaticAnalysisProviderPort.factContextFingerprint?: string`（可选）声明「语言侧会改变事实产出的全部输入」的稳定指纹；Go 适配器填入 `formatGoBuildSelectionFingerprint(conditions)`（含 `GO_BUILD_SELECTION_RULE_VERSION` + 规范化 GOOS / GOARCH / cgo / 标签）。消费方必须把它折进读缓存与快照缓存键：`composition/createWorkflowPorts.ts` 派生注册表级摘要 `analysisContextFingerprintDigest` → MCP `readCache` 键与 `buildProjectSnapshotCacheKey(..., extraConfigTag)`；Public API 快照的 `configFingerprint.options.buildSelection` 记录同一指纹。
 - **未决即阻断**：静态无法确认参与的文件保留在只读分析中并记入 `unresolvedPaths` / `unresolvedConditions`，同时 `captureGoPublicApiSnapshot()` 返回 `BUILD_CONTEXT_UNRESOLVED`（Public API 证据不可用 → 写事务必需门禁不得通过）。
 
+### 3.3 Public API 逻辑身份与比较表示（M28 任务 04）
+
+- **契约字段**：`src/languages/contracts/publicApiIdentity.ts` 冻结 `PublicExportIdentity { projectId, scopeId, qualifiedName }` 与 `UnifiedPublicApiIdentityVersion`；`unifiedModelTypes.ts` 的 `UnifiedPublicApiSnapshot` 升到 `schemaVersion: "2.0"` 并新增 `identityVersion` + `scopeFingerprint`，`UnifiedPublicApiExportEntry` 新增 `comparisonSignature: string | null`、`comparisonIndeterminateReason: string | null` 与 `identity`。**定位信息（`entryFile` / `reExportSource`）永远不参与身份**，`signature` 只用于展示、绝不用于判等。
+- **语言侧唯一所有权**：`scopeId` 是可导入的逻辑作用域（TS 公开子路径、Go 模块导入路径、Python 可导入模块路径），`qualifiedName` 携带全部区分符（Go 保留接收者指针标记 `(*Box[T]).Unwrap`、Python/TS 保留导出别名）。语言差异只允许出现在各自语言包的生产者中。
+- **比较器语言无关**：`src/modules/verification/domain/publicApiDiff.ts` 只读上述契约字段，**禁止按 `languageId` 分支**。索引前先做 fail-closed 校验：重复身份（`IDENTITY_COLLISION`）、比较签名不确定（`SIGNATURE_INCONCLUSIVE`）、schema / `identityVersion` / `scopeFingerprint` 不一致（`SNAPSHOT_SCHEMA_MISMATCH` / `IDENTITY_VERSION_MISMATCH` / `SCOPE_INCOMPARABLE`）与分析器或配置指纹不一致（`TOOLCHAIN_MISMATCH`）一律拒绝比较，绝不静默降级为「已变更」。
+- **TS 规范化**：`src/languages/typescript/analysis/tsTypeCanonicalizer.ts` 从 `ts.Type` 图推导比较值（**禁止对打印文本做分隔符切分或排序**）：联合成员逐个规范化后按规范值排序；交叉、元组、类型实参、重载与参数列表保序；对象属性按名排序但保留 `?` 与 `readonly`；字符串/数字/布尔字面量保留原文；节点与深度预算耗尽时返回显式不确定原因。
+- **门禁原因码**：`gates/publicApiGate.ts` 新增 `API_IDENTITY_COLLISION` / `API_SIGNATURE_INCONCLUSIVE` / `API_SCOPE_INCOMPARABLE` / `BUILD_CONTEXT_UNRESOLVED`（均为 `inconclusive`，绝不伪装成 `passed`）。
+
 ---
 
 ## 4. 双门禁与排除说明

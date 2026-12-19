@@ -40,10 +40,78 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M28.4 | 让 API 比较认逻辑身份，保持跨语言隔离（任务 04：切片 29.2 / 29.4 / 29.5） | 已完成 | 379 模块 0 架构违规、104 文件 463 passed \| 1 skipped、覆盖率全局 86.39% 行 / 93.02% 函数；`PublicExportIdentity` 三元组 + `identityVersion` + `scopeFingerprint` + `comparisonSignature` 进入语言契约（快照 `schemaVersion` 1.0 → 2.0）；比较器在建索引前 fail-closed 拒绝重复身份 / 不确定签名 / schema·身份版本·作用域·工具链不可比；TS 比较值改由 `ts.Type` 图推导（零文本切分排序、预算耗尽返回显式不确定原因）；D-02 `ts-union-reorder` 提升为 `promoted` |
 | M28.3 | 先统一 Go 的有效构建文件集合（任务 03：切片 29.3 / 32.6） | 已完成 | 373 模块 0 架构违规、101 文件 446 passed \| 1 skipped、覆盖率全局 86.26% 行 / 92.95% 函数；Go 语言包新增 `runtime/buildConstraints.ts` / `buildConditions.ts` / `buildTagExpression.ts` 作为「文件是否参与构建」唯一真相源，包索引 / 依赖图 / 符号 / 引用 / Public API 快照 / 缓存键全部复用同一份选择结果；缓存键纳入规范化构建条件 + 选择规则版本；未决参与保守阻断写事务；D-03 `go-same-package-move` 与 D-13 `go-build-tag` 提升为 `promoted` |
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M28.4：让 API 比较认逻辑身份，保持跨语言隔离（任务 04）
+
+> 起始提交 `1fe3045`（任务 03 记录）。切片 **29.2 / 29.4 / 29.5（比较器）**；覆盖 **D-02、D-03（身份部分）**。
+> 本记录由**续接实施子 Agent**完成：上一位任务 04 实施 Agent 在 150 轮上限中止，留下 22 个已改文件 + 6 个新增未跟踪文件（**全部未提交**）。本轮**先审计后补齐，未重写已完成部分**：补完唯一未接线的 TS 生产者调用、修掉 2 条 ESLint 错误、判定 1 条回归漂移为「预期修复」并提升、修正 1 条任务 03 遗留期望，再补 3 组验收证据测试。
+
+### 交付范围
+
+- **`src/languages/contracts/publicApiIdentity.ts`（新建）**：`PublicExportIdentity { projectId, scopeId, qualifiedName }` 与 `UnifiedPublicApiIdentityVersion` 的唯一真相源；显式声明定位信息（入口文件 / 声明文件 / 重导出来源）**不属于**身份三元组。
+- **`src/languages/contracts/unifiedModelTypes.ts` / `public.ts`**：快照升到 `schemaVersion: "2.0"`，新增 `identityVersion` 与逻辑 `scopeFingerprint`；导出条目新增 `comparisonSignature: string | null` + `comparisonIndeterminateReason: string | null` + `identity`；`signature` 明确降级为「仅展示、绝不判等」。
+- **`src/languages/typescript/analysis/tsTypeCanonicalizer.ts`（新建）**：从 `ts.Type` 图推导比较值——联合成员逐个规范化后按规范值排序；交叉 / 元组 / 类型实参 / 调用与构造签名列表（重载）/ 参数列表**保序**；对象属性按名排序但保留 `?` 与 `readonly`；字面量保留原文；`TS_CANONICAL_TYPE_MAX_NODES` / `TS_CANONICAL_TYPE_MAX_DEPTH` 预算耗尽返回显式不确定原因。**零文本分隔符切分与排序**。
+- **`src/languages/typescript/analysis/tsPublicApiExportDescriptor.ts`（新建）**：分离展示签名与比较签名；分类（value / type / value-and-type）；显式与隐式重导出来源解析；不透明具名接口按结构展开。
+- **`src/languages/typescript/analysis/tsPublicApiCollector.ts`**：`resolveTsPublicSubpath()` 把入口文件映射为可导入子路径（`index.*` 收敛到所在目录）作为 `scopeId`；`TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.0"`；`scopeFingerprint` 取逻辑作用域集合而非物理文件列表。
+- **`src/languages/typescript/analysis/tsAnalysisSession.ts`**：`capturePublicApi` 改为经 `capturePublicApiForSession()` 统一入口（补完上一位 Agent 未接线的最后一步，同时把 `createTsAnalysisFactsSession` 压回 70 有效行以内）。
+- **`src/languages/go/verification/goPublicApiIdentity.ts`（新建）**：模块导入路径为作用域、接收者限定名为 `qualifiedName`（`(*Box[T]).Unwrap` 与 `(Box[T]).Unwrap` 永不塌缩）；`computeGoScopeFingerprint(modulePath, buildSelection)`；**`internal/` 包不做任何豁免**（未使用常量 `GO_INTERNAL_SCOPE_NOTE` 已删除，理由移入注释并由测试钉住）。
+- **`src/languages/go/verification/goSignatureNormalizer.ts`（新建）**：Tier 0 AST 令牌规范化（去注释 / 去空白差异），指针接收者保持在比较签名中可见。
+- **`src/languages/python/verification/pythonPublicApiIdentity.ts`（新建）**：可导入点分模块路径为作用域、导出别名为 `qualifiedName`；`entryFile` 与 `reExportSource` 保留为定位信息。
+- **`src/modules/verification/domain/publicApiDiff.ts`**：**语言无关**比较器（零 `languageId` 分支）——`encodeIdentityKey()` 用 JSON 数组编码三元组（任何分隔符都无法制造碰撞）；**建 Map 之前**先做 fail-closed 校验：重复身份 → `IDENTITY_COLLISION`、比较签名不确定 → `SIGNATURE_INCONCLUSIVE`、schema / `identityVersion` / `scopeFingerprint` 不一致 → `SNAPSHOT_SCHEMA_MISMATCH` / `IDENTITY_VERSION_MISMATCH` / `SCOPE_INCOMPARABLE`、分析器或配置指纹不一致 → `TOOLCHAIN_MISMATCH`。
+- **`src/modules/verification/gates/publicApiGate.ts`**：新增原因码映射 `API_IDENTITY_COLLISION` / `API_SIGNATURE_INCONCLUSIVE` / `API_SCOPE_INCOMPARABLE`；端口错误 `BUILD_CONTEXT_UNRESOLVED` 升为独立 `GateReasonCode`（`status` 仍为 `inconclusive`，写事务仍回滚）。
+- **`src/modules/verification/{domain/verificationTypes.ts,public.ts,gateFallbacks.ts}` + `src/workflows/evidence/verificationSanitizer.ts`**：新增 `PublicApiIncomparableReason`、`PublicApiExportChange.identity` 与 before/after 比较签名、`PublicApiGateDetails.incomparableReason/incomparableDetail`，并纳入证据脱敏投影。
+- **测试**：新增 `tests/languages/typescript/tsPublicApiIdentity.test.ts`（5 例）、`tests/languages/go/goPublicApiIdentity.test.ts`（2 例）、`tests/languages/python/pythonPublicApiIdentity.test.ts`（1 例）；扩充 `tests/modules/verification/publicApiGate.test.ts`（同作用域迁移放行 / 跨作用域拦截 / 同名不同接收者不互相覆盖 / 联合重排等价 / 同展示签名下的真实变更 / 重复身份拒绝 / 不确定签名拒绝 / 旧快照·版本漂移·作用域漂移拒绝 / 未决构建上下文）；`tests/languages/portContract.test.ts` 冻结 2.0 结构。
+- **文档**：`ARCHITECTURE.md` 新增 §3.3「Public API 逻辑身份与比较表示（M28 任务 04）」。
+
+### 门禁验证记录
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (379 modules, 2358 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm test` | 0 | `Test Files 104 passed (104)` / `Tests 463 passed \| 1 skipped (464)` |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出 |
+| `npm run test:coverage` | 0 | Statements 84.52%（13973/16531）、Branches 71.71%（9321/12998）、Functions 93.02%（2479/2665）、Lines 86.39%（13325/15424）；`modules/verification` 98.48 / 90.76 / 100 / 98.48（`publicApiDiff.ts` 100 / 95.74 / 100 / 100，`publicApiGate.ts` 97.61 / 80.55 / 100 / 97.56）；`languages/go/verification` 85.38 / 64.13 / 98.5 / 91.89；`languages/python/verification` 84.1 / 65.65 / 95.83 / 89；`languages/typescript/analysis` 85.35 / 68.5 / 95.29 / 88.04（`tsTypeCanonicalizer.ts` 84.17 / 66.91 / 100 / 91.79，`tsPublicApiExportDescriptor.ts` 93.24 / 76.05 / 100 / 94.52） |
+
+> 说明：`npm test` 首次运行有 1 例编译产物 CLI 用例失败，原因是本轮先跑测试后跑 `npm run build`，`dist/` 为上一版本陈旧产物；`npm run build` 之后原样重跑全绿，**未改任何测试或配置**。上表为**最终一次**实测。
+
+### 与计划/契约的偏离
+
+- **`FASC-AGENT-PROMPTS.md` 任务 04 只授权核对切片 29.2 / 29.4 / 29.5**：因此 **29.1（TS 入口解析集中化）未实施**，`ts-deep-export-delete`（D-01）与 `ts-missing-entry`（D-04）的缺陷**仍然复现**，二者**保持 `role: "defect"` 未提升**（提升会把仍复现的缺陷写进必跑回归，属造假）。详见「回归用例提升」。
+- **`BUILD_CONTEXT_UNRESOLVED` 门禁原因码**：任务 03 明确把「提升为独立 `GateReasonCode`」留给切片 29.5（任务 04）。本轮在 `gates/publicApiGate.ts` 完成映射，并同步把 `tests/languages/go/buildSelectionCache.test.ts` 的期望从 `PUBLIC_API_UNAVAILABLE` 改为 `BUILD_CONTEXT_UNRESOLVED`（**附注释说明**）；`status` 仍为 `inconclusive`、写事务仍 `rolled_back`，**未放宽任何阻断**。摘要中保留 `[BUILD_CONTEXT_UNRESOLVED]` 字样，使既有「摘要必须披露原因」的断言继续成立。
+- **删除 `GO_INTERNAL_SCOPE_NOTE`**：该导出无任何消费者（死代码），理由改为生产者注释 + `goPublicApiIdentity.test.ts` 的实测定理。
+- **`tsAnalysisSession.ts` 未新增函数**：`createTsAnalysisFactsSession` 超 70 有效行的根因是上一位 Agent 已写好 `capturePublicApiForSession()` 却未接线；接线后自然回到限内，**未用 `eslint-disable`、未放宽配置、未删逻辑**。
+
+### 未采集项 / 遗留风险
+
+- **深层导入保护范围未扩大（29.1）**：`ts-deep-export-delete`（D-01）仍以 `committed` 复现——入口文件未 re-export 的深层模块导出删除不会被 Public API 门禁拦截。归属**任务 05 / 29.1**。
+- **缺入口仍硬阻断（29.1 / 30.1）**：`ts-missing-entry`（D-04）仍以 `inconclusive` + `PUBLIC_API_ENTRY_NOT_FOUND` 复现。归属**任务 05 / 30.1**。
+- **`pythonPublicApiIdentity.ts` 覆盖率偏低**（58.33 / 16.66 / 75 / 66.66）：未覆盖的是「文件不在任何声明 source root 时的路径派生回退」（第 30–32 行）。目录级门槛仍过线；该回退路径属既有保守降级，未在本任务新增专门夹具。
+- **TS 比较值的「等价性」边界**：规范值由 `ts.Type` 图推导，对联合成员顺序、对象属性顺序等价；对交叉 / 元组 / 重载 / 参数列表**敏感**（保守方向，只会多报不会漏报）。真实等价但顺序敏感的写法（例如交叉成员顺序）会被判为变更，属已知保守偏差。
+- **未做真实多语言仓库端到端采集**：本轮验收证据为隔离临时夹具 + 回归清单，未新增真实三语言混合仓 E2E。
+
+### 回归用例提升（任务 04）
+
+| caseId | 缺陷 | 修复前（冻结基线 `1c2a168`） | 修复后 | 归属 |
+|---|---|---|---|---|
+| `ts-union-reorder`（D-02） | 联合重排误拒 | `rolled_back` + `public_api: failed` + `changed: ["src/index.ts::resolveBattle"]` | `committed` + `public_api: passed` + `changed: []` | 任务 04（**已提升为 `promoted`**） |
+| `ts-union-reorder-control` | — | `failed` + `BREAKING_PUBLIC_API_CHANGE` | **不变**（仍阻断），证明规范化是「保等价」而非「忽略一切签名变化」 | 任务 04（随主用例同步） |
+| `ts-deep-export-delete`（D-01） | 深层导出删除漏放 | `committed`（false negative） | **未修复**，仍复现冻结基线 | 任务 05 / 29.1（**保持 `defect`**） |
+| `ts-deep-export-delete-control` | — | `failed` + `removed: ["src/index.ts::alpha"]` | **不变** | 任务 01 |
+| `ts-missing-entry`（D-04） | 缺入口硬阻断 | `inconclusive` + `PUBLIC_API_ENTRY_NOT_FOUND` | **未修复**，仍复现冻结基线 | 任务 05 / 30.1（**保持 `defect`**） |
+| `go-same-package-move`（D-03） | 同包迁移误拒 | `rolled_back` | `committed`（任务 03 已提升，本轮**未降级**、期望未改） | 任务 03（`promoted`） |
+| `go-same-package-move-control` | — | `failed` + `BREAKING_PUBLIC_API_CHANGE` | **不变**（`added example.com/regression/lib::Bar` / `removed ::Foo`） | 任务 03 |
+| `go-build-tag`（D-13） | `//go:build ignore` 文件进入依赖图 | 收录该文件 | 排除该文件（任务 03 已提升，本轮**未降级**、期望未改） | 任务 03（`promoted`） |
+
+`tests/regression/baseline/*.json` **逐字节未改动**（`git status tests/regression/baseline` 为空）；仅 `tests/regression/manifest.json` 的 `ts-union-reorder` 的 `role`（`defect` → `promoted`）与 `notes`（补提升证据）更新。
 
 ---
 
@@ -324,7 +392,7 @@
 
 - 任务 02：`ts-missing-entry-cli-phantom-option`、`patch-invalid` 及其 control（**已完成**，见「M28.2」）
 - 任务 03：`go-same-package-move`、`go-build-tag` 及其 control（**已完成**，见「M28.3」）
-- 任务 04：`ts-deep-export-delete`、`ts-union-reorder`、`ts-missing-entry` 及其 control
+- 任务 04：`ts-union-reorder` 及其 control（**已完成**，见「M28.4」）；`ts-deep-export-delete` 与 `ts-missing-entry` 及其 control（**缺陷仍复现，保持 `defect`**，随切片 29.1 / 30.1 转由任务 05 承接）
 - 任务 05：`ts-mixed-value-and-type-import` 及其 control
 - 任务 09：`patch-distant-two-lines` 及其 control
 - 任务 06：接手 `tests/regression/baseline/cold-hot-initial.json` 的趋势对照
