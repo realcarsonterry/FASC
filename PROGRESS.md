@@ -40,9 +40,66 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M28.3 | 先统一 Go 的有效构建文件集合（任务 03：切片 29.3 / 32.6） | 已完成 | 373 模块 0 架构违规、101 文件 446 passed \| 1 skipped、覆盖率全局 86.26% 行 / 92.95% 函数；Go 语言包新增 `runtime/buildConstraints.ts` / `buildConditions.ts` / `buildTagExpression.ts` 作为「文件是否参与构建」唯一真相源，包索引 / 依赖图 / 符号 / 引用 / Public API 快照 / 缓存键全部复用同一份选择结果；缓存键纳入规范化构建条件 + 选择规则版本；未决参与保守阻断写事务；D-03 `go-same-package-move` 与 D-13 `go-build-tag` 提升为 `promoted` |
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M28.3：先统一 Go 的有效构建文件集合（任务 03）
+
+> 起始提交 `97cddf5`（任务 02 + R1 返修）。切片 **29.3 / 32.6（构建条件）**；覆盖 **D-03、D-13**。
+> 本记录由**续接实施子 Agent**完成：上一位任务 03 实施 Agent 中止时留下 21 个已改文件 + 5 个新增未跟踪文件（门禁已绿但**未提交**）。本轮先本地提交保护既有成果（`ce661d5`），再逐条审计 5 项验收标准，最后补齐记录；**未重写已完成部分**。
+
+### 交付范围
+
+- **`src/languages/go/runtime/buildConditions.ts`（新建）**：规范化构建条件（GOOS / GOARCH / 去重排序标签 / cgo）的唯一持有者；`go/build.matchTag` 等价标签解析（OS / ARCH / `unix` / `cgo` / `gc` / `gccgo` / `go1.N` 发布标签）与 `go/build.goodOSArchFile` 等价平台文件名判定；`GO_BUILD_SELECTION_RULE_VERSION` 与 `formatGoBuildSelectionFingerprint()`。
+- **`src/languages/go/runtime/buildTagExpression.ts`（新建）**：Tier 0 语法持有者——现代 `//go:build`（`||` / `&&` / `!` / 括号）与旧式 `// +build`（空格 OR、逗号 AND、`!` NOT、多行 AND）解析为同一 AST，三值逻辑（`true` / `false` / `unknown`）求值；无法解析一律返回 `null`，绝不猜测。
+- **`src/languages/go/runtime/buildConstraints.ts`（新建）**：「该文件是否参与构建」唯一判定 `selectGoBuildFiles()`——只解析文件头注释段（重复 `//go:build`、约束与 `package` 之间缺空行、现代/旧式约束冲突均判为未决），产出 `GoBuildSelection { ruleVersion, conditions, fingerprint, decisions, includedFiles, unresolvedPaths, unresolvedConditions }`；**零字符串黑名单**（普通注释里出现 `ignore` 永不排除文件）。
+- **`src/languages/go/runtime/goProjectContext.ts`**：`openGoProjectContext()` 消费扫描结果后**一次性**执行选择，只解析 `includedFiles`，并把 `buildSelection` 挂在上下文上供全部消费者读取；`goFileScanner.ts` 保持纯扫描（不含任何构建过滤）。
+- **`src/languages/go/analysis/goAnalysisSession.ts`**：事实 / 符号 / 引用 / 切片全部读同一上下文；`buildGoLimitations()` 把未决条件写入 `limitations`；`factContextFingerprint` 暴露语言侧事实上下文指纹。
+- **`src/languages/go/verification/goPublicApi.ts`**：存在未决条件时 `captureGoPublicApiSnapshot()` 直接返回 `BUILD_CONTEXT_UNRESOLVED`（Public API 证据不可用 → 写事务必需门禁不得通过）；`configFingerprint.options.buildSelection` 记录同一指纹；导出身份按模块导入路径（包级）而非物理文件。
+- **`src/languages/go/public.ts`**：显式具名导出选择 API 与 4 个类型（零 `export *`、零第三方类型泄漏）；`GoLanguageAdapterOptions.buildConditions?` 允许显式 Tier 0 条件。
+- **缓存键**：`src/languages/contracts/languagePorts.ts` 新增可选 `StaticAnalysisProviderPort.factContextFingerprint?`；`src/composition/createWorkflowPorts.ts` 派生注册表级摘要 `analysisContextFingerprintDigest`；`analyze-workspace` / `multiProjectAnalyzer` / `assess-architecture` / `plan-refactor` 把它作为 `buildProjectSnapshotCacheKey(..., extraConfigTag)` 折进持久化快照键；`src/adapters/mcp/{types,server,readCache,tools/readCacheHelper}.ts` 把它折进 MCP 只读缓存键；`src/modules/analysis/analysisEngine.ts` 登记 `BUILD_CONTEXT_UNRESOLVED`。
+- **测试**：`tests/languages/go/buildConstraints.test.ts`（13 例纯静态判定矩阵）、`tests/languages/go/buildSelectionCache.test.ts`（3 例真实临时 Git 仓 E2E）、`tests/adapters/mcp/readCacheAndGuard.test.ts`（本轮补 1 例 MCP 读缓存跨语言上下文不串读的负向断言）。
+- **文档**：`ARCHITECTURE.md` 新增 §3.2「Go 有效构建文件集合的唯一真相源」（唯一判定点 / Tier 0 零执行 / 新增端口字段与缓存键义务 / 未决即阻断）。
+
+### 门禁验证记录
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (373 modules, 2330 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm test` | 0 | `Test Files 101 passed (101)` / `Tests 446 passed \| 1 skipped (447)` |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出 |
+| `npm run test:coverage` | 0 | `Test Files 101 passed (101)` / `Tests 446 passed \| 1 skipped (447)`；Statements 84.46%（13755/16284）、Branches 71.76%（9182/12794）、Functions 92.95%（2440/2625）、Lines 86.26%（13120/15209）；`src/languages/go/**` 门槛一次过线（`go/runtime` 87.32/76.40/97.22/89.97，`go/analysis` 86.44/72.97/93.18/90.90，`go/verification` 85.24/64.26/98.43/91.68；新增三文件 `buildConditions.ts` 89.21/77.06/92.30/97.33、`buildConstraints.ts` 92.98/91.76/100/94.11、`buildTagExpression.ts` 93.02/83.15/100/95.19） |
+
+> 说明：第一次 `npm run test:coverage` 因本机负载出现 `tests/languages/python/pythonAnalysis.integration.test.ts` 的 30s 超时（该用例 spawn 编译产物 `dist/`，与任务 03 代码路径无关，`npm test` 同轮全绿）；未改任何阈值或超时配置，原样重跑后全绿。上表为**最终一次**实测。
+
+### 与计划/契约的偏离
+
+- **29.3 措辞「`goFileScanner.ts` 和 `goProjectContext.ts` 共用 `buildConstraints.ts`」**：实现为扫描器保持纯扫描（零构建过滤），选择只在 `openGoProjectContext()` 执行一次；全仓仅 `goProjectContext.ts` 调用 `scanGoProjectFiles()`，因此仍满足「唯一判定点、无第二真相源」，且避免扫描器与选择器互相依赖。
+- **32.6 措辞「更新 `workflows/shared/analysisSnapshotCachePort.ts`」**：该文件**未改动**，改为复用其既有 `extraConfigTag` 参数把语言上下文指纹折进 `configFingerprintHash`，改动面更小且语义等价（缓存键仍含构建条件 + 规则版本）。
+- **`BUILD_CONTEXT_UNRESOLVED` 门禁原因映射**：当前 `gates/publicApiGate.ts` 仍把该端口错误映射为 `PUBLIC_API_UNAVAILABLE` + `inconclusive`（摘要中保留 `BUILD_CONTEXT_UNRESOLVED` 字样，E2E 已断言 `rolled_back`）；把 `BUILD_CONTEXT_UNRESOLVED` 提升为独立 `GateReasonCode` 属切片 **29.5（任务 04）**，本任务未越界修改。
+
+### 未采集项 / 遗留风险
+
+- **显式构建条件尚未暴露到 CLI / MCP 入口**：生产装配 `src/composition/createLanguageAdapters.ts` 仍以 `createGoLanguageAdapter()` 默认（宿主平台映射）构造；显式 GOOS / GOARCH / 标签目前只能由嵌入方经 `createApplication({ languageAdapters })` 注入，无 CLI flag / MCP tool 入参。冷/热读切换验证在测试中经该注入路径完成。
+- **`cgoEnabled` 默认 `true`**：未显式给定时按文档化默认值判定（不读取目标仓 `go env`，Tier 0 保持零执行）；若真实工具链 `CGO_ENABLED=0`，会把 `//go:build cgo` 文件多计入只读分析（偏保守，不会静默丢文件）。
+- **Opt-in L2 死代码体检未走统一选择**：`goDeadCodeProvider` 仍由外部 `deadcode` 二进制自行判定包集合，属既有 Tier 1 外部工具路径，不在本任务 29.3 的「API / 引用 / 图 / 缓存」清单内。
+- **`internal/` 可见性语义**：本任务只保证「`internal/` 包**保留在有效构建集合与只读分析**中」（已有断言）；「内部包仍检查消费者」属切片 **29.4（任务 04）**。
+
+### 回归用例提升（任务 03）
+
+| caseId | 缺陷 | 修复前（冻结基线 `1c2a168`） | 修复后 | 归属 |
+|---|---|---|---|---|
+| `go-same-package-move`（D-03） | 同包迁移误拒 | `rolled_back`（`removed lib/a.go::Foo` + `added lib/b.go::Foo`） | `committed` + `public_api: passed`（身份改为模块导入路径 `example.com/regression/lib::Foo`） | 任务 03（**已提升为 `promoted`**） |
+| `go-same-package-move-control` | — | `failed` + `BREAKING_PUBLIC_API_CHANGE` | 阻断结论与原因码不变，diff 键改为包级 `example.com/regression/lib::Bar` / `::Foo` | 任务 03（随主用例同步） |
+| `go-build-tag`（D-13） | `//go:build ignore` 文件进入依赖图 | `app/main.go -> lib/ignored.go` | 该文件被集中选择排除，依赖图与 Public API 快照均不含它 | 任务 03（**已提升为 `promoted`**） |
+
+`tests/regression/baseline/*.json` **未改动**（冻结基线保持原样）；仅 `tests/regression/manifest.json` 的 `role` 与 control 期望 diff 键更新。
 
 ---
 

@@ -227,6 +227,13 @@ flowchart LR
 
 **不变式**：新增 kind 时，`npm run typecheck` 必须因第 3 / 4 / 5 / 6 / 7 / 8 / 9 项之一失败；若 typecheck 仍然为 0，说明本清单已过期，必须先更新本清单。第 2 项（`PATCH_OPERATION_KINDS` 完备性）不参与该编译期不变式，由 `tests/adapters/contracts/patchContract.unit.test.ts` 的断言兜底。
 
+### 3.2 Go 有效构建文件集合的唯一真相源（M28 任务 03）
+
+- **唯一判定点**：`src/languages/go/runtime/buildConstraints.ts` 的 `selectGoBuildFiles()` 是「该 Go 文件是否参与构建」的唯一判定实现（`buildConditions.ts` 持有规范化条件与 `go/build` 等价的标签 / 文件名语义，`buildTagExpression.ts` 持有现代 `//go:build` 与旧式 `// +build` 语法及三值逻辑）。`goFileScanner.ts` 保持纯扫描，不含任何构建过滤；`openGoProjectContext()` 消费一次选择结果，包索引 / 依赖图 / 符号 / 引用 / Public API 快照全部读同一份 `GoBuildSelection`，禁止任何调用点二次推导。
+- **Tier 0 零执行**：判定只做静态解析，不调用 `go list` / `go env` / 任何子进程。
+- **新增端口字段**：`languages/contracts/languagePorts.ts` 的 `StaticAnalysisProviderPort.factContextFingerprint?: string`（可选）声明「语言侧会改变事实产出的全部输入」的稳定指纹；Go 适配器填入 `formatGoBuildSelectionFingerprint(conditions)`（含 `GO_BUILD_SELECTION_RULE_VERSION` + 规范化 GOOS / GOARCH / cgo / 标签）。消费方必须把它折进读缓存与快照缓存键：`composition/createWorkflowPorts.ts` 派生注册表级摘要 `analysisContextFingerprintDigest` → MCP `readCache` 键与 `buildProjectSnapshotCacheKey(..., extraConfigTag)`；Public API 快照的 `configFingerprint.options.buildSelection` 记录同一指纹。
+- **未决即阻断**：静态无法确认参与的文件保留在只读分析中并记入 `unresolvedPaths` / `unresolvedConditions`，同时 `captureGoPublicApiSnapshot()` 返回 `BUILD_CONTEXT_UNRESOLVED`（Public API 证据不可用 → 写事务必需门禁不得通过）。
+
 ---
 
 ## 4. 双门禁与排除说明

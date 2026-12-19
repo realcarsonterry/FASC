@@ -42,6 +42,34 @@ describe("McpReadCache", () => {
     expect(cache.getStats().size).toBe(2);
   });
 
+  it("never cross-reads entries computed under a different language fact context", () => {
+    const cache = createMcpReadCache(10);
+    const base = {
+      workspaceKey: "ws_a",
+      revisionFingerprint: "git:111",
+      projectKey: "go.mod",
+      scope: "analyzeWorkspace",
+    };
+    const linuxKey = {
+      ...base,
+      analysisContextFingerprint: "rule=1.0.0;goos=linux;goarch=amd64;cgo=1;tags=",
+    };
+    const windowsKey = {
+      ...base,
+      analysisContextFingerprint: "rule=1.0.0;goos=windows;goarch=amd64;cgo=1;tags=",
+    };
+
+    cache.set(linuxKey, { id: "linux" });
+    expect(cache.get(linuxKey)).toEqual({ id: "linux" });
+    expect(cache.get(windowsKey)).toBeUndefined();
+    expect(cache.get(base)).toBeUndefined();
+
+    cache.set(windowsKey, { id: "windows" });
+    expect(cache.get(linuxKey)).toEqual({ id: "linux" });
+    expect(cache.get(windowsKey)).toEqual({ id: "windows" });
+    expect(cache.getStats().size).toBe(2);
+  });
+
   it("invalidates only entries belonging to the target workspace and clears cleanly", () => {
     const cache = createMcpReadCache(10);
     const keyA1 = {
