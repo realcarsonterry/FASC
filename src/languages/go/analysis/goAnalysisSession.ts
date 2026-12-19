@@ -22,6 +22,11 @@ import type {
   UnifiedPublicApiSnapshot,
   UnifiedResidualUnknown,
 } from "../../contracts/public.js";
+import {
+  formatGoBuildSelectionFingerprint,
+  normalizeGoBuildConditions,
+} from "../runtime/buildConstraints.js";
+import type { GoBuildConditionsInput } from "../runtime/buildConstraints.js";
 import { GO_LANGUAGE_ID, makeGoError } from "../runtime/goModParser.js";
 import { openGoProjectContext } from "../runtime/goProjectContext.js";
 import type { GoProjectContext } from "../runtime/goProjectContext.js";
@@ -50,10 +55,11 @@ export type GoPublicApiCaptureFn = (
 
 export interface GoStaticAnalysisOptions {
   readonly capturePublicApi: GoPublicApiCaptureFn;
+  readonly buildConditions?: GoBuildConditionsInput;
 }
 
 const GO_L1_LIMITATIONS: readonly string[] = [
-  "Go Tier 0 static analysis parses .go files with Tree-sitter WASM without invoking the go compiler; build-tag conditional compilation and external module types are not evaluated.",
+  "Go Tier 0 static analysis parses .go files with Tree-sitter WASM without invoking the go compiler; build participation is decided statically from explicit GOOS/GOARCH/tags/platform file names and external module types are not evaluated.",
   "Go dependency graph edges are modeled at internal package directory granularity; same-package .go files share a package namespace and are never reported as intra-package file cycles.",
 ];
 
@@ -81,6 +87,20 @@ function getAllSymbolRecords(
   return cache.allSymbols;
 }
 
+function buildGoLimitations(context: GoProjectContext): readonly string[] {
+  const limitations = [...GO_L1_LIMITATIONS];
+  if (context.truncated) {
+    limitations.push("Go file scanner reached the maximum file bound; analysis reflects a bounded prefix.");
+  }
+  const unresolved = context.buildSelection.unresolvedConditions;
+  if (unresolved.length > 0) {
+    limitations.push(
+      `Go build participation could not be statically confirmed for ${context.buildSelection.unresolvedPaths.length} file(s); they stay in read-only analysis and any write operation depending on this evidence is blocked: ${unresolved.join(" | ")}`,
+    );
+  }
+  return limitations;
+}
+
 function computeProjectFacts(
   context: GoProjectContext,
   cache: GoSessionCache,
@@ -105,10 +125,7 @@ function computeProjectFacts(
     unknowns.push(...scanGoFileUnknowns(file, importFacts.importsByFile.get(file.workspacePath) ?? []));
   }
 
-  const limitations = [...GO_L1_LIMITATIONS];
-  if (context.truncated) {
-    limitations.push("Go file scanner reached the maximum file bound; analysis reflects a bounded prefix.");
-  }
+  const limitations = buildGoLimitations(context);
 
   const computed: RawProjectAnalysisFacts = {
     languageId: GO_LANGUAGE_ID,
@@ -174,7 +191,7 @@ function runExtractSliceFacts(
       relatedTestFiles: discoverGoRelatedTestsForFile(targetFile, context),
       knownCycles: input.knownCycles ?? [],
       maxConsumers: input.maxConsumers ?? 25,
-      limitations: GO_L1_LIMITATIONS,
+      limitations: buildGoLimitations(context),
     }),
   );
 }
@@ -256,13 +273,20 @@ export function createGoStaticAnalysisProvider(
   runtime: TreeSitterRuntime,
   options: GoStaticAnalysisOptions,
 ): StaticAnalysisProviderPort {
+  const conditions = normalizeGoBuildConditions(options.buildConditions);
   return {
     languageId: GO_LANGUAGE_ID,
     executionTier: "tier0_static",
+    factContextFingerprint: formatGoBuildSelectionFingerprint(conditions),
     async openSession(
       input: OpenLanguageSessionInput,
     ): Promise<Result<LanguageAnalysisFactsSession, LanguagePortError>> {
-      const opened = await openGoProjectContext(runtime, input.workspaceRootAbs, input.projectUnit);
+      const opened = await openGoProjectContext(
+        runtime,
+        input.workspaceRootAbs,
+        input.projectUnit,
+        options.buildConditions,
+      );
       if (!opened.ok) return opened;
       return ok(createGoFactsSession(opened.value, options.capturePublicApi));
     },

@@ -123,6 +123,8 @@ export interface Application {
   safeRollback(input: SafeRollbackInput): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
   readPatchFingerprint(input: ReadPatchFingerprintInput): Result<PatchFingerprintReport, PatchFingerprintError>;
   setupClient(input: SetupClientInput): SetupClientReport;
+  /** Digest of every adapter's language-owned fact-context fingerprint (read-cache key part). */
+  readonly analysisContextFingerprint: string;
   dispose(): Promise<void>;
 }
 
@@ -182,6 +184,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     safeRollback: (input) => runSafeRollback(ports.rollbackPorts, input),
     readPatchFingerprint: (input) => runReadPatchFingerprint(ports.patchFingerprintPort, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
+    analysisContextFingerprint: ports.analysisContextFingerprintDigest,
     dispose,
   };
 }

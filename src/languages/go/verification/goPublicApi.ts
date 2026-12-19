@@ -15,7 +15,7 @@ import { GO_LANGUAGE_ID, makeGoError } from "../runtime/goModParser.js";
 import type { GoProjectContext, ParsedGoFile } from "../runtime/goProjectContext.js";
 
 export const GO_PUBLIC_API_LIMITATION =
-  "Go Public API snapshot is extracted via Tier 0 Tree-sitter AST normalization of uppercase-exported declarations; cross-module type alias resolution and build-tag conditional files are not evaluated.";
+  "Go Public API snapshot is extracted via Tier 0 Tree-sitter AST normalization of uppercase-exported declarations keyed by package import path; build-constraint selection is evaluated statically from explicit GOOS/GOARCH/tags/platform file names, and files whose participation cannot be statically confirmed block the snapshot. Cross-module type alias resolution is not evaluated.";
 
 function isExportedGoIdent(name: string): boolean {
   const first = name[0];
@@ -147,7 +147,7 @@ function normalizeInterfaceSignature(ifaceNode: SyntaxNode): string {
 }
 
 function collectExportedTypeSpecs(
-  filePath: WorkspacePath,
+  packageIdentity: WorkspacePath,
   declNode: SyntaxNode,
   out: UnifiedPublicApiExportEntry[],
 ): void {
@@ -166,7 +166,7 @@ function collectExportedTypeSpecs(
           : normalizeAstTokens(typeNode);
     const assign = spec.type === "type_alias" ? "= " : "";
     out.push({
-      entryFile: filePath,
+      entryFile: packageIdentity,
       name,
       category: "type",
       signature: `type ${name}${typeParams} ${assign}${body}`.trim(),
@@ -176,7 +176,7 @@ function collectExportedTypeSpecs(
 }
 
 function collectExportedValueSpecs(
-  filePath: WorkspacePath,
+  packageIdentity: WorkspacePath,
   declNode: SyntaxNode,
   kind: "const" | "var",
   out: UnifiedPublicApiExportEntry[],
@@ -193,7 +193,7 @@ function collectExportedValueSpecs(
       if (child === null || child.type !== "identifier" || child === valueNode) continue;
       if (!isExportedGoIdent(child.text)) continue;
       out.push({
-        entryFile: filePath,
+        entryFile: packageIdentity,
         name: child.text,
         category,
         signature: typeText.length > 0 ? `${kind} ${child.text} ${typeText}` : `${kind} ${child.text}`,
@@ -204,7 +204,7 @@ function collectExportedValueSpecs(
 }
 
 function extractCallableExport(
-  filePath: WorkspacePath,
+  packageIdentity: WorkspacePath,
   child: SyntaxNode,
 ): UnifiedPublicApiExportEntry | null {
   if (child.type === "function_declaration") {
@@ -214,7 +214,7 @@ function extractCallableExport(
     const params = normalizeParameterList(child.childForFieldName("parameters"));
     const result = normalizeAstTokens(child.childForFieldName("result"));
     return {
-      entryFile: filePath,
+      entryFile: packageIdentity,
       name,
       category: "callable",
       signature: result.length > 0 ? `func ${name}${tParams}${params} ${result}` : `func ${name}${tParams}${params}`,
@@ -230,7 +230,7 @@ function extractCallableExport(
     const result = normalizeAstTokens(child.childForFieldName("result"));
     const name = ownerName.length > 0 ? `${ownerName}.${methodName}` : methodName;
     return {
-      entryFile: filePath,
+      entryFile: packageIdentity,
       name,
       category: "callable",
       signature:
@@ -243,7 +243,10 @@ function extractCallableExport(
   return null;
 }
 
-function extractFileExports(file: ParsedGoFile): readonly UnifiedPublicApiExportEntry[] {
+function extractFileExports(
+  file: ParsedGoFile,
+  packageIdentity: WorkspacePath,
+): readonly UnifiedPublicApiExportEntry[] {
   const out: UnifiedPublicApiExportEntry[] = [];
   const root = file.tree.rootNode;
 
@@ -251,50 +254,76 @@ function extractFileExports(file: ParsedGoFile): readonly UnifiedPublicApiExport
     const child = root.namedChild(i);
     if (child === null) continue;
 
-    const callable = extractCallableExport(file.workspacePath, child);
+    const callable = extractCallableExport(packageIdentity, child);
     if (callable !== null) {
       out.push(callable);
     } else if (child.type === "type_declaration") {
-      collectExportedTypeSpecs(file.workspacePath, child, out);
+      collectExportedTypeSpecs(packageIdentity, child, out);
     } else if (child.type === "const_declaration") {
-      collectExportedValueSpecs(file.workspacePath, child, "const", out);
+      collectExportedValueSpecs(packageIdentity, child, "const", out);
     } else if (child.type === "var_declaration") {
-      collectExportedValueSpecs(file.workspacePath, child, "var", out);
+      collectExportedValueSpecs(packageIdentity, child, "var", out);
     }
   }
 
   return out;
 }
 
+function resolveTargetFiles(
+  context: GoProjectContext,
+  input: CaptureUnifiedPublicApiInput | undefined,
+): Result<readonly ParsedGoFile[], LanguagePortError> {
+  if (input?.entryFiles === undefined || input.entryFiles.length === 0) {
+    return ok(context.files.filter((file) => !file.isTestFile));
+  }
+  const targets: ParsedGoFile[] = [];
+  for (const entry of input.entryFiles) {
+    const found = context.fileByPath.get(entry);
+    if (found === undefined) {
+      return err(
+        makeGoError(
+          "FILE_NOT_IN_PROJECT",
+          `Public API entry file '${entry}' was not found in Go project '${context.projectUnit.projectId}'.`,
+          "PUBLIC_API_ENTRY_NOT_FOUND",
+        ),
+      );
+    }
+    targets.push(found);
+  }
+  return ok(targets);
+}
+
 export function captureGoPublicApiSnapshot(
   context: GoProjectContext,
   input?: CaptureUnifiedPublicApiInput,
 ): Result<UnifiedPublicApiSnapshot, LanguagePortError> {
-  const targetFiles: ParsedGoFile[] = [];
-  if (input?.entryFiles !== undefined && input.entryFiles.length > 0) {
-    for (const entry of input.entryFiles) {
-      const found = context.fileByPath.get(entry);
-      if (found === undefined) {
-        return err(
-          makeGoError(
-            "FILE_NOT_IN_PROJECT",
-            `Public API entry file '${entry}' was not found in Go project '${context.projectUnit.projectId}'.`,
-            "PUBLIC_API_ENTRY_NOT_FOUND",
-          ),
-        );
-      }
-      targetFiles.push(found);
-    }
-  } else {
-    for (const file of context.files) {
-      if (!file.isTestFile) targetFiles.push(file);
-    }
+  if (context.buildSelection.unresolvedConditions.length > 0) {
+    return err(
+      makeGoError(
+        "ANALYSIS_FAILED",
+        `Go build participation cannot be statically confirmed for ${context.buildSelection.unresolvedPaths.length} file(s) in '${context.projectUnit.projectId}'; Public API evidence is unavailable so write operations stay blocked.`,
+        "BUILD_CONTEXT_UNRESOLVED",
+      ),
+    );
   }
 
+  const targetFilesRes = resolveTargetFiles(context, input);
+  if (!targetFilesRes.ok) return targetFilesRes;
+  const targetFiles = [...targetFilesRes.value];
   targetFiles.sort((l, r) => compareWorkspacePaths(l.workspacePath, r.workspacePath));
+
   const exports: UnifiedPublicApiExportEntry[] = [];
   for (const file of targetFiles) {
-    exports.push(...extractFileExports(file));
+    const packageIdentity = context.packageIdentityByDir.get(file.packageDir);
+    if (packageIdentity === undefined) {
+      return err(
+        makeGoError(
+          "ANALYSIS_FAILED",
+          `Go package identity for directory '${file.packageDir}' is unavailable.`,
+        ),
+      );
+    }
+    exports.push(...extractFileExports(file, packageIdentity));
   }
   exports.sort(
     (left, right) =>
@@ -306,6 +335,7 @@ export function captureGoPublicApiSnapshot(
   const options = {
     modulePath: context.config.modulePath,
     goVersion: context.config.goVersion,
+    buildSelection: context.buildSelection.fingerprint,
   };
   const hash = crypto
     .createHash("sha256")

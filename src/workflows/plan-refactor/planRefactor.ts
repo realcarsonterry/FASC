@@ -116,7 +116,12 @@ async function resolvePlanSnapshotWithCache(
   workspace: WorkspaceDescriptor,
   projectUnit: ProjectUnitDescriptor,
 ): Promise<Result<PlanSnapshotData, AnalysisError>> {
-  const cacheKey = buildProjectSnapshotCacheKey(workspace, projectUnit);
+  const cacheKey = buildProjectSnapshotCacheKey(
+    workspace,
+    projectUnit,
+    undefined,
+    ports.analysisContextFingerprint?.(projectUnit),
+  );
   const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
   if (
     cached !== null &&

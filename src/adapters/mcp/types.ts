@@ -109,6 +109,11 @@ export interface McpApplication {
   readPatchFingerprint(
     input: ReadPatchFingerprintInput,
   ): Result<PatchFingerprintReport, PatchFingerprintError>;
+  /**
+   * Digest of every language-owned fact-context fingerprint in the composition root.
+   * The read cache must not serve an entry computed under a different language context.
+   */
+  readonly analysisContextFingerprint?: string;
 }
 
 export interface McpLogger {
@@ -124,6 +129,7 @@ export interface McpServerOptions {
   readonly maxConcurrentOperations?: number;
   readonly shutdownDrainTimeoutMs?: number;
   readonly logger?: McpLogger;
+  readonly analysisContextFingerprint?: string;
 }
 
 export interface McpToolContext {
@@ -131,4 +137,5 @@ export interface McpToolContext {
   readonly readCache: McpReadCache;
   readonly guard: WorkspaceConcurrencyGuard;
   readonly logger: McpLogger;
+  readonly analysisContextFingerprint?: string;
 }

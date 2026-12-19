@@ -45,7 +45,12 @@ async function analyzeProjectWithCache(
   workspace: WorkspaceDescriptor,
   projectUnit: ProjectUnitDescriptor,
 ): Promise<Result<{ readonly dependencyGraph: DependencyGraphReport; readonly unknowns: UnknownScanReport }, WorkflowError>> {
-  const cacheKey = buildProjectSnapshotCacheKey(workspace, projectUnit);
+  const cacheKey = buildProjectSnapshotCacheKey(
+    workspace,
+    projectUnit,
+    undefined,
+    ports.analysisContextFingerprint?.(projectUnit),
+  );
   const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
   if (cached !== null) {
     return ok({ dependencyGraph: cached.dependencyGraph, unknowns: cached.unknowns });

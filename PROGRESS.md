@@ -221,12 +221,12 @@
 |---|---|---|---|
 | `ts-deep-export-delete`（D-01） | `committed` + `public_api: passed` | `rolled_back` + `BREAKING_PUBLIC_API_CHANGE` | 任务 04 |
 | `ts-union-reorder`（D-02） | `rolled_back`（误拒） | `committed` + `public_api: passed` | 任务 04 |
-| `go-same-package-move`（D-03） | `rolled_back`（误拒） | `committed` + `public_api: passed` | 任务 03 |
+| `go-same-package-move`（D-03） | `rolled_back`（误拒） | `committed` + `public_api: passed` | 任务 03（**已修复并提升为 `promoted`**，见「M28.3」） |
 | `ts-missing-entry`（D-04） | `rolled_back` + `VERIFICATION_INCONCLUSIVE` | 显式入口时 `committed` | 任务 04 |
 | `ts-missing-entry-cli-phantom-option`（D-04） | 退出码 2，`unknown option '--entry-files'` | 退出码 0，`dry_run_ready` | 任务 02 |
 | `patch-invalid`（D-08） | 仅 `Invalid input`，无 JSON Pointer | 带 `/operations/0/...` 指针的稳定错误 | 任务 02 |
 | `patch-distant-two-lines`（D-10） | `planChangedLines: 300` | `planChangedLines: 4` | 任务 09 |
-| `go-build-tag`（D-13） | 收录 `//go:build ignore` 文件 | 排除该文件 | 任务 03 |
+| `go-build-tag`（D-13） | 收录 `//go:build ignore` 文件 | 排除该文件 | 任务 03（**已修复并提升为 `promoted`**，见「M28.3」） |
 | `ts-mixed-value-and-type-import`（D-14） | 2 条边（`[runtime]` + `[type-only]`） | 1 条边 `[runtime]` | 任务 05 |
 
 **诚实纠偏**：`ts-side-effect-import`（D-14 副作用导入）在基线**未复现**（`src/entry.ts -> src/poly.ts [runtime]` 正常产出），因此该用例被改判为 `control` + `faultClassification: not_reproduced_at_baseline`，不伪造缺陷；D-14 缺陷覆盖改由 `ts-mixed-value-and-type-import` 承担。
@@ -265,8 +265,8 @@
 
 `tests/regression/manifest.json` 中每个用例的 `ciPromotion` 字段给出：`mustMoveToRegularCi` 与 `afterTask`。当前**全部 19 个用例已在本仓 `npm test` 中默认运行**（不 skip、不依赖外部工具）；下列用例在对应任务修复后，必须把 `expected` 提升为断言真值（届时 `observed !== expected` 的防固化断言会显式失败提醒）：
 
-- 任务 02：`ts-missing-entry-cli-phantom-option`、`patch-invalid` 及其 control
-- 任务 03：`go-same-package-move`、`go-build-tag` 及其 control
+- 任务 02：`ts-missing-entry-cli-phantom-option`、`patch-invalid` 及其 control（**已完成**，见「M28.2」）
+- 任务 03：`go-same-package-move`、`go-build-tag` 及其 control（**已完成**，见「M28.3」）
 - 任务 04：`ts-deep-export-delete`、`ts-union-reorder`、`ts-missing-entry` 及其 control
 - 任务 05：`ts-mixed-value-and-type-import` 及其 control
 - 任务 09：`patch-distant-two-lines` 及其 control

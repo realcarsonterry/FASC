@@ -56,6 +56,12 @@ export interface AnalysisSessionFactoryPort {
   ): Promise<Result<AnalysisSessionPort, AnalysisError>>;
   readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
+  /**
+   * Language-owned fingerprint of every input that changes produced facts (for example
+   * normalized Go build conditions plus the selection rule version). Callers must fold
+   * it into snapshot cache keys so different language contexts never cross-read.
+   */
+  analysisContextFingerprint?(projectUnit: ProjectUnitDescriptor): string | undefined;
 }
 
 export type AnalyzeWorkspacePorts = WorkspaceDoctorPort & AnalysisSessionFactoryPort;

@@ -182,7 +182,7 @@
     },
     {
       "caseId": "go-same-package-move",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "go-same-package-move-control",
       "scenario": "Go 同包移动：导出符号从 lib/a.go 移到同包 lib/b.go",
       "originalBenchmarkId": "D-03",
@@ -228,7 +228,7 @@
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "03" },
       "notes": [
         "Go's public contract is package level; moving Foo between files of the same package is transparent to every caller.",
-        "Correct behaviour: identity must be package scoped (plus internal/ and build-constraint exclusion), so the transaction must commit.",
+        "Promoted to a mandatory regular regression by task 03: identity is package scoped (module import path) and build-constrained files are selected centrally, so the transaction must commit.",
         "Frozen baseline at 1c2a168: ROLLS BACK with removed lib/a.go::Foo and added lib/b.go::Foo — the file::name keying defect.",
         "The typecheck gate is disabled for Go cases because the deterministic runner simulates an absent go binary."
       ]
@@ -266,8 +266,8 @@
           "status": "failed",
           "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
           "mode": "diff",
-          "added": ["lib/a.go::Bar"],
-          "removed": ["lib/a.go::Foo"],
+          "added": ["example.com/regression/lib::Bar"],
+          "removed": ["example.com/regression/lib::Foo"],
           "changed": []
         },
         "planChangedLines": 4
@@ -275,7 +275,8 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-same-package-move-control\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
       "notes": [
-        "Renaming Foo to Bar inside the same package is a real breaking change and must be blocked."
+        "Renaming Foo to Bar inside the same package is a real breaking change and must be blocked.",
+        "Task 03 made Go export identity package scoped (module import path), so the diff keys are `example.com/regression/lib::Bar` / `::Foo`; the blocked verdict and reason code are unchanged."
       ]
     },
     {
@@ -570,7 +571,7 @@
     },
     {
       "caseId": "go-build-tag",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "go-build-tag-control",
       "scenario": "Go 构建标签：//go:build ignore 文件参与依赖图",
       "originalBenchmarkId": "D-13",
@@ -593,7 +594,7 @@
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "03" },
       "notes": [
         "lib/ignored.go is excluded from every real build by //go:build ignore; lib/lib.go defines the imported symbol.",
-        "Correct behaviour: build-constrained files must be excluded from the dependency graph and the public API snapshot.",
+        "Promoted to a mandatory regular regression by task 03: build participation is decided centrally in the Go runtime and build-constrained files are excluded from the dependency graph and the public API snapshot.",
         "Frozen baseline at 1c2a168: the edge resolves to app/main.go -> lib/ignored.go, exposing both the missing build-constraint filter and the package-to-first-alphabetical-file mapping."
       ]
     },

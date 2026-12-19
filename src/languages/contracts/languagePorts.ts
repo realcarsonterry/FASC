@@ -102,6 +102,13 @@ export interface LanguageAnalysisFactsSession {
 export interface StaticAnalysisProviderPort {
   readonly languageId: LanguageId;
   readonly executionTier: "tier0_static";
+  /**
+   * Stable fingerprint of every language-owned input that changes the produced facts
+   * (for example normalized build conditions plus the selection rule version).
+   * Consumers must fold it into read-cache and snapshot-cache keys so two runs with
+   * different language context can never cross-read each other.
+   */
+  readonly factContextFingerprint?: string;
   openSession(
     input: OpenLanguageSessionInput,
   ): Promise<Result<LanguageAnalysisFactsSession, LanguagePortError>>;

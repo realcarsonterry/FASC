@@ -7,6 +7,20 @@ import type {
 import { createGoStaticAnalysisProvider } from "./analysis/goAnalysisSession.js";
 import { createGoProjectDetector } from "./detector/goProjectDetector.js";
 import { createGoPatchSupport } from "./patchSupport/goPatchSupport.js";
+import {
+  GO_BUILD_SELECTION_RULE_VERSION,
+  formatGoBuildSelectionFingerprint,
+  normalizeGoBuildConditions,
+  parseGoBuildHeader,
+  selectGoBuildFiles,
+  selectGoBuildFilesForInput,
+} from "./runtime/buildConstraints.js";
+import type {
+  GoBuildConditions,
+  GoBuildConditionsInput,
+  GoBuildFileDecision,
+  GoBuildSelection,
+} from "./runtime/buildConstraints.js";
 import { GO_LANGUAGE_ID } from "./runtime/goModParser.js";
 import {
   GO_PUBLIC_API_LIMITATION,
@@ -107,6 +121,12 @@ export interface GoLanguageAdapterOptions {
   readonly lint?: GoLintCheckOptions;
   readonly deadCode?: GoDeadCodeProviderOptions;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * Explicit Tier 0 build conditions (GOOS / GOARCH / build tags / cgo). When omitted
+   * the host platform is mapped to Go values; an unmappable host yields `unknown`
+   * conditions, which are reported as a limitation and block write operations.
+   */
+  readonly buildConditions?: GoBuildConditionsInput;
 }
 
 export function createGoLanguageAdapter(
@@ -119,6 +139,9 @@ export function createGoLanguageAdapter(
     detector: createGoProjectDetector(),
     analysis: createGoStaticAnalysisProvider(runtime, {
       capturePublicApi: captureGoPublicApiSnapshot,
+      ...(options?.buildConditions !== undefined
+        ? { buildConditions: options.buildConditions }
+        : {}),
     }),
     syntaxAndPatch: createGoPatchSupport(runtime),
     verification: createGoVerificationSupport(options?.verification),
@@ -132,6 +155,7 @@ export function createGoLanguageAdapter(
 }
 
 export {
+  GO_BUILD_SELECTION_RULE_VERSION,
   GO_LANGUAGE_ID,
   GO_PUBLIC_API_LIMITATION,
   createGoDeadCodeProvider,
@@ -141,8 +165,17 @@ export {
   createGoStaticAnalysisProvider,
   createGoVerificationSupport,
   createGoWorktreeDependencyProvider,
+  formatGoBuildSelectionFingerprint,
+  normalizeGoBuildConditions,
+  parseGoBuildHeader,
+  selectGoBuildFiles,
+  selectGoBuildFilesForInput,
 };
 export type {
+  GoBuildConditions,
+  GoBuildConditionsInput,
+  GoBuildFileDecision,
+  GoBuildSelection,
   GoDeadCodeProviderOptions,
   GoLintCheckOptions,
   GoProcessRunner,

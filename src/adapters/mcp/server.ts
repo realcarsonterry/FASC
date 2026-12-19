@@ -17,7 +17,7 @@ import { registerPlanAndEvidenceTools } from "./tools/planAndEvidenceTools.js";
 import { registerRefactorTool } from "./tools/refactorTool.js";
 import { registerSymbolTools } from "./tools/symbolTools.js";
 import { registerWorkspaceTools } from "./tools/workspaceTools.js";
-import type { McpApplication, McpServerOptions, McpToolContext } from "./types.js";
+import type { McpApplication, McpLogger, McpServerOptions, McpToolContext } from "./types.js";
 
 const DEFAULT_SERVER_NAME = "fasc";
 const DEFAULT_SERVER_VERSION = "0.1.0";
@@ -29,6 +29,22 @@ export interface McpServerHandle {
   readonly guard: WorkspaceConcurrencyGuard;
   connect(transport: Transport): Promise<void>;
   shutdown(): Promise<void>;
+}
+
+function createToolContext(
+  app: McpApplication,
+  readCache: McpReadCache,
+  guard: WorkspaceConcurrencyGuard,
+  logger: McpLogger,
+  analysisContextFingerprint: string | undefined,
+): McpToolContext {
+  return {
+    app,
+    readCache,
+    guard,
+    logger,
+    ...(analysisContextFingerprint !== undefined ? { analysisContextFingerprint } : {}),
+  };
 }
 
 export function createMcpServerInstance(
@@ -56,12 +72,9 @@ export function createMcpServerInstance(
     },
   );
 
-  const ctx: McpToolContext = {
-    app,
-    readCache,
-    guard,
-    logger,
-  };
+  const analysisContextFingerprint =
+    options?.analysisContextFingerprint ?? app.analysisContextFingerprint;
+  const ctx = createToolContext(app, readCache, guard, logger, analysisContextFingerprint);
 
   registerWorkspaceTools(server, ctx);
   registerAssessTool(server, ctx);

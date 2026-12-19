@@ -113,7 +113,12 @@ async function analyzeIsolatedProject(
   unit: ProjectUnitDescriptor,
 ): Promise<ProjectUnitAnalysisEntry> {
   try {
-    const cacheKey = buildProjectSnapshotCacheKey(workspace, unit);
+    const cacheKey = buildProjectSnapshotCacheKey(
+      workspace,
+      unit,
+      undefined,
+      ports.analysisContextFingerprint?.(unit),
+    );
     const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
     if (cached !== null) {
       return buildOkProjectEntry(unit, cached);

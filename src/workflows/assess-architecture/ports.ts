@@ -58,4 +58,5 @@ export interface AssessArchitecturePorts {
   readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   getDeadCodeProvider?(languageId: LanguageId): DeadCodeProviderPort | null;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
+  analysisContextFingerprint?(projectUnit: ProjectUnitDescriptor): string | undefined;
 }

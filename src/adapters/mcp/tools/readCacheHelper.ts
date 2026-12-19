@@ -87,6 +87,9 @@ export async function executeCachedRead<T>(
         revisionFingerprint: fingerprint,
         projectKey,
         scope: params.scope,
+        ...(ctx.analysisContextFingerprint !== undefined
+          ? { analysisContextFingerprint: ctx.analysisContextFingerprint }
+          : {}),
       };
       const hit = ctx.readCache.get<T>(cacheKey);
       if (hit !== undefined) {

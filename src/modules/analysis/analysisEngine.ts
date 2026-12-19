@@ -48,7 +48,8 @@ export type AnalysisErrorCode =
   | "FILE_NOT_IN_PROJECT"
   | "INVALID_SLICE_LIMIT"
   | "ANALYSIS_FAILED"
-  | "BUILTIN_TYPECHECK_UNSUPPORTED";
+  | "BUILTIN_TYPECHECK_UNSUPPORTED"
+  | "BUILD_CONTEXT_UNRESOLVED";
 
 export interface AnalysisError {
   readonly code: AnalysisErrorCode;
@@ -98,6 +99,7 @@ const KNOWN_ANALYSIS_ERROR_CODES = new Set<string>([
   "INVALID_SLICE_LIMIT",
   "ANALYSIS_FAILED",
   "BUILTIN_TYPECHECK_UNSUPPORTED",
+  "BUILD_CONTEXT_UNRESOLVED",
 ]);
 
 function mapLanguagePortError(error: LanguagePortError): AnalysisError {

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { createOpengrepExternalCheckProvider } from "../integrations/opengrep/public.js";
 import type {
   ExternalCheckProviderPort,
@@ -53,6 +54,23 @@ export interface WiredWorkflowPorts {
   readonly maintenancePorts: SandboxMaintenancePorts;
   readonly rollbackPorts: SafeRollbackPorts;
   readonly patchFingerprintPort: PatchFingerprintPort;
+  /** Registry-wide digest of every adapter's language-owned fact-context fingerprint. */
+  readonly analysisContextFingerprintDigest: string;
+}
+
+/**
+ * Stable digest over every registered adapter's fact-context fingerprint. Two
+ * compositions with different language context (for example different normalized Go
+ * build conditions) must never share an in-memory read-cache entry.
+ */
+function deriveAnalysisContextFingerprintDigest(
+  adapters: readonly { readonly languageId: string; readonly analysis: { readonly factContextFingerprint?: string } }[],
+): string {
+  const payload = adapters
+    .map((adapter) => `${adapter.languageId}:${adapter.analysis.factContextFingerprint ?? ""}`)
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    .join("|");
+  return crypto.createHash("sha256").update(payload, "utf8").digest("hex").slice(0, 16);
 }
 
 function mapBoundaryErrorToFingerprintError(error: FsBoundaryError): PatchFingerprintError {
@@ -147,6 +165,16 @@ function createGitEvolutionPort(): GitEvolutionPort {
   };
 }
 
+const DEFAULT_PROCESS_RUNNER = {
+  run: (request: Parameters<typeof runControlledPackageOrProcess>[0]) =>
+    runControlledPackageOrProcess(request),
+};
+
+function createAnalysisContextFingerprintResolver(registry: LanguageRegistry) {
+  return (projectUnit: ProjectUnitDescriptor): string | undefined =>
+    registry.getAdapter(projectUnit.language)?.analysis.factContextFingerprint;
+}
+
 export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkflowPorts {
   const { registry, sandboxManager, evidenceStore, analysisSnapshotCache } = input;
   const adapters = registry.listAdapters();
@@ -158,10 +186,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     inspectWorkspace({ ...req, projectDetectors: req.projectDetectors ?? projectDetectors });
   const openSession = createRegistrySessionOpener(registry);
   const langAccessors = createLanguagePortAccessors(registry);
-  const processRunner = {
-    run: (request: Parameters<typeof runControlledPackageOrProcess>[0]) =>
-      runControlledPackageOrProcess(request),
-  };
+  const processRunner = DEFAULT_PROCESS_RUNNER;
   const gitEvolution = createGitEvolutionPort();
   const sarifIngestion = { ingestSarifFiles };
   const cacheOpt =
@@ -170,6 +195,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     inspectWorkspace: inspectWs,
     openAnalysisSession: openSession,
     fallbackEmptyToTsconfigNotFound,
+    analysisContextFingerprint: createAnalysisContextFingerprintResolver(registry),
   };
 
   return {
@@ -217,5 +243,6 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
     rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },
     patchFingerprintPort: createPatchFingerprintPort(),
+    analysisContextFingerprintDigest: deriveAnalysisContextFingerprintDigest(adapters),
   };
 }

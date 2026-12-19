@@ -7,6 +7,8 @@ export interface ReadCacheKey {
   readonly revisionFingerprint: string;
   readonly projectKey: string;
   readonly scope: string;
+  /** Language-owned fact-context digest; different contexts must never cross-read. */
+  readonly analysisContextFingerprint?: string;
 }
 
 export interface ReadCacheStats {
@@ -34,7 +36,8 @@ interface CacheEntry {
 }
 
 function serializeKey(key: ReadCacheKey): string {
-  return `${key.workspaceKey}\u0000${key.revisionFingerprint}\u0000${key.projectKey}\u0000${key.scope}`;
+  const contextFingerprint = key.analysisContextFingerprint ?? "";
+  return `${key.workspaceKey}\u0000${key.revisionFingerprint}\u0000${key.projectKey}\u0000${key.scope}\u0000${contextFingerprint}`;
 }
 
 export function deriveRevisionFingerprint(revision: WorkspaceRevision): string | null {

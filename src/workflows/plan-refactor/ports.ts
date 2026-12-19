@@ -59,6 +59,7 @@ export interface PlanAnalysisSessionFactoryPort {
   ): Promise<Result<PlanAnalysisSessionPort, AnalysisError>>;
   readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly fallbackEmptyToTsconfigNotFound?: boolean;
+  analysisContextFingerprint?(projectUnit: ProjectUnitDescriptor): string | undefined;
 }
 
 export type PlanRefactorPorts = PlanWorkspaceDoctorPort & PlanAnalysisSessionFactoryPort;

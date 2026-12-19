@@ -68,7 +68,12 @@ async function collectSingleUnitSnapshot(
   workspace: WorkspaceDescriptor,
   unit: ProjectUnitDescriptor,
 ): Promise<Result<CollectedUnitSnapshot, AssessWorkflowError>> {
-  const cacheKey = buildProjectSnapshotCacheKey(workspace, unit);
+  const cacheKey = buildProjectSnapshotCacheKey(
+    workspace,
+    unit,
+    undefined,
+    ports.analysisContextFingerprint?.(unit),
+  );
   const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
   if (
     cached !== null &&
