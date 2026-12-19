@@ -237,6 +237,7 @@ interface ProjectSnapshotCacheKey {
 | 28.1 | 夹具放 `tests/regression/cases/` | 放在 `fixtures/regression/` | `tests/` 会被 `tsc --noEmit`、`eslint .`、`vitest`、`depcruise` 覆盖；最小合成夹具故意含不完整/非常规 TS，放进 `tests/` 会污染类型检查与 lint。`fixtures/` 已被 tsconfig / eslint / vitest / depcruise 四处排除，是唯一干净位置。输入（`fixtures/regression/**`）、预期与责任（`tests/regression/manifest.json`）、基线实测（`tests/regression/baseline/*.json`）三栏分离，符合 28.4「历史测量和期望结果分栏记录」。 |
 | 28.2 | 扩展 `languages/contracts/unifiedModelTypes.ts` 并由 `languages/contracts/public.ts` 导出 `PublicExportIdentity` / `ApiScopeRequest` / `ApiCoverage` | **本次不落地生产类型** | 任务授权明确要求「仅引入已有消费者需要的类型，不新建无人使用的抽象」。这三个类型在 M28 任务 01 结束时**没有任何生产消费者**（`publicApiDiff.ts` 仍是 v2.2 语义，`publicApiEntryFiles` 仍是唯一范围入口）。落地即制造悬空死代码，且会触发「写模块防绕过」「编译器依赖封口」之外的额外门禁面。**引入时机**：任务 04（29.2 / 29.4 / 29.5）与任务 05（29.1 / 29.5 / 30.1）出现真实消费者时，由对应任务按本 ADR 第 2–4 节落地。 |
 | 28.4 | 「在 `.dependency-cruiser.cjs` 添加共享入口目录的依赖白名单、禁止反向依赖和深导入规则」 | 已添加 4 条规则：`adapters-contracts-isolation`、`adapters-contracts-type-only`、`no-core-import-adapters-contracts`、`no-adapters-contracts-deep-import` | 规则对应 `src/adapters/contracts/`（28.3 由**任务 02** 创建）。当前树上零违规（目录尚未存在），规则已由 `tests/architecture/arch-guard.test.ts` 用临时夹具正反双向验证。 |
+| A-01（返修） | 任务 01 的 TS 夹具全部使用显式 `.ts` 扩展名导入（配 `allowImportingTsExtensions`），未覆盖原始审计 D-14 / D-12 的 NodeNext `.js` → `.ts` 说明符形态 | **两种说明符形态现在都有夹具覆盖**：新增 8 组夹具与 8 条清单用例（`*-js-specifier*`、`*-js-global-script*`、`ts-global-script-project`），`.js` 说明符夹具使用 NodeNext 且**不启用** `allowImportingTsExtensions` | 任务 01 的 `.ts` 扩展名夹具**未**因保真度不足而掩盖缺陷（两种形态实测边集完全一致）；但 D-14「副作用导入 0 边」的真实复现条件被定位为**目标文件无顶层 import/export（NodeNext 下为全局脚本）**，已作为 `defect` 用例入表，归属任务 10。详见 `PROGRESS.md` M28.1「A-01 返修记录」。 |
 
 ---
 
@@ -253,7 +254,9 @@ interface ProjectSnapshotCacheKey {
 | D-10 远距离双行修改行数虚高 | `patch-distant-two-lines` | 任务 09（31.3 / 31.4） |
 | D-13 Go 构建标签未解析 | `go-build-tag` | 任务 03 |
 | D-14 值 + 类型混合导入重复成边 | `ts-mixed-value-and-type-import` | 任务 05（29.1 / 29.5 / 30.1） |
-| D-14 副作用导入（**基线未复现**） | `ts-side-effect-import`（control） | 无需修复；保留为回归护栏 |
+| D-14 副作用导入（目标为 ES 模块时**基线未复现**） | `ts-side-effect-import`（control）、`ts-side-effect-import-js-specifier`（control）、`ts-side-effect-import-js-specifier-three`（control） | 无需修复；保留为回归护栏 |
+| D-14 副作用导入（目标为全局脚本 polyfill 时**基线复现 0 边**） | `ts-side-effect-import-js-global-script`、`ts-side-effect-import-js-global-script-three`、`ts-side-effect-import-ts-global-script` | 任务 10（32.1 / 32.2） |
+| D-14 值 + 类型混合导入重复成边（`.js` 说明符形态，与 `.ts` 形态结论一致） | `ts-mixed-value-and-type-import-js-specifier` | 任务 10（32.1 / 32.2 图投影按端点去重） |
 | 冷 / 热测量基线 | `tests/regression/baseline/cold-hot-initial.json` | 任务 06（30.1–30.3）接手趋势对照 |
 | `src/adapters/contracts/` 实际创建 | — | 任务 02 |
 

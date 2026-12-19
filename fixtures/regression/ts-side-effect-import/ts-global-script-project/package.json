@@ -1,0 +1,6 @@
+{
+  "name": "fasc-regression-ts-side-effect-import-ts-global-script",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module"
+}

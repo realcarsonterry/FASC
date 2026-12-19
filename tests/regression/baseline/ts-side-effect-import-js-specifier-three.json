@@ -1,0 +1,10 @@
+{
+  "graphGranularity": "file",
+  "edgeCount": 3,
+  "cycleCount": 0,
+  "edges": [
+    "src/entry.ts -> src/poly0.ts [runtime]",
+    "src/entry.ts -> src/poly1.ts [runtime]",
+    "src/entry.ts -> src/poly2.ts [runtime]"
+  ]
+}

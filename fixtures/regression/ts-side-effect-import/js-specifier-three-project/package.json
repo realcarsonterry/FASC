@@ -1,0 +1,6 @@
+{
+  "name": "fasc-regression-ts-side-effect-import-js-specifier-three",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module"
+}

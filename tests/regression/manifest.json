@@ -723,6 +723,220 @@
       "notes": [
         "With only the value import present, exactly one runtime edge must be produced."
       ]
+    },
+    {
+      "caseId": "ts-side-effect-import-js-specifier",
+      "role": "control",
+      "pairCaseId": "ts-side-effect-import-js-specifier-control",
+      "scenario": "TS 副作用导入（.js 说明符，NodeNext .js→.ts，目标为模块文件）：必须产生运行时依赖边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_reproduced_at_baseline",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/js-specifier-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/poly0.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-specifier\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "A-01 fidelity variant of ts-side-effect-import: the ORIGINAL D-14 benchmark form `import './poly0.js'` under module/moduleResolution NodeNext with NO allowImportingTsExtensions, targeting a real .ts file that IS an ES module.",
+        "D-14's claim (side-effect imports yield 0 edges) does NOT reproduce here either: src/entry.ts -> src/poly0.ts [runtime] is produced at baseline 1c2a168.",
+        "Reproduced raw output: {\"graphGranularity\":\"file\",\"edgeCount\":1,\"cycleCount\":0,\"edges\":[\"src/entry.ts -> src/poly0.ts [runtime]\"]}.",
+        "Kept as a mandatory control: it isolates the real D-14 reproduction condition (see ts-side-effect-import-js-global-script)."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-js-specifier-control",
+      "role": "control",
+      "pairCaseId": "ts-side-effect-import-js-specifier",
+      "scenario": "反例：.js 说明符的具名导入必须产生依赖边（排除「.js→.ts 模块解析完全失效」的误诊）",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/js-specifier-control-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/named.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-specifier-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "Same NodeNext `.js` -> `.ts` specifier form with a named import instead of a side-effect import.",
+        "If this edge were missing too, the failure would be generic `.js` specifier module resolution, not side-effect import extraction."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-js-specifier-three",
+      "role": "control",
+      "pairCaseId": "ts-side-effect-import-js-specifier-control",
+      "scenario": "TS 三条副作用导入（.js 说明符，目标均为模块文件）：必须产生三条运行时依赖边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_reproduced_at_baseline",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/js-specifier-three-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 3,
+        "cycleCount": 0,
+        "edges": [
+          "src/entry.ts -> src/poly0.ts [runtime]",
+          "src/entry.ts -> src/poly1.ts [runtime]",
+          "src/entry.ts -> src/poly2.ts [runtime]"
+        ]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-specifier-three\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "A-01 fidelity variant of the ORIGINAL `ts-side-effect-3` benchmark shape (three `.js` side-effect imports).",
+        "D-14's 0-edge claim does NOT reproduce when the polyfill targets are ES modules: all 3 edges are produced at baseline 1c2a168."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-js-global-script",
+      "role": "defect",
+      "pairCaseId": "ts-side-effect-import-js-specifier",
+      "scenario": "副作用导入指向无顶层 import/export 的 polyfill（全局脚本）时依赖边完全丢失",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/js-global-script-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/poly0.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-global-script\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
+      "notes": [
+        "A-01 finding: the REAL D-14 reproduction condition is NOT the `.js` specifier form. It is the target file having no top-level import/export, which makes TypeScript classify it as a global script instead of an ES module.",
+        "Frozen baseline at 1c2a168: edgeCount 0 and edges [] — exactly the D-14 symptom (`import './poly0.js'` returns 0 edges).",
+        "Correct behaviour: a side-effect import must always produce a dependency edge; otherwise the polyfill is reported as unreachable/unreferenced and can be deleted by a later refactor.",
+        "The pair control ts-side-effect-import-js-specifier differs ONLY in the target being an ES module (it exports a const), and produces the edge — this isolates the defect to module-ness resolution, not to side-effect extraction or `.js` resolution."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-js-global-script-three",
+      "role": "defect",
+      "pairCaseId": "ts-side-effect-import-js-specifier",
+      "scenario": "三条副作用导入全部指向全局脚本 polyfill 时三条依赖边全部丢失",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/js-global-script-three-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 3,
+        "cycleCount": 0,
+        "edges": [
+          "src/entry.ts -> src/poly0.ts [runtime]",
+          "src/entry.ts -> src/poly1.ts [runtime]",
+          "src/entry.ts -> src/poly2.ts [runtime]"
+        ]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-global-script-three\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
+      "notes": [
+        "Faithful reproduction of the ORIGINAL `ts-side-effect-3` benchmark symptom (three side-effect imports, 0 edges).",
+        "Frozen baseline at 1c2a168: edgeCount 0 and edges []."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-ts-global-script",
+      "role": "defect",
+      "pairCaseId": "ts-side-effect-import",
+      "scenario": "说明符无关性证据：显式 .ts 说明符 + 全局脚本 polyfill 同样丢边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/ts-global-script-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/poly0.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-ts-global-script\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
+      "notes": [
+        "Decisive A-01 evidence that the specifier form is NOT the cause: the identical global-script polyfill imported with the explicit `.ts` specifier (allowImportingTsExtensions) ALSO yields 0 edges at baseline 1c2a168.",
+        "Conclusion: task 01's `.ts`-extension fixtures did not mask the D-14 side-effect defect through specifier fidelity; they masked it because their polyfill targets exported a const, making them ES modules.",
+        "The pair control ts-side-effect-import uses the same `.ts` specifier with an ES-module target and produces the edge."
+      ]
+    },
+    {
+      "caseId": "ts-mixed-value-and-type-import-js-specifier",
+      "role": "defect",
+      "pairCaseId": "ts-mixed-value-and-type-import-js-specifier-control",
+      "scenario": "同文件混合值导入与类型导入（.js 说明符）被拆成两条边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "false_positive",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/js-specifier-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/target.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import-js-specifier\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
+      "notes": [
+        "A-01 fidelity variant of the ORIGINAL `ts-value-and-type` benchmark form: `import { value } from './target.js'` plus `import type { Shape } from './target.js'` under NodeNext with NO allowImportingTsExtensions.",
+        "Frozen baseline at 1c2a168: edgeCount 2 with [runtime] + [type-only] — IDENTICAL to the `.ts`-specifier fixture. The 2-edge conclusion therefore does NOT depend on the specifier form.",
+        "Correct behaviour: merge into a single runtime edge (or model the graph explicitly as a multigraph with a type-kind set).",
+        "Owner task 10 (plan 32.1/32.2 owns file-projection edge de-duplication); the pre-existing `.ts`-specifier entry ts-mixed-value-and-type-import lists ownerTask 05 and was left untouched by A-01."
+      ]
+    },
+    {
+      "caseId": "ts-mixed-value-and-type-import-js-specifier-control",
+      "role": "control",
+      "pairCaseId": "ts-mixed-value-and-type-import-js-specifier",
+      "scenario": "反例：.js 说明符下只有值导入时必须恰好一条边（排除「边数统计完全失效」的误诊）",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "10",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/js-specifier-control-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/target.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import-js-specifier-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "Same NodeNext `.js` -> `.ts` specifier form with only the value import; exactly one runtime edge must be produced."
+      ]
     }
   ]
 }

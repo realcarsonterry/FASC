@@ -1,0 +1,6 @@
+{
+  "name": "fasc-regression-ts-mixed-value-and-type-import-js-specifier",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module"
+}

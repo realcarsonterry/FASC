@@ -40,7 +40,7 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
-| M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成 | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
+| M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 
 ---
 
@@ -106,6 +106,73 @@
 - 任务 05：`ts-mixed-value-and-type-import` 及其 control
 - 任务 09：`patch-distant-two-lines` 及其 control
 - 任务 06：接手 `tests/regression/baseline/cold-hot-initial.json` 的趋势对照
+
+### A-01 返修记录（任务 01 证据保真度：TS 夹具说明符形态）
+
+> 返修起点 `2d68d980c4f08144c683c1fee5062c0ff5814b2c`（任务 01 提交），基线仍为 `1c2a1689308dddeba2ebdc7bca869a1f500161a8`。**未修改任何生产 `src/` 文件、未删除或弱化任何既有夹具 / 断言 / 基线**；本次只新增夹具、清单条目与基线实测。
+
+**问题**：任务 01 的全部 TS 回归夹具都使用显式 `.ts` 扩展名导入（配 `allowImportingTsExtensions: true`），而原始审计 D-14 / D-12 的真实失败条件使用 NodeNext 的 **`.js` 说明符指向 `.ts` 源文件**（`import './poly0.js'`、`import { value } from './target.js'`）。因此任务 01「`ts-side-effect-import` 在基线未复现」的结论可能是夹具保真度不足造成的误诊。
+
+**新增夹具（8 组，`fixtures/regression/`）**
+
+| 夹具目录 | 说明符形态 | 目标形态 |
+|---|---|---|
+| `ts-side-effect-import/js-specifier-project` | `.js`（NodeNext，**无** `allowImportingTsExtensions`） | 1 条副作用导入，目标为 ES 模块 |
+| `ts-side-effect-import/js-specifier-three-project` | `.js` | 3 条副作用导入，目标均为 ES 模块 |
+| `ts-side-effect-import/js-specifier-control-project` | `.js` | 具名导入（反例） |
+| `ts-side-effect-import/js-global-script-project` | `.js` | 1 条副作用导入，目标为**全局脚本**（无顶层 import/export） |
+| `ts-side-effect-import/js-global-script-three-project` | `.js` | 3 条副作用导入，目标均为全局脚本 |
+| `ts-side-effect-import/ts-global-script-project` | `.ts` | 同上全局脚本目标（说明符无关性证据） |
+| `ts-mixed-value-and-type-import/js-specifier-project` | `.js` | 值导入 + `import type` 同源 |
+| `ts-mixed-value-and-type-import/js-specifier-control-project` | `.js` | 仅值导入（反例） |
+
+**新增清单条目（8 条）**：`ts-side-effect-import-js-specifier`（control）、`ts-side-effect-import-js-specifier-control`（control）、`ts-side-effect-import-js-specifier-three`（control）、`ts-side-effect-import-js-global-script`（**defect**）、`ts-side-effect-import-js-global-script-three`（**defect**）、`ts-side-effect-import-ts-global-script`（**defect**）、`ts-mixed-value-and-type-import-js-specifier`（**defect**）、`ts-mixed-value-and-type-import-js-specifier-control`（control）。清单用例数 19 → 27，`tests/regression/baseline/*.json` 19 → 27 份。
+
+**实测结论（基线 `1c2a168`，真实入口 `composition.createApplication().analyzeWorkspace`，隔离临时 Git 仓）**
+
+| 用例 | 基线实测 | 判定 |
+|---|---|---|
+| `ts-side-effect-import-js-specifier` | `edgeCount 1`，`src/entry.ts -> src/poly0.ts [runtime]` | 未复现 → control |
+| `ts-side-effect-import-js-specifier-three` | `edgeCount 3`（`poly0/1/2`） | 未复现 → control |
+| `ts-side-effect-import-js-specifier-control` | `edgeCount 1`，`src/entry.ts -> src/named.ts [runtime]` | control 通过 |
+| `ts-side-effect-import-js-global-script` | **`edgeCount 0`，`edges []`** | **缺陷复现** → defect |
+| `ts-side-effect-import-js-global-script-three` | **`edgeCount 0`，`edges []`** | **缺陷复现** → defect |
+| `ts-side-effect-import-ts-global-script` | **`edgeCount 0`，`edges []`** | **缺陷复现** → defect |
+| `ts-mixed-value-and-type-import-js-specifier` | `edgeCount 2`（`[runtime]` + `[type-only]`） | 缺陷复现 → defect |
+| `ts-mixed-value-and-type-import-js-specifier-control` | `edgeCount 1` | control 通过 |
+
+**A-01 核心结论（与原假设相反，必须知悉）**
+
+1. **说明符形态不是原因**。`.js`（NodeNext）与 `.ts`（`allowImportingTsExtensions`）两种形态在所有对照中产出**完全一致**的边集；额外加测 `moduleResolution` 为 `NodeNext` / `bundler` / `node10` / `ESNext` 默认解析四种形态，`.js` 副作用导入同样全部产出 1 条边。任务 01 的 `.ts` 扩展名夹具**没有**因保真度不足而掩盖缺陷。
+2. **D-14「副作用导入返回 0 边」的真实复现条件是：副作用导入的目标文件没有顶层 `import` / `export`，因而在 NodeNext 下被 TypeScript 归类为全局脚本（global script）而非 ES 模块。** 这正是真实 polyfill（`globalThis.x = ...`）的典型形态。基线 `1c2a168` 实测 `edgeCount 0` / `edges []`，与审计 D-14 症状完全一致。
+3. 因此任务 01「副作用导入在基线未复现」的结论**需要修正但不是误诊**：它对「目标为 ES 模块」的夹具成立（现保留为强制 control 护栏），对「目标为全局脚本 polyfill」不成立。两者现在同时被夹具覆盖，缺陷未被写成永久正确预期。
+4. `ts-mixed-value-and-type-import` 的 2 条边结论**不依赖说明符形态**：`.js` 与 `.ts` 两种形态实测同为 `edgeCount 2`（`[runtime]` + `[type-only]`）。
+
+**可复跑命令与原始输出**
+
+```bash
+npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-side-effect-import-js-global-script"
+npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-side-effect-import-ts-global-script"
+npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-side-effect-import-js-specifier"
+npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-and-type-import-js-specifier"
+```
+
+原始实测输出（隔离临时 Git 仓，`analyzeWorkspace`）：
+
+```json
+{"fixture":"fixtures/regression/ts-side-effect-import/js-specifier-project","graphGranularity":"file","edgeCount":1,"cycleCount":0,"edges":["src/entry.ts -> src/poly0.ts [runtime]"]}
+{"fixture":"fixtures/regression/ts-side-effect-import/js-specifier-three-project","graphGranularity":"file","edgeCount":3,"cycleCount":0,"edges":["src/entry.ts -> src/poly0.ts [runtime]","src/entry.ts -> src/poly1.ts [runtime]","src/entry.ts -> src/poly2.ts [runtime]"]}
+{"fixture":"fixtures/regression/ts-side-effect-import/js-specifier-control-project","graphGranularity":"file","edgeCount":1,"cycleCount":0,"edges":["src/entry.ts -> src/named.ts [runtime]"]}
+{"fixture":"fixtures/regression/ts-side-effect-import/js-global-script-project","graphGranularity":"file","edgeCount":0,"cycleCount":0,"edges":[]}
+{"fixture":"fixtures/regression/ts-side-effect-import/js-global-script-three-project","graphGranularity":"file","edgeCount":0,"cycleCount":0,"edges":[]}
+{"fixture":"fixtures/regression/ts-side-effect-import/ts-global-script-project","graphGranularity":"file","edgeCount":0,"cycleCount":0,"edges":[]}
+{"fixture":"fixtures/regression/ts-mixed-value-and-type-import/js-specifier-project","graphGranularity":"file","edgeCount":2,"cycleCount":0,"edges":["src/entry.ts -> src/target.ts [runtime]","src/entry.ts -> src/target.ts [type-only]"]}
+{"fixture":"fixtures/regression/ts-mixed-value-and-type-import/js-specifier-control-project","graphGranularity":"file","edgeCount":1,"cycleCount":0,"edges":["src/entry.ts -> src/target.ts [runtime]"]}
+```
+
+**归属任务**：新增的 8 条 D-14 用例统一 `ownerTask: "10"`（FASC-M28-M34-PLAN 32.1 / 32.2 明确要求「对照 `ts-side-effect-1/3`，按文件纳入、AST、模块解析、工作区映射、投影五步定位」并「验证 NodeNext 的 .js 指向 .ts」）。既有 `.ts` 说明符条目 `ts-side-effect-import` / `ts-mixed-value-and-type-import` 的 `ownerTask: "05"` **本次未改动**（A-01 只新增、不改既有断言）；任务 10 实施时应一并复核该归属是否需要合并。
+
+**遗留限制**：原始基准仓 `fasc-benchmark`（`results-v2.json`）不在本仓内，禁止依赖，因此无法逐字复刻 `ts-side-effect-1/3` 的原始文件内容；本次以「审计文字描述 + NodeNext `.js` 说明符 + 目标 `.ts` 文件真实存在」为忠实度上限，并把「目标是否为 ES 模块」这一关键维度显式建模为正反两组夹具。
 
 ---
 
