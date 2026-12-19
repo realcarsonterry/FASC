@@ -14,9 +14,14 @@ import { runVerificationPipeline } from "../modules/verification/public.js";
 import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { InspectWorkspaceInput } from "../modules/workspace/public.js";
 import { createGitClient } from "../platform/git-cli/gitClient.js";
+import { readFileFingerprintInsideBoundary } from "../platform/fs/atomicWrite.js";
+import { createWorkspaceBoundary } from "../platform/fs/workspaceBoundary.js";
+import type { FsBoundaryError } from "../platform/fs/workspaceBoundary.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import { err } from "../shared/result.js";
 import type { Result } from "../shared/result.js";
+import type { PatchFingerprintPort } from "../workflows/patch-fingerprint/index.js";
+import type { PatchFingerprintError } from "../workflows/patch-fingerprint/index.js";
 import type { AnalyzeWorkspacePorts } from "../workflows/analyze-workspace/index.js";
 import type { AssessArchitecturePorts } from "../workflows/assess-architecture/index.js";
 import type { EvidenceStorePort } from "../workflows/evidence/index.js";
@@ -47,6 +52,43 @@ export interface WiredWorkflowPorts {
   readonly safeRefactorPorts: ExecuteSafeRefactorPorts;
   readonly maintenancePorts: SandboxMaintenancePorts;
   readonly rollbackPorts: SafeRollbackPorts;
+  readonly patchFingerprintPort: PatchFingerprintPort;
+}
+
+function mapBoundaryErrorToFingerprintError(error: FsBoundaryError): PatchFingerprintError {
+  if (error.code === "FS_IO_ERROR") {
+    return { code: "FS_READ_ERROR", message: error.message };
+  }
+  return { code: error.code, message: error.message };
+}
+
+/**
+ * Read-only fingerprint port.
+ *
+ * Reuses the exact boundary + SHA-256 logic of the patch writer so a fingerprint
+ * reported by `fasc patch fingerprint` is byte-identical to the one the patcher
+ * verifies. Node error details are dropped because they embed host absolute paths.
+ */
+function createPatchFingerprintPort(): PatchFingerprintPort {
+  return {
+    readFingerprint: ({ workspaceRootPath, filePath }) => {
+      const boundary = createWorkspaceBoundary(workspaceRootPath);
+      if (!boundary.ok) {
+        return err(mapBoundaryErrorToFingerprintError(boundary.error));
+      }
+      const read = readFileFingerprintInsideBoundary(boundary.value, filePath);
+      if (!read.ok) {
+        if (read.error.code === "FS_WRITE_ERROR") {
+          return err({
+            code: "FS_READ_ERROR",
+            message: `Failed to read '${filePath}' inside the workspace.`,
+          });
+        }
+        return err({ code: read.error.code, message: read.error.message });
+      }
+      return read;
+    },
+  };
 }
 
 function createRegistrySessionOpener(registry: LanguageRegistry) {
@@ -174,5 +216,6 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     },
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
     rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },
+    patchFingerprintPort: createPatchFingerprintPort(),
   };
 }

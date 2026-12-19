@@ -33,7 +33,9 @@ src/
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
 │   └── verification/       # 能力感知验证策略、Typecheck / Public API / Fitness / External Checks / Project Test 门禁与报告
 ├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（拥有窄端口）
+│   └── patch-fingerprint/  # 只读补丁指纹用例（`runReadPatchFingerprint` + `PatchFingerprintPort`，零写入）
 ├── adapters/
+│   ├── contracts/          # CLI 与 MCP 共享的唯一入口契约真相源（patch 操作联合、结构化 JSON Pointer 错误、派生 Schema/示例/帮助）
 │   ├── cli/                # 薄 CLI 入口（参数校验、调用 workflows、格式化、退出码）
 │   └── mcp/                # 薄 MCP 入口（Zod 校验、调用 workflows、协议输出、stderr 日志）
 └── composition/            # 唯一组合根（装配所有具体实现，不含业务逻辑）
@@ -59,6 +61,7 @@ src/
 | `src/adapters/cli/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对写模块仅允许 `type-only` 导入） | `src/adapters/mcp/`、`src/modules/*/<internal>`、`src/languages/<lang>/`、`src/composition/`、对 `modules/patching/` 与 `languages/*/transforms/` 的非 `type-only` 运行期导入 |
 | `src/adapters/mcp/` | `src/shared/`、`src/workflows/`（及组合根注入的应用接口；对写模块仅允许 `type-only` 导入） | `src/adapters/cli/`、`src/modules/*/<internal>`、`src/languages/<lang>/`、`src/composition/`、对 `modules/patching/` 与 `languages/*/transforms/` 的非 `type-only` 运行期导入 |
 | `src/integrations/<pkg>/` | 同子包 `src/integrations/<pkg>/`、`src/shared/`、`src/platform/`、`src/languages/contracts/public.ts` | `src/modules/`、`src/workflows/`、`src/adapters/`、`src/composition/`、具体语言包 `src/languages/<lang>/`、跨子包互导、顶层散落文件依赖业务层 |
+| `src/adapters/contracts/` | 自身、`src/shared/`、对 `src/languages/contracts/public.ts` 与 `src/modules/patching/public.ts` 的 `type-only` 导入、第三方校验库（`zod`） | 任何非 `type-only` 的 `modules/patching/public.ts` 导入、`src/modules/*/<internal>`、`src/languages/<lang>/`、`src/platform/`、`src/workflows/`、`src/composition/`、任何入口反向依赖 |
 | `src/composition/` | 各层具体实现、`public.ts` 与 `src/integrations/<pkg>/public.ts`（唯一装配根） | 禁止循环依赖、禁止跨模块 / `languages/` / `integrations/` deep import、禁止直接导入 `ts-morph`/`typescript` |
 
 ### 已登记的跨模块单向依赖
@@ -188,7 +191,7 @@ flowchart LR
       - `verification/`：`pythonSignatureNormalizer.ts` + `pythonPublicApi.ts`（格式无关 AST Public API 快照与跨模块重导出追踪）、`pythonToolchainProbe.ts`（3-OS `.venv` 优先与 `--version` 活体探测过滤 WindowsApps stub）、`pythonTypeChecker.ts`（L2 `pyright --outputjson` / `mypy` 无缓存污染执行与路径脱敏）、`pythonTestRunner.ts`（L2 `.venv` pytest → `pytest` → `python -m pytest` → `python -m unittest` 及只读主仓 `.venv` `WorktreeDependencyProviderPort`）、`pythonVerificationSupport.ts`。
   - `src/platform/`：`fs/`（边界防穿越、`resolveProjectRoot`、原子写入）、`process/`（`shell:false`、进程树强杀、输出截断、env 白名单）、`git-cli/`、`config/`、`storage/`（无共享索引原子持久化 + 跨进程文件写锁）、`treesitter/`（纯 JS/WASM 运行时与迭代 `TreeCursor` 原语）。
   - `src/modules/`（7 个全语言无关业务模块）：`workspace/`（含 Tier 0 `stackInventory`）、`contracts/`（Tier 0 OpenAPI/Protobuf/SQL 确定性契约与引用置信度扫描）、`sarif/`（Tier 0 通用 SARIF 2.1.0 解析、单文件 16 MiB 上限、严格 UTF-8 与越界 URI 零路径泄漏脱敏）、`analysis/`（含纯领域 Git 演化 Churn/Co-change、模块级拓扑聚合与 `Ca`/`Ce`/`instability`、6+1 类证据驱动架构质量与技术债体检、格式无关外部发现融合排序与 `wo-ext-*`/`wo-lock-ext-*` 工单生成）、`patching/`、`sandbox/`、`verification/`（`capabilityPolicy.ts` 透传诚实 `limitations`、`projectTestGate.ts` 按 `worktree sourceRoots` 优先 + 主仓只读 `site-packages` 顺序拼接 `PYTHONPATH`）。
-  - `src/workflows/`、`src/adapters/{cli,mcp}/`、`src/composition/`：全异步编排、多子项目容错聚合与跨子项目写边界防线（`CROSS_PROJECT_PATCH_BLOCKED` / `CONTRACT_IMPACT_WARNING`）、只读 `assess-architecture` 工作流、14 MCP 工具（含 `discover_workspace` 与 `assess_architecture` + `readCache`）+ 薄 CLI（含 `discover`、`assess` 与 `--project`）、统一 `createWorkflowPorts.ts` 装配。
+  - `src/workflows/`、`src/adapters/{cli,mcp}/`、`src/composition/`：全异步编排、多子项目容错聚合与跨子项目写边界防线（`CROSS_PROJECT_PATCH_BLOCKED` / `CONTRACT_IMPACT_WARNING`）、只读 `assess-architecture` 工作流、16 MCP 工具（含 `discover_workspace`、`assess_architecture`、`describe_patch_contract` 与 `get_patch_fingerprint` + `readCache`）+ 薄 CLI（含 `discover`、`assess` 与 `--project`）、统一 `createWorkflowPorts.ts` 装配。
 
 ---
 
@@ -204,7 +207,7 @@ flowchart LR
 ## 4. 双门禁与排除说明
 
 - **耦合门禁（`npm run lint:arch`）**：`dependency-cruiser`（`.dependency-cruiser.cjs`）校验全局无环、层间隔离、`public.ts` 封装、`no-ts-morph-outside-ts-language`、`no-language-subdomain-mesh`、`no-direct-write-module-runtime-import` 与 `src/integrations/` 四条隔离规则（`integrations-isolation`、`integrations-root-isolation`、`no-core-import-integrations`、`no-integrations-deep-import`），并检查 `src/**/public.ts` 禁止 `export *`。
-- **共享入口契约目录守卫（预冻结，M28 任务 01）**：`src/adapters/contracts/`（由 M28 任务 02 创建，当前尚未存在）已由四条 `error` 规则锁死——`adapters-contracts-isolation`（仅允许依赖自身、`src/shared/`、`src/languages/contracts/public.ts`、`src/modules/patching/public.ts`）、`adapters-contracts-type-only`（对 `languages/contracts/public.ts` 与 `modules/patching/public.ts` 只允许 `type-only` 导入）、`no-core-import-adapters-contracts`（除 `src/adapters/` 外全仓禁止导入该目录）、`no-adapters-contracts-deep-import`（外部仅允许导入 `src/adapters/contracts/public.ts`）。规则正反双向由 `tests/architecture/arch-guard.test.ts` 验证。
+- **共享入口契约目录守卫（M28 任务 01 预冻结，M28 任务 02 落地）**：`src/adapters/contracts/`（唯一持有 patch 操作联合、结构化 RFC 6901 JSON Pointer 错误与派生的 JSON Schema / 示例 / 帮助）已由四条 `error` 规则锁死——`adapters-contracts-isolation`（仅允许依赖自身、`src/shared/`、`src/languages/contracts/public.ts`、`src/modules/patching/public.ts`）、`adapters-contracts-type-only`（对 `languages/contracts/public.ts` 与 `modules/patching/public.ts` 只允许 `type-only` 导入）、`no-core-import-adapters-contracts`（除 `src/adapters/` 外全仓禁止导入该目录）、`no-adapters-contracts-deep-import`（外部仅允许导入 `src/adapters/contracts/public.ts`）。规则正反双向由 `tests/architecture/arch-guard.test.ts` 验证（含任务 02 新增的 7 个命中具体规则名的非法依赖夹具与 1 个合法装配正例）。
 - **内聚与复杂度门禁（`npm run lint`）**：ESLint 强制 `no-explicit-any`、`ban-ts-comment`、`no-empty`、`complexity <= 15`、`max-lines-per-function <= 70`、`max-lines <= 350`。
 - **覆盖率门禁（`npm run test:coverage`）**：V8 覆盖率强制全局与 10 个核心目录阈值（`sandbox`、`patching`、`typescript/transforms`、`execute-safe-step`、`languages/registry`、`languages/python`、`languages/go`、`modules/sarif`、`integrations`、`modules/verification`）。
 - **显式排除边界**：`fixtures/` 与 `tests/` 被 `.dependency-cruiser.cjs` 与 `tsconfig.build.json` 排除；`fixtures/regression/` 下的最小合成回归夹具同时被 `tsconfig`、`eslint`、`vitest` 与 `depcruise` 排除。

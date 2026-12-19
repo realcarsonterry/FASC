@@ -29,7 +29,7 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 
 ---
 
-## Available MCP Tools (Exact Schema Reference — 14 Tools)
+## Available MCP Tools (Exact Schema Reference — 16 Tools)
 
 | Tool | Mode | Key Parameters |
 |---|---|---|
@@ -42,7 +42,9 @@ Always read `capabilities` from `open_workspace` / `discover_workspace` before p
 | `list_unknowns` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `severity?` (`blocking\|warning\|info`), `file?`, `offset?`, `limit?` (`1..500`) |
 | `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `sarifPaths?`, `tsconfigPath?` — evolution-calibrated bottom-up steps + ordered `workOrders` (including SARIF-fused `wo-lock-ext-*`/`wo-ext-*`) |
 | `get_refactor_slice` | Read-only | `workspacePath`, `file`, `projectId?`, `symbolId?`, `maxConsumers?` (`1..200`, default `50`), `tsconfigPath?` |
-| `apply_verified_patch` | **Write** (`dryRun: true` preview) | `workspacePath`, `projectId?`, `mode?` (`"refactor" \| "lock_behavior"`), `intent?`, `operations`, `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
+| `apply_verified_patch` | **Write** (`dryRun: true` preview) | `workspacePath`, `projectId?`, `mode?` (`"refactor" \| "lock_behavior"`), `intent?`, `operations` (exact per-branch `oneOf` union; extra fields rejected), `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` — rejections carry exact RFC 6901 JSON Pointers |
+| `describe_patch_contract` | Read-only | `candidateOperations?` — returns the exact JSON Schema, ready-to-edit example, derived help and structured JSON-Pointer validation issues; never reads source and never writes |
+| `get_patch_fingerprint` | Read-only | `workspacePath`, `filePath` — SHA-256 content fingerprint (UTF-8, CRLF→LF only) to pass as `expectedBeforeFingerprint`; `exists: false` + `null` fingerprint for absent files |
 | `apply_safe_refactor_step` | **Write** (`dryRun: true` preview) | `workspacePath`, `operation` (`"moveSymbol" \| "renameSymbol"`, **TypeScript only**), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `testExecutionReason?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `get_evidence` | Read-only | `evidenceId?`, `offset?`, `limit?` (`1..100`) — reads cross-restart persisted sanitized evidence & limitations |
 | `sandbox_maintenance` | Read-only / **Write** (`apply: true`) | `workspacePath`, `action` (`"status" \| "recover"`), `apply?` (default `false`), `tsconfigPath?` |

@@ -59,6 +59,12 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../workflows/plan-refactor/index.js";
+import { runReadPatchFingerprint } from "../workflows/patch-fingerprint/index.js";
+import type {
+  PatchFingerprintError,
+  PatchFingerprintReport,
+  ReadPatchFingerprintInput,
+} from "../workflows/patch-fingerprint/index.js";
 import {
   runSafeRollback,
   runSandboxRecover,
@@ -115,6 +121,7 @@ export interface Application {
   sandboxStatus(input: SandboxStatusInput): Promise<Result<SandboxStatusReport, SandboxMaintenanceError>>;
   sandboxRecover(input: SandboxRecoverInput): Promise<Result<SandboxRecoverWorkflowReport, SandboxMaintenanceError>>;
   safeRollback(input: SafeRollbackInput): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
+  readPatchFingerprint(input: ReadPatchFingerprintInput): Result<PatchFingerprintReport, PatchFingerprintError>;
   setupClient(input: SetupClientInput): SetupClientReport;
   dispose(): Promise<void>;
 }
@@ -173,6 +180,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     sandboxStatus: (input) => runSandboxStatus(ports.maintenancePorts, input),
     sandboxRecover: (input) => runSandboxRecover(ports.maintenancePorts, input),
     safeRollback: (input) => runSafeRollback(ports.rollbackPorts, input),
+    readPatchFingerprint: (input) => runReadPatchFingerprint(ports.patchFingerprintPort, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
     dispose,
   };

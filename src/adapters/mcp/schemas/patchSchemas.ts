@@ -1,42 +1,15 @@
 import { z } from "zod";
+import {
+  PATCH_EXECUTION_MODES,
+  PATCH_INTENTS,
+  patchOperationsSchema,
+  patchPolicySchema,
+} from "../../contracts/public.js";
 import { nonEmptyTrimmedString, workspacePathTransformSchema } from "./common.js";
 import {
   dependencyStrategyStrictSchema,
   dependencyStrategyWireSchema,
 } from "./refactorSchemas.js";
-
-const PATCH_EXECUTION_MODES = ["refactor", "lock_behavior"] as const;
-const PATCH_INTENTS = [
-  "extract_function",
-  "split_module",
-  "decouple_class",
-  "decouple_state",
-  "break_cycle",
-  "add_characterization_tests",
-  "general_refactor",
-] as const;
-const PATCH_OPERATION_KINDS = ["create", "replace_full", "edit_hunks", "delete"] as const;
-
-const patchHunkWireSchema = z.strictObject({
-  oldText: z.string(),
-  newText: z.string(),
-});
-
-// Flat strictObject (no oneOf/anyOf) for broad MCP client JSON Schema compatibility.
-const patchOperationWireSchema = z.strictObject({
-  kind: z.enum(PATCH_OPERATION_KINDS),
-  path: z.string(),
-  content: z.string().optional(),
-  expectedBeforeFingerprint: z.string().optional(),
-  hunks: z.array(patchHunkWireSchema).optional(),
-});
-
-const patchPolicyWireSchema = z.strictObject({
-  maxFiles: z.number().optional(),
-  maxTotalChangedLines: z.number().optional(),
-  allowDeleteFiles: z.boolean().optional(),
-  allowTestFileEdits: z.boolean().optional(),
-});
 
 const patchApprovalScopeWireSchema = z.strictObject({
   operation: z.literal("verifiedPatch"),
@@ -53,14 +26,22 @@ const patchApprovalRecordWireSchema = z.strictObject({
   approvedAt: z.string().optional(),
 });
 
+/**
+ * MCP shell for `apply_verified_patch`.
+ *
+ * `operations` is the shared discriminated union imported from `adapters/contracts/`;
+ * the advertised JSON Schema therefore keeps every branch condition (`oneOf` +
+ * per-branch `required` + `additionalProperties: false`) instead of the previous flat
+ * object that silently accepted every combination.
+ */
 export const applyVerifiedPatchWireSchema = z.strictObject({
   workspacePath: z.string(),
   projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   mode: z.enum(PATCH_EXECUTION_MODES).optional(),
   intent: z.enum(PATCH_INTENTS).optional(),
-  operations: z.array(patchOperationWireSchema),
-  policy: patchPolicyWireSchema.optional(),
+  operations: patchOperationsSchema,
+  policy: patchPolicySchema.optional(),
   dryRun: z.boolean().optional(),
   expectedRevision: z.string().optional(),
   commitMessage: z.string().optional(),
@@ -68,72 +49,6 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   testExecutionReason: z.string().optional(),
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(patchApprovalRecordWireSchema).optional(),
-});
-
-function validatePatchOperationFields(
-  op: {
-    readonly kind: (typeof PATCH_OPERATION_KINDS)[number];
-    readonly content?: string | undefined;
-    readonly expectedBeforeFingerprint?: string | undefined;
-    readonly hunks?: readonly { readonly oldText: string; readonly newText: string }[] | undefined;
-  },
-  ctx: z.RefinementCtx,
-): void {
-  if (op.kind === "create") {
-    if (op.content === undefined) {
-      ctx.addIssue({ code: "custom", path: ["content"], message: "content is required for 'create'." });
-    }
-    if (op.expectedBeforeFingerprint !== undefined || op.hunks !== undefined) {
-      ctx.addIssue({ code: "custom", message: "expectedBeforeFingerprint and hunks are forbidden for 'create'." });
-    }
-    return;
-  }
-
-  if (op.expectedBeforeFingerprint === undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["expectedBeforeFingerprint"],
-      message: `expectedBeforeFingerprint is required for '${op.kind}'.`,
-    });
-  }
-  if (op.kind === "replace_full") {
-    if (op.content === undefined) {
-      ctx.addIssue({ code: "custom", path: ["content"], message: "content is required for 'replace_full'." });
-    }
-    if (op.hunks !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["hunks"], message: "hunks is forbidden for 'replace_full'." });
-    }
-    return;
-  }
-  if (op.kind === "edit_hunks") {
-    if (op.hunks === undefined || op.hunks.length === 0) {
-      ctx.addIssue({ code: "custom", path: ["hunks"], message: "non-empty hunks array is required for 'edit_hunks'." });
-    }
-    if (op.content !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["content"], message: "content is forbidden for 'edit_hunks'." });
-    }
-    return;
-  }
-  if (op.content !== undefined || op.hunks !== undefined) {
-    ctx.addIssue({ code: "custom", message: "content and hunks are forbidden for 'delete'." });
-  }
-}
-
-const patchOperationStrictSchema = z
-  .strictObject({
-    kind: z.enum(PATCH_OPERATION_KINDS),
-    path: nonEmptyTrimmedString("operation.path"),
-    content: z.string().optional(),
-    expectedBeforeFingerprint: nonEmptyTrimmedString("operation.expectedBeforeFingerprint").optional(),
-    hunks: z.array(patchHunkWireSchema).optional(),
-  })
-  .superRefine(validatePatchOperationFields);
-
-const patchPolicyStrictSchema = z.strictObject({
-  maxFiles: z.number().int().positive().optional(),
-  maxTotalChangedLines: z.number().int().positive().optional(),
-  allowDeleteFiles: z.boolean().optional(),
-  allowTestFileEdits: z.boolean().optional(),
 });
 
 const patchApprovalScopeStrictSchema = z
@@ -166,8 +81,8 @@ export const applyVerifiedPatchArgsSchema = z.strictObject({
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   mode: z.enum(PATCH_EXECUTION_MODES).optional(),
   intent: z.enum(PATCH_INTENTS).optional(),
-  operations: z.array(patchOperationStrictSchema).min(1, "operations must contain at least one entry."),
-  policy: patchPolicyStrictSchema.optional(),
+  operations: patchOperationsSchema,
+  policy: patchPolicySchema.optional(),
   dryRun: z.boolean().optional(),
   expectedRevision: nonEmptyTrimmedString("expectedRevision").optional(),
   commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
@@ -178,3 +93,28 @@ export const applyVerifiedPatchArgsSchema = z.strictObject({
 });
 
 export type ApplyVerifiedPatchArgs = z.infer<typeof applyVerifiedPatchArgsSchema>;
+
+export const describePatchContractWireSchema = z.strictObject({
+  candidateOperations: z
+    .unknown()
+    .optional()
+    .describe(
+      "Optional candidate `operations` value to validate against the shared patch contract; when supplied the response adds structured JSON-Pointer issues.",
+    ),
+});
+
+export const describePatchContractArgsSchema = describePatchContractWireSchema;
+
+export type DescribePatchContractArgs = z.infer<typeof describePatchContractArgsSchema>;
+
+export const getPatchFingerprintWireSchema = z.strictObject({
+  workspacePath: z.string(),
+  filePath: z.string(),
+});
+
+export const getPatchFingerprintArgsSchema = z.strictObject({
+  workspacePath: nonEmptyTrimmedString("workspacePath"),
+  filePath: nonEmptyTrimmedString("filePath"),
+});
+
+export type GetPatchFingerprintArgs = z.infer<typeof getPatchFingerprintArgsSchema>;

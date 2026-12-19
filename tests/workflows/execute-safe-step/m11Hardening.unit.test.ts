@@ -535,6 +535,9 @@ describe("M11 workflow & runner unit tests", () => {
       safeRollback: async () => {
         throw new Error("unused");
       },
+      readPatchFingerprint: () => {
+        throw new Error("unused");
+      },
       setupClient: () => {
         throw new Error("unused");
       },

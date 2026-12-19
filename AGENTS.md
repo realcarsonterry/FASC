@@ -48,7 +48,9 @@ src/
 │   ├── sandbox/            # Git Worktree 事务状态机、仓库写锁、提交/回滚/盘点
 │   └── verification/       # 能力感知验证策略、Typecheck / Public API / Fitness / External Checks / Project Test 门禁与报告
 ├── workflows/              # 跨模块用例编排 + 轻量 Evidence 记录（消费者，拥有窄端口）
+│   └── patch-fingerprint/  # 只读补丁指纹用例（经窄端口复用 platform 边界读取与 SHA-256 归一化，零写入）
 ├── adapters/
+│   ├── contracts/          # CLI 与 MCP 共享的唯一入口契约真相源（patch 操作联合、结构化 JSON Pointer 错误、派生 Schema/示例/帮助；仅经 public.ts 访问）
 │   ├── cli/                # 薄 CLI 入口（只做参数校验、调 workflows、格式化、退出码）
 │   └── mcp/                # 薄 MCP 入口（只做 Zod 校验、调 workflows、协议输出、stderr 日志）
 └── composition/            # 唯一组合根（装配所有具体实现，不含业务逻辑）
@@ -71,6 +73,7 @@ src/
    - `platform/` 不得依赖 `modules/`、`workflows/`、`adapters/`、`composition/`、`integrations/` 或具体语言包。
    - `languages/contracts/` 仅允许依赖 `shared/` 与自身；`languages/registry/` 仅允许依赖 `shared/`、`languages/contracts/public.ts` 与自身；具体语言包严禁导入 `modules/`/`workflows/`/`adapters/`/`composition/`/`integrations/` 及其他具体语言包；单语言包内部强制 `runtime/` 垫底、任意非 `runtime/` 子域互不网状互导；仅 `composition/` 允许导入具体语言包。
    - **`integrations/` 强隔离守卫**（`integrations-isolation`、`integrations-root-isolation`、`no-core-import-integrations`、`no-integrations-deep-import`）：`src/integrations/<pkg>/` 仅允许依赖自身、`shared/`、`platform/` 与 `languages/contracts/public.ts`；禁止跨集成子包互导或导入业务层；除 `composition/` 外全仓严禁导入 `src/integrations/`，且外部仅允许导入 `src/integrations/<pkg>/public.ts`。
+   - **`adapters/contracts/` 共享入口契约守卫**（`adapters-contracts-isolation`、`adapters-contracts-type-only`、`no-core-import-adapters-contracts`、`no-adapters-contracts-deep-import`）：`src/adapters/contracts/` 仅允许依赖自身、`src/shared/`，以及对 `src/languages/contracts/public.ts` 与 `src/modules/patching/public.ts` 的 **`type-only`** 导入；除 `src/adapters/` 外全仓禁止导入该目录，且外部仅允许导入 `src/adapters/contracts/public.ts`。该目录是 CLI 与 MCP 入口契约的唯一真相源，禁止任何入口再各自声明一份操作联合。
    - `modules/` 之间优先通过 `workflows/` 协调；如确需依赖 `workspace/public.ts`，必须在 `ARCHITECTURE.md` 登记为单向依赖。
    - `adapters/cli` 与 `adapters/mcp` 严禁互相导入，均只能调用 `workflows/` 公开用例或 `composition/` 注入的应用接口。
    - `composition/` 是唯一允许装配具体基础设施实现的位置；任何业务模块禁止导入 `composition/`。

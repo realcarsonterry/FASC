@@ -255,7 +255,7 @@ describe("M24 E2E: Tier 0 SARIF ingestion across polyglot CLI & MCP with readCac
 
       try {
         const listed = await client.listTools();
-        expect(listed.tools).toHaveLength(14);
+        expect(listed.tools).toHaveLength(16);
 
         // Without sarifPaths: readCache hits on second call
         const a1 = parseToolJson(

@@ -39,6 +39,11 @@ import type {
   PlanWorkflowError,
 } from "../../workflows/plan-refactor/index.js";
 import type {
+  PatchFingerprintError,
+  PatchFingerprintReport,
+  ReadPatchFingerprintInput,
+} from "../../workflows/patch-fingerprint/index.js";
+import type {
   SafeRollbackInput,
   SafeRollbackReport,
   SandboxMaintenanceError,
@@ -101,6 +106,9 @@ export interface McpApplication {
   safeRollback(
     input: SafeRollbackInput,
   ): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
+  readPatchFingerprint(
+    input: ReadPatchFingerprintInput,
+  ): Result<PatchFingerprintReport, PatchFingerprintError>;
 }
 
 export interface McpLogger {

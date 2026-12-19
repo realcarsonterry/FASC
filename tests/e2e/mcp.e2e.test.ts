@@ -207,18 +207,20 @@ describe("MCP Server protocol E2E", () => {
     await Promise.all([serverHandle.connect(serverTransport), client.connect(clientTransport)]);
 
     try {
-      // 0) Verify all 14 tools are registered with flat object schemas & honest descriptions
+      // 0) Verify all 16 tools are registered with flat object schemas & honest descriptions
       const toolsList = await client.listTools();
       const toolNames = toolsList.tools.map((tool) => tool.name).sort();
       expect(toolNames).toEqual([
         "apply_safe_refactor_step",
         "apply_verified_patch",
         "assess_architecture",
+        "describe_patch_contract",
         "discover_workspace",
         "find_references",
         "generate_refactor_plan",
         "get_dependency_summary",
         "get_evidence",
+        "get_patch_fingerprint",
         "get_refactor_slice",
         "list_symbols",
         "list_unknowns",
@@ -715,7 +717,7 @@ describe("MCP Server protocol E2E", () => {
     await cliServeClient.connect(cliServeTransport);
     try {
       const tools = await cliServeClient.listTools();
-      expect(tools.tools).toHaveLength(14);
+      expect(tools.tools).toHaveLength(16);
     } finally {
       await cliServeClient.close();
     }

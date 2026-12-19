@@ -119,14 +119,16 @@ fasc setup --client cursor --dry-run
 | `plan <workspace> [--project <id>] [--tsconfig <path>] [--sarif <path...>] [--json]` | Read-only | Generate evolution-calibrated bottom-up refactor plan with ordered `workOrders` (including SARIF-fused `wo-lock-ext-*` / `wo-ext-*`) |
 | `slice <workspace> --file <path> [--project <id>] [--symbol <id>] [--max-consumers <n>] [--json]` | Read-only | Extract surgical single-file refactor slice (clusters, bottlenecks, cycle-break hints, consumers, related tests) |
 | `verify <workspace> [--project <id>] [--allow-exec] [--json]` | Read-only (opt-in test exec) | Run multi-evidence verification gates (`project_tests` requires `--allow-exec`) |
-| `refactor patch <workspace> --patch-file <json> [--project <id>] [...]` | Write (supports `--dry-run`) | Controlled multi-file patch for TS, Python & Go (`--mode refactor\|lock_behavior`, `--intent`, `--allow-exec`, `--json`) |
+| `refactor patch <workspace> --patch-file <json> [--project <id>] [...]` | Write (supports `--dry-run`) | Controlled multi-file patch for TS, Python & Go (`--mode refactor\|lock_behavior`, `--intent`, `--entry-files <path>` (repeatable, scopes the PublicApiGate baseline), `--allow-exec`, `--json`); rejections name exact RFC 6901 JSON Pointers |
+| `schema patch [--example] [--describe]` | Read-only | Print the single shared CLI/MCP patch contract derived from the real parser (JSON Schema by default, ready-to-edit example with `--example`, derived help with `--describe`) |
+| `patch fingerprint <workspace> <file> [--json]` | Read-only | Print the SHA-256 content fingerprint (UTF-8, CRLF→LF only) that patch operations must pass as `expectedBeforeFingerprint` |
 | `refactor move / rename <workspace> --symbol <id> [...]` | Write (TS only, `--dry-run`) | Rollback-safe Git worktree `moveSymbol` / `renameSymbol` |
 | `sandbox status / recover <workspace> [--apply] [--json]` | Read / Write | Inspect or recover crash-orphaned worktrees, `fasc/tx/*` branches, and dead-PID locks |
 | `rollback <workspace> --evidence <id> [--apply] [--json]` | Write (default dry-run) | Non-destructive `git revert --no-edit` by persisted `evidenceId` |
 | `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write | Safely register `fasc` in verified MCP client configs (`claude`, `cursor`) |
 | `serve` | MCP stdio | Start MCP stdio server |
 
-### MCP Tools (14 Tools)
+### MCP Tools (16 Tools)
 
 | Tool | Mode | Key Parameters |
 |---|---|---|
@@ -139,13 +141,15 @@ fasc setup --client cursor --dry-run
 | `list_unknowns` | Read-only | `workspacePath`, `projectId?`, `tsconfigPath?`, `severity?`, `file?`, `offset?`, `limit?` |
 | `generate_refactor_plan` | Read-only | `workspacePath`, `projectId?`, `sarifPaths?`, `tsconfigPath?` |
 | `get_refactor_slice` | Read-only | `workspacePath`, `file`, `projectId?`, `symbolId?`, `maxConsumers?`, `tsconfigPath?` |
-| `apply_verified_patch` | Write (`dryRun?`) | `workspacePath`, `projectId?`, `mode?`, `intent?`, `operations`, `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
+| `apply_verified_patch` | Write (`dryRun?`) | `workspacePath`, `projectId?`, `mode?`, `intent?`, `operations` (accurate per-branch `oneOf` union), `policy?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
+| `describe_patch_contract` | Read-only | `candidateOperations?` — returns the exact JSON Schema, example, derived help, and structured JSON-Pointer validation issues |
+| `get_patch_fingerprint` | Read-only | `workspacePath`, `filePath` — read-only SHA-256 fingerprint used as `expectedBeforeFingerprint` |
 | `apply_safe_refactor_step` | Write (`dryRun?`, TS only) | `workspacePath`, `operation` (`moveSymbol` \| `renameSymbol`), `symbolId`, `targetFile?`, `preserveReExport?`, `newName?`, `dryRun?`, `expectedRevision?`, `commitMessage?`, `allowProjectTestExecution?`, `dependencyStrategy?`, `approvedUnknowns?` |
 | `get_evidence` | Read-only | `evidenceId?`, `offset?`, `limit?` |
 | `sandbox_maintenance` | Read / Write (`apply?`) | `workspacePath`, `action` (`status` \| `recover`), `apply?`, `tsconfigPath?` |
 | `rollback_evidence` | Write (`apply?`) | `workspacePath`, `evidenceId`, `apply?`, `tsconfigPath?`, `authorName?`, `authorEmail?` |
 
-An agent workflow skill matching all 14 tools and the **8-Step Control Plane SOP** is shipped at [.agents/skills/monolith-refactor/SKILL.md](./.agents/skills/monolith-refactor/SKILL.md).
+An agent workflow skill matching all 16 tools and the **8-Step Control Plane SOP** is shipped at [.agents/skills/monolith-refactor/SKILL.md](./.agents/skills/monolith-refactor/SKILL.md).
 
 ---
 

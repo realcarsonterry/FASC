@@ -34,6 +34,11 @@ import type {
   PlanRefactorReport,
   PlanWorkflowError,
 } from "../../workflows/plan-refactor/index.js";
+import type {
+  PatchFingerprintError,
+  PatchFingerprintReport,
+  ReadPatchFingerprintInput,
+} from "../../workflows/patch-fingerprint/index.js";
 import type { SetupClientInput, SetupClientReport } from "../../workflows/setup/index.js";
 import type {
   SafeRollbackInput,
@@ -94,6 +99,9 @@ export interface CliApplication {
   safeRollback(
     input: SafeRollbackInput,
   ): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
+  readPatchFingerprint(
+    input: ReadPatchFingerprintInput,
+  ): Result<PatchFingerprintReport, PatchFingerprintError>;
   setupClient(input: SetupClientInput): SetupClientReport;
 }
 

@@ -2,7 +2,9 @@ import { Command, CommanderError } from "commander";
 import { registerAnalysisCommands } from "./analysisCommands.js";
 import { registerAssessCommand } from "./assessCommand.js";
 import { registerMaintenanceCommands } from "./maintenanceCommands.js";
+import { registerPatchFingerprintCommand } from "./patchFingerprintCommand.js";
 import { registerRefactorCommand } from "./refactorCommand.js";
+import { registerSchemaCommand } from "./schemaCommand.js";
 import { registerSetupCommand } from "./setupCommand.js";
 import { registerSliceCommand } from "./sliceCommand.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
@@ -62,6 +64,8 @@ function createProgram(
   registerRefactorCommand(program, app, io, setExitCode);
   registerMaintenanceCommands(program, app, io, setExitCode);
   registerSetupCommand(program, app, io, setExitCode);
+  registerSchemaCommand(program, io, setExitCode);
+  registerPatchFingerprintCommand(program, app, io, setExitCode);
   registerServeCommand(program, io, hooks, setExitCode);
 
   return program;

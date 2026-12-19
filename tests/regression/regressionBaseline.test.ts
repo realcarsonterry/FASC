@@ -70,7 +70,7 @@ type Probe = SafeRefactorPatchProbe | AnalyzeProbe | CliProbe;
 
 interface RegressionCase {
   readonly caseId: string;
-  readonly role: "defect" | "control";
+  readonly role: "defect" | "control" | "promoted";
   readonly pairCaseId: string;
   readonly scenario: string;
   readonly originalBenchmarkId: string;
@@ -395,6 +395,21 @@ describe("M28 regression baseline (frozen reproducible baseline + anti-misdiagno
       expect(fs.existsSync(path.join(REPO_ROOT, caseDef.fixtureDir))).toBe(true);
       expect(caseDef.ownerTask).toMatch(/^\d{2}$/);
       expect(caseDef.evidenceCommand.length).toBeGreaterThan(0);
+      if (caseDef.role === "promoted") {
+        // A promoted case must keep its anti-misdiagnosis control and must have been
+        // declared as CI-promotable; it may never be silently demoted back to evidence.
+        expect(caseDef.ciPromotion.mustMoveToRegularCi, `${caseDef.caseId} promotion flag`).toBe(
+          true,
+        );
+        const pair = MANIFEST.cases.find((item) => item.caseId === caseDef.pairCaseId);
+        expect(pair?.role, `${caseDef.caseId} control role`).toBe("control");
+      }
+      if (caseDef.role === "defect") {
+        expect(
+          readFrozenBaseline(caseDef.caseId),
+          `${caseDef.caseId} defect evidence baseline`,
+        ).not.toBeNull();
+      }
     }
   });
 
@@ -419,6 +434,31 @@ describe("M28 regression baseline (frozen reproducible baseline + anti-misdiagno
       if (caseDef.role === "control") {
         // Controls encode behaviour that is already correct; they must keep passing forever.
         expect(first, `${caseDef.caseId} control regressed`).toEqual(caseDef.expected);
+        return;
+      }
+
+      if (caseDef.role === "promoted") {
+        // Promoted defects are now mandatory regular regressions: the frozen baseline file
+        // stays untouched as historical evidence, and the live observation must satisfy
+        // the manifest expectation with full observation-key coverage.
+        const coveredKeys = Object.keys(caseDef.expected)
+          .map((key) => (key === "stderrMustContain" ? "stderr" : key))
+          .sort();
+        expect(Object.keys(first).sort(), `${caseDef.caseId} observation shape drifted`).toEqual(
+          coveredKeys,
+        );
+        for (const [key, value] of Object.entries(caseDef.expected)) {
+          if (key === "stderrMustContain") {
+            for (const needle of value as readonly string[]) {
+              expect(
+                String(first["stderr"] ?? ""),
+                `${caseDef.caseId} stderr must contain '${needle}'`,
+              ).toContain(needle);
+            }
+            continue;
+          }
+          expect(first[key], `${caseDef.caseId} field '${key}'`).toEqual(value);
+        }
         return;
       }
 

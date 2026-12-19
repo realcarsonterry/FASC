@@ -181,7 +181,10 @@ describe("M27 v2.2 External Tooling Control Plane E2E (4 Scenarios)", () => {
     await client.connect(clientTransport);
     try {
       const tools = await client.listTools();
-      expect(tools.tools).toHaveLength(14);
+      expect(tools.tools).toHaveLength(16);
+      expect(tools.tools.map((tool) => tool.name)).toEqual(
+        expect.arrayContaining(["describe_patch_contract", "get_patch_fingerprint"]),
+      );
 
       const assess1 = parseMcpJson(
         await client.callTool({

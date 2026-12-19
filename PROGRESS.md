@@ -40,7 +40,77 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
+
+---
+
+## M28.2：让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02）
+
+> 起始提交 `363a6920ea7c40f3545d7f37812f997947cf16c8`（任务 01 + A-01 返修）。切片 **28.3 / 28.4（入口守卫落地）/ 31.1 / 31.2**；覆盖 **D-08、D-15（首次使用成本）、D-04（CLI 幽灵参数）**。
+> 本记录由**续接实施子 Agent**完成：上一位任务 02 实施 Agent 中止时留下 21 个已改文件 + 9 个新增未跟踪文件、`npm run typecheck` 8 处失败、4 个 e2e 套件仍断言旧 14 工具数。本轮**审计后补完，未重写已完成部分**。
+
+### 交付范围
+
+- **`src/adapters/contracts/`（新建，唯一入口契约真相源，仅经 `public.ts` 访问）**
+  - `patchOperations.ts`：唯一 patch 操作联合 `patchOperationSchema`（`create` / `replace_full` / `edit_hunks` / `delete` 四个 `strictObject` 分支，`additionalProperties: false`）、`patchOperationsSchema`（`min(1)`）、`patchPolicySchema`、`PATCH_EXECUTION_MODES` / `PATCH_INTENTS` / `PATCH_OPERATION_KINDS`；结构化错误 `PatchInputIssue { pointer, code, message }`（`code ∈ INVALID_TYPE | UNEXPECTED_FIELD | VALUE_TOO_SMALL | UNKNOWN_OPERATION_KIND | INVALID_VALUE`）、`toJsonPointer(base, path)`（RFC 6901 `~0`/`~1` 转义）、`toPatchInputIssues(error, basePointer)`（`unrecognized_keys` 逐字段展开）、`parsePatchOperations(value, basePointer)`、`formatPatchInputIssues(issues)`。对 `modules/patching/public.ts` 仅 `type-only` 导入（由 `adapters-contracts-type-only` 强制）。
+  - `patchContractDocument.ts`：`getPatchContractSchemaDocument()` / `getPatchContractExample()` / `formatPatchContractHelp()` **全部由同一组 Zod schema 对象派生**（`z.toJSONSchema(..., { io: "input" })`），禁止手写第二份形状。
+  - `public.ts`：显式具名导出，**零 `export *`**，零 `ts-morph` / `node:fs` / Git CLI / MCP SDK 类型泄漏。
+- **`src/adapters/cli/`**：`patchFileLoader.ts` 删除本地操作联合，改为消费 `parsePatchOperations`（数组短格式 base pointer `""`，对象外壳 base pointer `"/operations"`）；`--patch-file` 读取失败只回显 Node `error.code`（杜绝宿主绝对路径泄漏）；`patchCommand.ts` 追加由共享契约派生的 `--help` 尾部；新增 `schemaCommand.ts`（`fasc schema patch [--example] [--describe]`）与 `patchFingerprintCommand.ts`（`fasc patch fingerprint <workspace> <file> [--json]`）；`runCli.ts` 注册两条新命令；`types.ts` 扩 `CliApplication.readPatchFingerprint`。
+- **`src/adapters/mcp/`**：`schemas/patchSchemas.ts` / `schemas/index.ts` 改为复用共享契约；`tools/patchTool.ts` 改为消费共享解析器；新增 `tools/patchContractTools.ts` 注册 `describe_patch_contract`（`candidateOperations?` → Schema + 示例 + 帮助 + 结构化 JSON Pointer 校验）与 `get_patch_fingerprint`（`workspacePath` / `filePath`）；`server.ts` 挂载。**MCP 工具数 14 → 16**（真实 `tools/list` 枚举确认）。
+- **`src/workflows/patch-fingerprint/`（新建，只读用例）**：`types.ts`、`ports.ts`（`PatchFingerprintPort.readFingerprint`）、`readPatchFingerprint.ts`（`runReadPatchFingerprint`，路径经 `createWorkspacePath` 校验，零写入、零宿主绝对路径）、`index.ts` 具名导出。
+- **`src/composition/`**：`createWorkflowPorts.ts` 新增 `createPatchFingerprintPort()`，**复用 `platform/fs/atomicWrite.ts` 的 `readFileFingerprintInsideBoundary`（边界读取 + CRLF→LF + UTF-8 + SHA-256 小写 hex）**，与 patch 写入侧逐字节一致；`createApplication.ts` 暴露 `readPatchFingerprint`。
+- **架构守卫落地（28.4）**：`tests/architecture/arch-guard.test.ts` 新增 1 项，含 **7 个命中具体规则名的非法依赖夹具**（`adapters-contracts-isolation` / `adapters-contracts-type-only` / `no-core-import-adapters-contracts` / `no-adapters-contracts-deep-import` / `adapters-no-platform` / `no-direct-write-module-runtime-import` / `adapters-cli-no-mcp`）+ 1 个合法装配正例。
+- **文档**：`README.md`（16 工具、`schema patch`、`patch fingerprint`、`--entry-files`）、`ARCHITECTURE.md`（目录拓扑、`adapters/contracts/` 依赖表、16 工具）、`AGENTS.md`（目录拓扑 + 共享入口契约守卫条款）、`.agents/skills/monolith-refactor/SKILL.md`（16 工具 + 两条新只读工具 + `apply_verified_patch` 精确联合说明）。
+
+### D-04 CLI 幽灵参数修复（本轮补完）
+
+`ts-missing-entry-cli-phantom-option` 的 PublicApiGate 报错要求传 `entryFiles`，但 `refactor patch` 不接受 `--entry-files`（基线 `1c2a168` 退出码 2 + `error: unknown option '--entry-files'`）。本轮在 `patchCommand.ts` 新增可重复 `--entry-files <path>`，经 `createWorkspacePath` 校验（拒绝绝对路径 / `..` 穿越 / 空段）后注入既有 `ExecuteSafeRefactorStepInput.publicApiEntryFiles`，并把 `buildPatchStepInput` 拆出 `resolveIntent` / `buildBlastRadiusPolicy` / `buildExecutionAuthorization` 以守住复杂度 ≤ 15。
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `ts-missing-entry-cli-phantom-option` | `exitCode: 2`，`stderr: "error: unknown option '--entry-files'"`，`stdoutStatus: null` | `exitCode: 0`，`stderr: ""`，`stdoutStatus: "dry_run_ready"`，`stdoutChangedLines: 1` |
+
+### 任务 01 回归用例提升（逐个 caseId）
+
+| caseId | 原 role | 新 role | 依据 |
+|---|---|---|---|
+| `patch-invalid`（D-08） | `defect` | **`promoted`** | 缺字段时 stderr 现含精确 `/operations/0/content` 与 `/operations/0/expectedBeforeFingerprint` JSON Pointer |
+| `ts-missing-entry-cli-phantom-option`（D-04） | `defect` | **`promoted`** | `--entry-files` 已真实可用，观测与 `expected` 完全一致 |
+
+两条用例的 `pairCaseId` 反例（`patch-invalid-control` / `ts-missing-entry-control`）保持 `control` 且断言未削弱；`tests/regression/baseline/*.json` 冻结证据文件**零改动**；`promoted` 分支新增「观测键集必须与 `expected` 键集完全一致」+「`ciPromotion.mustMoveToRegularCi` 必须为 true」+「配对用例必须仍为 `control`」三条防降级断言。**未删除任何用例、未 skip、未弱化断言。**
+
+### 续接修复（上一位 Agent 未完成项）
+
+1. `npm run typecheck` 8 处失败全部修复：`readonly string[]` 改 `[...arr].sort()`（3 处）；`PatchContractExampleDocument` 改用 `public.ts` 具名类型导入替代索引访问（4 处），**零 `any` 强转**。
+2. **真实 `tools/list` 枚举**确认 MCP 工具数为 **16**（`tests/e2e/mcp.e2e.test.ts` 全名列表断言通过）。上一位 Agent 已修 `mcp` / `deadCodeAssessment` / `externalToolingControlPlane` 三个套件，**本轮补修遗漏的第 4 个 `tests/e2e/sarifIntegration.e2e.test.ts`（14 → 16）**。
+3. `npm run lint` 2 处复杂度超限修复：`buildPatchStepInput`（16 → ≤ 15，拆 3 个具名纯函数）与 `tests/adapters/contracts/patchContract.unit.test.ts` 的 `matchesSchema`（30 → 拆为 `matchesStringSchema` / `matchesArraySchema` / `matchesObjectSchema` / `hasAllRequiredKeys` / `matchesExactlyOneOf`）。**未放宽任何 ESLint / depcruise / TypeScript 规则。**
+4. 删除上一位 Agent 的临时探针目录 `.fasc-scratch/`（`probe2..5.mjs` / `sdkprobe.mjs` / `zprobe.mjs`，已逐文件确认零用户内容）。
+
+### 门禁验证记录（真实输出）
+
+| 命令 | 结果 | 退出码 | 说明 |
+|---|---|---|---|
+| `npm run lint:arch` | PASSED | 0 | `depcruise src`: `no dependency violations found (370 modules, 2312 dependencies cruised)`；`public.ts` `export *` 检查通过 |
+| `npm run lint` | PASSED | 0 | `eslint .` 0 errors, 0 warnings（复杂度 ≤ 15、单函数 ≤ 70 行、单文件 ≤ 350 行全绿） |
+| `npm run typecheck` | PASSED | 0 | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED | 0 | `vitest run`: **98 files, 427 passed \| 1 skipped (428)** |
+| `npm run build` | PASSED | 0 | `tsc -p tsconfig.build.json` + `copy-wasm-assets.mjs` |
+| `npm run test:coverage` | PASSED | 0 | Statements 84.26% (13377/15875) / Branches 71.46% (8908/12465) / Functions 92.71% (2381/2568) / Lines 86.04% (12794/14869)；10 个核心目录门槛全绿 |
+
+### 新增资源与释放者
+
+无新增长生命周期资源。`describe_patch_contract` 为纯同步纯函数；`get_patch_fingerprint` 通过既有 `ctx.guard.acquireRead(signal)` 取得读租约并在 `finally` 中 `lease.release()`（与既有只读工具一致）。`createPatchFingerprintPort` 无状态、零句柄。
+
+### 回退方法
+
+`git revert <本任务提交>`。本任务不触碰任何用户仓库、不写目标仓缓存、不改客户端配置；`tests/regression/baseline/*.json` 未改动，回退不会丢失任务 01 冻结证据。
+
+### 未完成项 / 风险
+
+- `--entry-files` 仅落地 CLI 面（对应 `ts-missing-entry-cli-phantom-option` 的责任边界）。MCP `apply_verified_patch` 的 `entryFiles` / `publicApiMode` 按 `FASC-M28-M34-PLAN.md` **29.1** 归属 M29，本轮**未扩 scope**。
+- `patch-fingerprint` 用例当前行覆盖 85.71%（未覆盖分支为 `createWorkspacePath` 失败路径在组合根外的边界）；覆盖率门槛未新增该目录。
+- 本轮未运行 `npm pack --dry-run`（非本任务验收项）。
 
 ---
 

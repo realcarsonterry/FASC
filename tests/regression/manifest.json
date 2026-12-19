@@ -373,7 +373,7 @@
     },
     {
       "caseId": "ts-missing-entry-cli-phantom-option",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-missing-entry-control",
       "scenario": "幽灵参数：门禁报错要求传 entryFiles，但 CLI 不接受 --entry-files",
       "originalBenchmarkId": "D-04",
@@ -412,7 +412,7 @@
     },
     {
       "caseId": "patch-invalid",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "patch-invalid-control",
       "scenario": "错误 Patch：replace_full 缺少 content 与 expectedBeforeFingerprint",
       "originalBenchmarkId": "D-08",

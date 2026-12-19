@@ -4,10 +4,13 @@ import type {
   PatchExecutionMode,
   PatchIntent,
 } from "../../modules/patching/public.js";
+import { createWorkspacePath } from "../../shared/workspacePath.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorOutcome,
 } from "../../workflows/execute-safe-step/index.js";
+import { formatPatchContractHelp } from "../contracts/public.js";
 import { formatJson } from "./formatters.js";
 import { patchCliOptionsSchema, readPatchFile } from "./patchFileLoader.js";
 import type { DecodedPatchFile, ParsedPatchCliArgs } from "./patchFileLoader.js";
@@ -32,6 +35,7 @@ interface RawPatchOptions {
   readonly allowOnlineInstall?: unknown;
   readonly expectedRevision?: unknown;
   readonly commitMessage?: unknown;
+  readonly entryFiles?: readonly string[];
   readonly approveUnknown?: readonly string[];
   readonly json?: unknown;
 }
@@ -70,6 +74,7 @@ function parsePatchCliArgs(
     allowOnlineInstall: Boolean(rawOptions.allowOnlineInstall),
     expectedRevision: rawOptions.expectedRevision,
     commitMessage: rawOptions.commitMessage,
+    entryFiles: rawOptions.entryFiles ?? [],
     approveUnknown: rawOptions.approveUnknown ?? [],
     json: Boolean(rawOptions.json),
   });
@@ -82,42 +87,97 @@ function parsePatchCliArgs(
   return parsedArgs.data;
 }
 
-function buildPatchStepInput(
+/**
+ * `--entry-files` closes the phantom-option gap: the PublicApiGate error tells agents to
+ * scope the public-API baseline to explicit entry files, so the CLI must actually accept
+ * the option. Paths are validated as workspace-relative POSIX paths before they reach the
+ * workflow, and rejections never echo a host absolute path.
+ */
+function toPublicApiEntryFiles(
+  raw: readonly string[],
+  io: CliIo,
+): readonly WorkspacePath[] | null {
+  const entryFiles: WorkspacePath[] = [];
+  for (const value of raw) {
+    const created = createWorkspacePath(value);
+    if (!created.ok) {
+      io.writeStderr(
+        `Error [INVALID_ARGUMENTS]: --entry-files rejected '${value}' [${created.error.code}]: ${created.error.message}\n`,
+      );
+      return null;
+    }
+    entryFiles.push(created.value);
+  }
+  return entryFiles;
+}
+
+function resolveIntent(
   args: ParsedPatchCliArgs,
   patchData: DecodedPatchFile,
-  approvals: NonNullable<ReturnType<typeof parseApprovals>>,
-): ExecuteSafeRefactorStepInput {
-  const mode: PatchExecutionMode = args.mode ?? patchData.mode ?? "refactor";
-  const intent: PatchIntent =
-    args.intent ??
-    patchData.intent ??
-    (mode === "lock_behavior" ? "add_characterization_tests" : "general_refactor");
-  const policy: Partial<PatchBlastRadiusPolicy> = {
+  mode: PatchExecutionMode,
+): PatchIntent {
+  const fallback: PatchIntent =
+    mode === "lock_behavior" ? "add_characterization_tests" : "general_refactor";
+  return args.intent ?? patchData.intent ?? fallback;
+}
+
+function buildBlastRadiusPolicy(
+  args: ParsedPatchCliArgs,
+  patchData: DecodedPatchFile,
+): Partial<PatchBlastRadiusPolicy> {
+  return {
     ...(patchData.policy ?? {}),
     ...(args.allowDelete ? { allowDeleteFiles: true } : {}),
     ...(args.allowTestEdits ? { allowTestFileEdits: true } : {}),
   };
+}
+
+type PatchExecutionAuthorization = NonNullable<
+  ExecuteSafeRefactorStepInput["executionAuthorization"]
+>;
+
+function buildExecutionAuthorization(
+  args: ParsedPatchCliArgs,
+): PatchExecutionAuthorization | undefined {
+  if (!args.allowExec) {
+    return undefined;
+  }
+  return {
+    granted: true,
+    scope: "project_test_execution",
+    grantedBy: "cli:--allow-exec",
+    reason: "Explicitly authorized via CLI --allow-exec flag.",
+  };
+}
+
+function buildPatchStepInput(
+  args: ParsedPatchCliArgs,
+  patchData: DecodedPatchFile,
+  approvals: NonNullable<ReturnType<typeof parseApprovals>>,
+  entryFiles: readonly WorkspacePath[],
+): ExecuteSafeRefactorStepInput {
+  const mode: PatchExecutionMode = args.mode ?? patchData.mode ?? "refactor";
+  const intent = resolveIntent(args, patchData, mode);
+  const executionAuthorization = buildExecutionAuthorization(args);
 
   return {
     targetPath: args.workspace,
-    transform: { kind: "verifiedPatch", mode, intent, operations: patchData.operations, policy },
+    transform: {
+      kind: "verifiedPatch",
+      mode,
+      intent,
+      operations: patchData.operations,
+      policy: buildBlastRadiusPolicy(args, patchData),
+    },
     dryRun: args.dryRun,
     dependencyStrategy: buildCliDependencyStrategy(args),
     ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
+    ...(entryFiles.length > 0 ? { publicApiEntryFiles: entryFiles } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
-    ...(args.allowExec
-      ? {
-          executionAuthorization: {
-            granted: true as const,
-            scope: "project_test_execution" as const,
-            grantedBy: "cli:--allow-exec",
-            reason: "Explicitly authorized via CLI --allow-exec flag.",
-          },
-        }
-      : {}),
+    ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
 
@@ -139,8 +199,14 @@ async function handleRefactorPatch(
   if (patchData === null) {
     return EXIT_USAGE_ERROR;
   }
+  const entryFiles = toPublicApiEntryFiles(args.entryFiles, io);
+  if (entryFiles === null) {
+    return EXIT_USAGE_ERROR;
+  }
 
-  const outcome = await app.executeSafeRefactorStep(buildPatchStepInput(args, patchData, approvals));
+  const outcome = await app.executeSafeRefactorStep(
+    buildPatchStepInput(args, patchData, approvals, entryFiles),
+  );
   io.writeStdout(args.json ? formatJson(outcome) : formatSafeRefactorOutcomeText(outcome));
   return mapExitCode(outcome);
 }
@@ -170,8 +236,15 @@ export function registerPatchSubcommand(
     .option("--allow-online-install", "Allow network access during authorized explicit-install")
     .option("--expected-revision <sha>", "Require exact workspace revision fingerprint/SHA")
     .option("--commit-message <message>", "Custom Git commit message")
+    .option(
+      "--entry-files <path>",
+      "Workspace-relative public-API entry file scoping the PublicApiGate baseline (repeatable)",
+      collectOption,
+      [],
+    )
     .option("--approve-unknown <json>", "Fingerprint-bound blocking unknown approval", collectOption, [])
     .option("--json", "Output JSON outcome")
+    .addHelpText("after", () => `\n${formatPatchContractHelp()}`)
     .action(async (workspace: string, options: RawPatchOptions) => {
       setExitCode(await handleRefactorPatch(app, io, workspace, options));
     });

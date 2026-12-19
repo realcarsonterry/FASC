@@ -606,6 +606,105 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(allowedSharedContracts.status, allowedSharedContracts.output).toBe(0);
   });
 
+  it("locks the M28 task 02 entry-contract wiring with named illegal-dependency fixtures", () => {
+    const isolationViolation = withTempWorkspace(
+      {
+        "src/modules/patching/domain/patchTypes.ts": "export const internal = 1;\n",
+        "src/adapters/contracts/patchOperations.ts":
+          'import { internal } from "../../modules/patching/domain/patchTypes.js";\nexport const v = internal;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(isolationViolation.status).not.toBe(0);
+    expect(isolationViolation.output).toContain("adapters-contracts-isolation");
+
+    const typeOnlyViolation = withTempWorkspace(
+      {
+        "src/modules/patching/public.ts": "export const applyVerifiedPatch = (): number => 2;\n",
+        "src/adapters/contracts/patchOperations.ts":
+          'import { applyVerifiedPatch } from "../../modules/patching/public.js";\nexport const v = applyVerifiedPatch();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(typeOnlyViolation.status).not.toBe(0);
+    expect(typeOnlyViolation.output).toContain("adapters-contracts-type-only");
+
+    const coreImportViolation = withTempWorkspace(
+      {
+        "src/adapters/contracts/public.ts": "export const schema = 1;\n",
+        "src/workflows/patch-fingerprint/readPatchFingerprint.ts":
+          'import { schema } from "../../adapters/contracts/public.js";\nexport const v = schema;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(coreImportViolation.status).not.toBe(0);
+    expect(coreImportViolation.output).toContain("no-core-import-adapters-contracts");
+
+    const deepImportViolation = withTempWorkspace(
+      {
+        "src/adapters/contracts/patchOperations.ts": "export const secret = 1;\n",
+        "src/adapters/mcp/tools/patchContractTools.ts":
+          'import { secret } from "../../contracts/patchOperations.js";\nexport const v = secret;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(deepImportViolation.status).not.toBe(0);
+    expect(deepImportViolation.output).toContain("no-adapters-contracts-deep-import");
+
+    const platformViolation = withTempWorkspace(
+      {
+        "src/platform/fs/atomicWrite.ts": "export const computeContentFingerprint = (): string => 'x';\n",
+        "src/adapters/cli/patchFingerprintCommand.ts":
+          'import { computeContentFingerprint } from "../../platform/fs/atomicWrite.js";\nexport const v = computeContentFingerprint();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(platformViolation.status).not.toBe(0);
+    expect(platformViolation.output).toContain("adapters-no-platform");
+
+    const writeModuleViolation = withTempWorkspace(
+      {
+        "src/modules/patching/public.ts": "export const applyVerifiedPatch = (): number => 2;\n",
+        "src/adapters/cli/patchFileLoader.ts":
+          'import { applyVerifiedPatch } from "../../modules/patching/public.js";\nexport const v = applyVerifiedPatch();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(writeModuleViolation.status).not.toBe(0);
+    expect(writeModuleViolation.output).toContain("no-direct-write-module-runtime-import");
+
+    const crossAdapterViolation = withTempWorkspace(
+      {
+        "src/adapters/mcp/schemas/index.ts": "export const applyVerifiedPatchArgsSchema = 1;\n",
+        "src/adapters/cli/patchFileLoader.ts":
+          'import { applyVerifiedPatchArgsSchema } from "../mcp/schemas/index.js";\nexport const v = applyVerifiedPatchArgsSchema;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(crossAdapterViolation.status).not.toBe(0);
+    expect(crossAdapterViolation.output).toContain("adapters-cli-no-mcp");
+
+    const allowedWiring = withTempWorkspace(
+      {
+        "src/shared/result.ts": "export interface Result { readonly ok: boolean; }\n",
+        "src/languages/contracts/public.ts": "export interface Port { readonly id: string; }\n",
+        "src/modules/patching/public.ts":
+          "export interface Patch { readonly id: string; }\nexport const applyVerifiedPatch = (): number => 2;\n",
+        "src/adapters/contracts/patchOperations.ts":
+          'import type { Patch } from "../../modules/patching/public.js";\nimport type { Port } from "../../languages/contracts/public.js";\nimport type { Result } from "../../shared/result.js";\nexport const make = (patch: Patch, port: Port): Result => ({ ok: patch.id === port.id });\n',
+        "src/adapters/contracts/public.ts": 'export { make } from "./patchOperations.js";\n',
+        "src/adapters/cli/patchFileLoader.ts":
+          'import { make } from "../contracts/public.js";\nexport const run = (): boolean => make({ id: "a" }, { id: "a" }).ok;\n',
+        "src/adapters/mcp/tools/patchContractTools.ts":
+          'import { make } from "../../contracts/public.js";\nexport const run = (): boolean => make({ id: "a" }, { id: "a" }).ok;\n',
+        "src/workflows/patch-fingerprint/readPatchFingerprint.ts":
+          'import type { Result } from "../../shared/result.js";\nexport const run = (): Result => ({ ok: true });\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(allowedWiring.status, allowedWiring.output).toBe(0);
+  });
+
   it("keeps AGENTS.md and ARCHITECTURE.md module, platform, and language directory topologies in sync with src/", () => {
     const listSubdirs = (relDir: string): string[] =>
       fs

@@ -11,8 +11,16 @@ export type {
 export {
   applyVerifiedPatchArgsSchema,
   applyVerifiedPatchWireSchema,
+  describePatchContractArgsSchema,
+  describePatchContractWireSchema,
+  getPatchFingerprintArgsSchema,
+  getPatchFingerprintWireSchema,
 } from "./patchSchemas.js";
-export type { ApplyVerifiedPatchArgs } from "./patchSchemas.js";
+export type {
+  ApplyVerifiedPatchArgs,
+  DescribePatchContractArgs,
+  GetPatchFingerprintArgs,
+} from "./patchSchemas.js";
 export {
   generateRefactorPlanArgsSchema,
   generateRefactorPlanWireSchema,

@@ -3,7 +3,6 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type {
   PatchBlastRadiusPolicy,
   PatchExecutionMode,
-  PatchFileOperationInput,
   PatchIntent,
 } from "../../../modules/patching/public.js";
 import type {
@@ -23,37 +22,6 @@ import type { ApplyVerifiedPatchArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
 
 type DependencyStrategyInput = NonNullable<ExecuteSafeRefactorStepInput["dependencyStrategy"]>;
-
-function mapOperations(
-  ops: ApplyVerifiedPatchArgs["operations"],
-): readonly PatchFileOperationInput[] {
-  return ops.map((op) => {
-    if (op.kind === "create") {
-      return { kind: "create", path: op.path, content: op.content as string };
-    }
-    if (op.kind === "replace_full") {
-      return {
-        kind: "replace_full",
-        path: op.path,
-        expectedBeforeFingerprint: op.expectedBeforeFingerprint as string,
-        content: op.content as string,
-      };
-    }
-    if (op.kind === "edit_hunks") {
-      return {
-        kind: "edit_hunks",
-        path: op.path,
-        expectedBeforeFingerprint: op.expectedBeforeFingerprint as string,
-        hunks: op.hunks as readonly { readonly oldText: string; readonly newText: string }[],
-      };
-    }
-    return {
-      kind: "delete",
-      path: op.path,
-      expectedBeforeFingerprint: op.expectedBeforeFingerprint as string,
-    };
-  });
-}
 
 function mapPolicy(
   raw: ApplyVerifiedPatchArgs["policy"],
@@ -133,7 +101,7 @@ function buildStepInput(
       kind: "verifiedPatch",
       mode,
       intent,
-      operations: mapOperations(args.operations),
+      operations: args.operations,
       ...(policy !== undefined ? { policy } : {}),
     },
     dryRun: args.dryRun ?? false,

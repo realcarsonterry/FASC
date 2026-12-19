@@ -198,7 +198,7 @@ describe("M26 opt-in dead-code assessment E2E (CLI + MCP + readCache)", () => {
       expect(textExit).toBe(0);
       expect(optInText).toContain("Dead Code: 2 finding(s) across 2 file(s)");
 
-      // 3. MCP assess_architecture: tool count remains 14 and readCache isolates includeDeadCode false vs true
+      // 3. MCP assess_architecture: tool count remains 16 and readCache isolates includeDeadCode false vs true
       tsRunner.mockClear();
       goRunner.mockClear();
 
@@ -210,7 +210,10 @@ describe("M26 opt-in dead-code assessment E2E (CLI + MCP + readCache)", () => {
 
       try {
         const tools = await client.listTools();
-        expect(tools.tools).toHaveLength(14);
+        expect(tools.tools).toHaveLength(16);
+        expect(tools.tools.map((tool) => tool.name)).toEqual(
+          expect.arrayContaining(["describe_patch_contract", "get_patch_fingerprint"]),
+        );
 
         const callDefault = parseMcpToolPayload(
           await client.callTool({ name: "assess_architecture", arguments: { workspacePath: repoDir } }),

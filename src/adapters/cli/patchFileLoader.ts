@@ -6,62 +6,35 @@ import type {
   PatchFileOperationInput,
   PatchIntent,
 } from "../../modules/patching/public.js";
+import {
+  PATCH_EXECUTION_MODES,
+  PATCH_INTENTS,
+  formatPatchInputIssues,
+  parsePatchOperations,
+  patchPolicySchema,
+  toPatchInputIssues,
+} from "../contracts/public.js";
+import type { PatchInputIssue } from "../contracts/public.js";
 import type { CliIo } from "./types.js";
 
-const PATCH_MODES = ["refactor", "lock_behavior"] as const;
-const PATCH_INTENTS = [
-  "extract_function",
-  "split_module",
-  "decouple_class",
-  "decouple_state",
-  "break_cycle",
-  "add_characterization_tests",
-  "general_refactor",
-] as const;
 const DEPENDENCY_STRATEGY_KINDS = ["none", "node-path-readonly", "explicit-install"] as const;
 const SUPPORTED_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn"] as const;
 
-const patchHunkSchema = z.strictObject({
-  oldText: z.string(),
-  newText: z.string(),
-});
-
-const patchOperationSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("create"), path: z.string().trim().min(1), content: z.string() }),
-  z.strictObject({
-    kind: z.literal("replace_full"),
-    path: z.string().trim().min(1),
-    expectedBeforeFingerprint: z.string().trim().min(1),
-    content: z.string(),
-  }),
-  z.strictObject({
-    kind: z.literal("edit_hunks"),
-    path: z.string().trim().min(1),
-    expectedBeforeFingerprint: z.string().trim().min(1),
-    hunks: z.array(patchHunkSchema).min(1),
-  }),
-  z.strictObject({
-    kind: z.literal("delete"),
-    path: z.string().trim().min(1),
-    expectedBeforeFingerprint: z.string().trim().min(1),
-  }),
-]);
-
-const patchFileObjectSchema = z.strictObject({
-  mode: z.enum(PATCH_MODES).optional(),
+/**
+ * CLI-only patch-file envelope.
+ *
+ * The operation union itself is NOT declared here: it is owned by
+ * `src/adapters/contracts/` and consumed through `parsePatchOperations`, so the CLI
+ * array short form and the MCP shell cannot drift into two different contracts.
+ * `operations` stays `unknown` on purpose so the shared parser (not this envelope)
+ * owns operation-level pointers and messages.
+ */
+const patchFileEnvelopeSchema = z.strictObject({
+  mode: z.enum(PATCH_EXECUTION_MODES).optional(),
   intent: z.enum(PATCH_INTENTS).optional(),
-  operations: z.array(patchOperationSchema).min(1),
-  policy: z
-    .strictObject({
-      maxFiles: z.number().int().positive().optional(),
-      maxTotalChangedLines: z.number().int().positive().optional(),
-      allowDeleteFiles: z.boolean().optional(),
-      allowTestFileEdits: z.boolean().optional(),
-    })
-    .optional(),
+  operations: z.unknown(),
+  policy: patchPolicySchema.optional(),
 });
-
-const patchFileSchema = z.union([z.array(patchOperationSchema).min(1), patchFileObjectSchema]);
 
 export const patchCliOptionsSchema = z
   .object({
@@ -69,7 +42,7 @@ export const patchCliOptionsSchema = z
     patchFile: z.string().trim().min(1, "--patch-file must be a non-empty path."),
     project: z.string().trim().min(1).optional(),
     tsconfig: z.string().trim().min(1).optional(),
-    mode: z.enum(PATCH_MODES).optional(),
+    mode: z.enum(PATCH_EXECUTION_MODES).optional(),
     intent: z.enum(PATCH_INTENTS).optional(),
     allowDelete: z.boolean().default(false),
     allowTestEdits: z.boolean().default(false),
@@ -81,6 +54,9 @@ export const patchCliOptionsSchema = z
     allowOnlineInstall: z.boolean().default(false),
     expectedRevision: z.string().trim().min(1).optional(),
     commitMessage: z.string().trim().min(1).optional(),
+    entryFiles: z
+      .array(z.string().trim().min(1, "--entry-files must be a non-empty workspace-relative path."))
+      .default([]),
     approveUnknown: z.array(z.string()).default([]),
     json: z.boolean().default(false),
   })
@@ -110,52 +86,94 @@ export interface DecodedPatchFile {
   readonly policy?: Partial<PatchBlastRadiusPolicy> | undefined;
 }
 
-export function readPatchFile(patchFilePath: string, io: CliIo): DecodedPatchFile | null {
+function readNodeErrorCode(error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = (error as { readonly code?: unknown }).code;
+    if (typeof code === "string") {
+      return code;
+    }
+  }
+  return "UNKNOWN";
+}
+
+/**
+ * Node read failures embed the host absolute path in `error.message`; only the stable
+ * error code is surfaced so CLI output never leaks a machine path.
+ */
+function reportReadFailure(io: CliIo, error: unknown): void {
+  io.writeStderr(
+    `Error [INVALID_ARGUMENTS]: Failed to read --patch-file (${readNodeErrorCode(error)}).\n`,
+  );
+}
+
+function reportIssues(io: CliIo, issues: readonly PatchInputIssue[]): void {
+  io.writeStderr(
+    `Error [INVALID_ARGUMENTS]: Invalid --patch-file: ${formatPatchInputIssues(issues)} (accepted shape: fasc schema patch)\n`,
+  );
+}
+
+function mapPolicy(
+  raw: z.infer<typeof patchPolicySchema> | undefined,
+): Partial<PatchBlastRadiusPolicy> | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  return {
+    ...(raw.maxFiles !== undefined ? { maxFiles: raw.maxFiles } : {}),
+    ...(raw.maxTotalChangedLines !== undefined
+      ? { maxTotalChangedLines: raw.maxTotalChangedLines }
+      : {}),
+    ...(raw.allowDeleteFiles !== undefined ? { allowDeleteFiles: raw.allowDeleteFiles } : {}),
+    ...(raw.allowTestFileEdits !== undefined ? { allowTestFileEdits: raw.allowTestFileEdits } : {}),
+  };
+}
+
+function readRawJson(patchFilePath: string, io: CliIo): unknown | null {
   let rawText: string;
   try {
     rawText = fs.readFileSync(patchFilePath, "utf8");
   } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : "Unknown read error.";
-    io.writeStderr(`Error [INVALID_ARGUMENTS]: Failed to read --patch-file: ${detail}\n`);
+    reportReadFailure(io, error);
     return null;
   }
-
-  let jsonValue: unknown;
   try {
-    jsonValue = JSON.parse(rawText);
+    return JSON.parse(rawText);
   } catch {
     io.writeStderr("Error [INVALID_ARGUMENTS]: --patch-file must contain valid JSON.\n");
     return null;
   }
+}
 
-  const parsed = patchFileSchema.safeParse(jsonValue);
-  if (!parsed.success) {
-    const message = parsed.error.issues.map((issue) => issue.message).join("; ");
-    io.writeStderr(`Error [INVALID_ARGUMENTS]: Invalid --patch-file schema: ${message}\n`);
+export function readPatchFile(patchFilePath: string, io: CliIo): DecodedPatchFile | null {
+  const jsonValue = readRawJson(patchFilePath, io);
+  if (jsonValue === null) {
     return null;
   }
 
-  if (Array.isArray(parsed.data)) {
-    return { operations: parsed.data };
+  // Array short form: pointers stay relative to the original input document.
+  if (Array.isArray(jsonValue)) {
+    const operations = parsePatchOperations(jsonValue, "");
+    if (!operations.ok) {
+      reportIssues(io, operations.error);
+      return null;
+    }
+    return { operations: operations.value };
   }
-  const fp = parsed.data.policy;
-  const policy: Partial<PatchBlastRadiusPolicy> | undefined =
-    fp !== undefined
-      ? {
-          ...(fp.maxFiles !== undefined ? { maxFiles: fp.maxFiles } : {}),
-          ...(fp.maxTotalChangedLines !== undefined
-            ? { maxTotalChangedLines: fp.maxTotalChangedLines }
-            : {}),
-          ...(fp.allowDeleteFiles !== undefined ? { allowDeleteFiles: fp.allowDeleteFiles } : {}),
-          ...(fp.allowTestFileEdits !== undefined
-            ? { allowTestFileEdits: fp.allowTestFileEdits }
-            : {}),
-        }
-      : undefined;
+
+  const envelope = patchFileEnvelopeSchema.safeParse(jsonValue);
+  if (!envelope.success) {
+    reportIssues(io, toPatchInputIssues(envelope.error, ""));
+    return null;
+  }
+  const operations = parsePatchOperations(envelope.data.operations, "/operations");
+  if (!operations.ok) {
+    reportIssues(io, operations.error);
+    return null;
+  }
   return {
-    mode: parsed.data.mode,
-    intent: parsed.data.intent,
-    operations: parsed.data.operations,
-    policy,
+    mode: envelope.data.mode,
+    intent: envelope.data.intent,
+    operations: operations.value,
+    policy: mapPolicy(envelope.data.policy),
   };
 }
