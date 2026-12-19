@@ -544,6 +544,68 @@ describe("architecture guardrails (dependency-cruiser & eslint)", () => {
     expect(validIntegrationWiring.status, validIntegrationWiring.output).toBe(0);
   });
 
+  it("pre-freezes src/adapters/contracts/ isolation, type-only coupling, reverse-import, and deep-import guards", () => {
+    const isolationViolation = withTempWorkspace(
+      {
+        "src/modules/verification/public.ts": "export const gate = (): number => 1;\n",
+        "src/adapters/contracts/schema.ts":
+          'import { gate } from "../../modules/verification/public.js";\nexport const v = gate();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(isolationViolation.status).not.toBe(0);
+    expect(isolationViolation.output).toContain("adapters-contracts-isolation");
+
+    const typeOnlyViolation = withTempWorkspace(
+      {
+        "src/modules/patching/public.ts": "export const applyVerifiedPatch = (): number => 2;\n",
+        "src/adapters/contracts/schema.ts":
+          'import { applyVerifiedPatch } from "../../modules/patching/public.js";\nexport const v = applyVerifiedPatch();\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(typeOnlyViolation.status).not.toBe(0);
+    expect(typeOnlyViolation.output).toContain("adapters-contracts-type-only");
+
+    const coreImportViolation = withTempWorkspace(
+      {
+        "src/adapters/contracts/public.ts": "export const schema = 1;\n",
+        "src/workflows/demo/use.ts":
+          'import { schema } from "../../adapters/contracts/public.js";\nexport const v = schema;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(coreImportViolation.status).not.toBe(0);
+    expect(coreImportViolation.output).toContain("no-core-import-adapters-contracts");
+
+    const deepImportViolation = withTempWorkspace(
+      {
+        "src/adapters/contracts/internal.ts": "export const secret = 1;\n",
+        "src/adapters/cli/cmd.ts":
+          'import { secret } from "../contracts/internal.js";\nexport const v = secret;\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(deepImportViolation.status).not.toBe(0);
+    expect(deepImportViolation.output).toContain("no-adapters-contracts-deep-import");
+
+    const allowedSharedContracts = withTempWorkspace(
+      {
+        "src/shared/id.ts": "export type Id = string;\n",
+        "src/languages/contracts/public.ts":
+          "export interface Port { readonly id: string; }\nexport const VALUE = 1;\n",
+        "src/modules/patching/public.ts":
+          "export interface Patch { readonly id: string; }\nexport const applyVerifiedPatch = (): number => 2;\n",
+        "src/adapters/contracts/public.ts":
+          'import type { Patch } from "../../modules/patching/public.js";\nimport type { Port } from "../../languages/contracts/public.js";\nimport type { Id } from "../../shared/id.js";\nexport const makeSchema = (patch: Patch, port: Port): Id => `${patch.id}:${port.id}`;\n',
+        "src/adapters/cli/cmd.ts":
+          'import { makeSchema } from "../contracts/public.js";\nexport const run = (): string => makeSchema({ id: "a" }, { id: "b" });\n',
+      },
+      (dir) => runDepcruise(dir),
+    );
+    expect(allowedSharedContracts.status, allowedSharedContracts.output).toBe(0);
+  });
+
   it("keeps AGENTS.md and ARCHITECTURE.md module, platform, and language directory topologies in sync with src/", () => {
     const listSubdirs = (relDir: string): string[] =>
       fs

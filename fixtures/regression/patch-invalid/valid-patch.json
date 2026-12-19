@@ -1,0 +1,11 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "create",
+      "path": "src/b.ts",
+      "content": "export const b = 2;\n"
+    }
+  ]
+}

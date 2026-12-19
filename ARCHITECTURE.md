@@ -204,9 +204,10 @@ flowchart LR
 ## 4. 双门禁与排除说明
 
 - **耦合门禁（`npm run lint:arch`）**：`dependency-cruiser`（`.dependency-cruiser.cjs`）校验全局无环、层间隔离、`public.ts` 封装、`no-ts-morph-outside-ts-language`、`no-language-subdomain-mesh`、`no-direct-write-module-runtime-import` 与 `src/integrations/` 四条隔离规则（`integrations-isolation`、`integrations-root-isolation`、`no-core-import-integrations`、`no-integrations-deep-import`），并检查 `src/**/public.ts` 禁止 `export *`。
+- **共享入口契约目录守卫（预冻结，M28 任务 01）**：`src/adapters/contracts/`（由 M28 任务 02 创建，当前尚未存在）已由四条 `error` 规则锁死——`adapters-contracts-isolation`（仅允许依赖自身、`src/shared/`、`src/languages/contracts/public.ts`、`src/modules/patching/public.ts`）、`adapters-contracts-type-only`（对 `languages/contracts/public.ts` 与 `modules/patching/public.ts` 只允许 `type-only` 导入）、`no-core-import-adapters-contracts`（除 `src/adapters/` 外全仓禁止导入该目录）、`no-adapters-contracts-deep-import`（外部仅允许导入 `src/adapters/contracts/public.ts`）。规则正反双向由 `tests/architecture/arch-guard.test.ts` 验证。
 - **内聚与复杂度门禁（`npm run lint`）**：ESLint 强制 `no-explicit-any`、`ban-ts-comment`、`no-empty`、`complexity <= 15`、`max-lines-per-function <= 70`、`max-lines <= 350`。
 - **覆盖率门禁（`npm run test:coverage`）**：V8 覆盖率强制全局与 10 个核心目录阈值（`sandbox`、`patching`、`typescript/transforms`、`execute-safe-step`、`languages/registry`、`languages/python`、`languages/go`、`modules/sarif`、`integrations`、`modules/verification`）。
-- **显式排除边界**：`fixtures/` 与 `tests/` 被 `.dependency-cruiser.cjs` 与 `tsconfig.build.json` 排除。
+- **显式排除边界**：`fixtures/` 与 `tests/` 被 `.dependency-cruiser.cjs` 与 `tsconfig.build.json` 排除；`fixtures/regression/` 下的最小合成回归夹具同时被 `tsconfig`、`eslint`、`vitest` 与 `depcruise` 排除。
 
 ---
 

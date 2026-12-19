@@ -1,0 +1,18 @@
+{
+  "outcomeStatus": "committed",
+  "reasonCode": null,
+  "decision": "safe_to_commit",
+  "gateStatuses": {
+    "typecheck": "passed",
+    "public_api": "passed"
+  },
+  "publicApi": {
+    "status": "passed",
+    "reasonCode": "PASSED",
+    "mode": "diff",
+    "added": [],
+    "removed": [],
+    "changed": []
+  },
+  "planChangedLines": 2
+}

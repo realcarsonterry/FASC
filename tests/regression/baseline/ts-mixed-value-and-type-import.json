@@ -1,0 +1,9 @@
+{
+  "graphGranularity": "file",
+  "edgeCount": 2,
+  "cycleCount": 0,
+  "edges": [
+    "src/entry.ts -> src/target.ts [runtime]",
+    "src/entry.ts -> src/target.ts [type-only]"
+  ]
+}

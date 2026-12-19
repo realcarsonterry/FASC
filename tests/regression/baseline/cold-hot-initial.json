@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0",
+  "measurement": "analyze-cli-cold-hot",
+  "baselineCommit": "1c2a1689308dddeba2ebdc7bca869a1f500161a8",
+  "entryPoint": "fasc analyze <fixture> --json",
+  "tier": "Tier 0 read-only analysis (no target-repository code execution)",
+  "fixture": "fixtures/polyglot-ecommerce-sample",
+  "parameters": {
+    "pairs": 3,
+    "coldStateRoot": "fresh per pair",
+    "hotStateRoot": "same state root as the paired cold run",
+    "workspaceRevision": "unchanged between cold and hot"
+  },
+  "samples": {
+    "coldMs": [
+      2847,
+      2600,
+      2706
+    ],
+    "hotMs": [
+      2141,
+      2135,
+      2125
+    ],
+    "cacheFileCounts": [
+      {
+        "cacheAfterCold": 2,
+        "cacheAfterHot": 2
+      },
+      {
+        "cacheAfterCold": 2,
+        "cacheAfterHot": 2
+      },
+      {
+        "cacheAfterCold": 2,
+        "cacheAfterHot": 2
+      }
+    ]
+  },
+  "summary": {
+    "coldMedianMs": 2706,
+    "hotMedianMs": 2135,
+    "speedupRatio": 1.27,
+    "coldHotOutputIdentical": true
+  },
+  "notes": [
+    "Durations are wall-clock milliseconds of a full CLI subprocess and are machine dependent.",
+    "No absolute paths, host names or environment values are recorded; only the repository-relative fixture id.",
+    "Cold and hot runs read the same isolated temporary Git repository and never execute target-repository code."
+  ]
+}

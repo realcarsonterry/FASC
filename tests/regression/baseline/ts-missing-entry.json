@@ -1,0 +1,18 @@
+{
+  "outcomeStatus": "rolled_back",
+  "reasonCode": "VERIFICATION_INCONCLUSIVE",
+  "decision": "inconclusive",
+  "gateStatuses": {
+    "typecheck": "passed",
+    "public_api": "inconclusive"
+  },
+  "publicApi": {
+    "status": "inconclusive",
+    "reasonCode": "PUBLIC_API_ENTRY_NOT_FOUND",
+    "mode": "diff",
+    "added": [],
+    "removed": [],
+    "changed": []
+  },
+  "planChangedLines": 2
+}

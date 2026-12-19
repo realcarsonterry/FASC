@@ -40,6 +40,72 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成 | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
+
+---
+
+## M28.1：冻结可复现基线与架构边界（任务 01）
+
+> 基线提交 `1c2a1689308dddeba2ebdc7bca869a1f500161a8`（M27 / v2.2）。本任务**未修改任何生产 `src/` 文件**，默认门禁结论与语言支持范围均未变化。
+
+### 交付范围
+
+- **回归夹具（输入）`fixtures/regression/**`**（9 组、56 文件，全部为自建最小合成项目，**未复制任何隐藏评测真值**）：
+  `ts-deep-export-delete`、`ts-union-reorder`、`go-same-package-move`、`ts-missing-entry`、`patch-invalid`、`patch-distant-two-lines`、`go-build-tag`（含 `control-project`）、`ts-side-effect-import`（含 `control-project`）、`ts-mixed-value-and-type-import`（含 `control-project`）。
+  选择 `fixtures/` 而非计划草案的 `tests/regression/cases/`，因为 `tests/` 会被 `tsc --noEmit` / `eslint .` / `vitest` / `depcruise` 覆盖，最小合成夹具会污染类型检查与 lint（偏离理由已写入 `ADR-0004` 第 8 节）。
+- **可复跑清单与责任（预期）`tests/regression/manifest.json`**：19 个用例，每个含 `caseId` / `role`（`defect` \| `control`）/ `pairCaseId` / `scenario` / `originalBenchmarkId` / `faultClassification` / `supportScope` / `ownerTask` / `entryPoint` / `fixtureDir` / `probe` / `expected` / `evidenceCommand` / `ciPromotion` / `notes`。
+- **基线实测（历史证据，非预期）`tests/regression/baseline/*.json`**：19 份，与 `expected` 分栏存放（28.4「历史测量和期望结果分栏记录」）。
+- **`tests/regression/regressionBaseline.test.ts`**（22 项）：沿真实入口（`Application.executeSafeRefactorStep` / `Application.analyzeWorkspace` / `runCli`）在**隔离临时 Git 仓**中复跑；缺陷用例同时断言「基线可复现」与「实测 ≠ 期望」，一旦缺陷被修复即**显式失败**，强制把正确预期提升为常规回归（禁止永久 skip）；另含 2 项可移植性断言（清单路径必须相对 POSIX、夹具不得含 `fasc-benchmark` / `[A-Za-z]:\` / `..\`）。
+- **`tests/languages/portContract.test.ts`**（8 项）：独立语言端口契约测试 —— 12 项 `CAPABILITY_IDS`、4 种能力状态、3 种 `TYPECHECK_SOURCES`、13 个 `LanguagePortErrorCode`（编译期穷尽）、三语言状态真值表、适配器端口面、TS/Python/Go 快照结构、fail-closed 负例（`FILE_NOT_IN_PROJECT` + `causeCode: PUBLIC_API_ENTRY_NOT_FOUND`）。
+- **`tests/regression/schemaDrift.test.ts`**（3 项）：旧模式 JSON 未漂移 —— 对真实入口产出的 `AnalyzeWorkspaceReport` / `VerifyWorkspaceReport` / `VerificationReport` / `SafeRefactorOutcome` / `VerifiedPatchPlan` / `RefactorEvidenceRecord` / `EvidenceSummaryItem` / `EvidenceSummaryPage` / 磁盘快照缓存 envelope 断言冻结键集，并断言全部版本常量；另含冷/热基线文件的可移植性与结构断言。
+- **`scripts/measure-cold-hot.mjs` + `tests/regression/baseline/cold-hot-initial.json`**：U-03 冷/热测量方法与初始基线（完整 CLI 子进程计时；cold = 全新状态根，hot = 同一状态根且 revision 不变；固定 `--pairs`；仅 Tier 0 只读，不执行目标仓代码、不装依赖、不联网；不记录绝对路径 / 主机名 / 环境值）。
+- **`docs/adr/ADR-0004-api-and-evidence.md`**：冻结逻辑身份（`projectId` + `scopeId` + `qualifiedName`，无歧义元组编码，入口路径 / 声明文件 / 再导出来源仅作定位信息）、保护范围（`auto` / `package-exports` / `all-exports` / `application` / `explicit-entries`，未全量枚举不计算覆盖率）、候选证据（关键证据缺失不得默认放行）、缓存边界（不跨 ProjectUnit / revision / 分析器版本 / 配置指纹；缓存值不得固化身份与范围结论）与 Evidence 版本边界（旧 `1.0` 快照不伪造新身份；新增类型不改变旧 JSON；跨大版本不自动迁移）。
+- **`.dependency-cruiser.cjs` +4 条预冻结守卫**（28.4）：`adapters-contracts-isolation`、`adapters-contracts-type-only`、`no-core-import-adapters-contracts`、`no-adapters-contracts-deep-import`（目标目录 `src/adapters/contracts/` 由**任务 02** 创建，当前零违规）；`tests/architecture/arch-guard.test.ts` 新增 1 项正反双向验证。
+- **`ARCHITECTURE.md`**：登记上述 4 条守卫与 `fixtures/regression/` 排除边界。
+
+### 基线实测缺陷（证据，非长期预期）
+
+| 用例 | 基线实测（`1c2a168`） | 期望语义 | 责任任务 |
+|---|---|---|---|
+| `ts-deep-export-delete`（D-01） | `committed` + `public_api: passed` | `rolled_back` + `BREAKING_PUBLIC_API_CHANGE` | 任务 04 |
+| `ts-union-reorder`（D-02） | `rolled_back`（误拒） | `committed` + `public_api: passed` | 任务 04 |
+| `go-same-package-move`（D-03） | `rolled_back`（误拒） | `committed` + `public_api: passed` | 任务 03 |
+| `ts-missing-entry`（D-04） | `rolled_back` + `VERIFICATION_INCONCLUSIVE` | 显式入口时 `committed` | 任务 04 |
+| `ts-missing-entry-cli-phantom-option`（D-04） | 退出码 2，`unknown option '--entry-files'` | 退出码 0，`dry_run_ready` | 任务 02 |
+| `patch-invalid`（D-08） | 仅 `Invalid input`，无 JSON Pointer | 带 `/operations/0/...` 指针的稳定错误 | 任务 02 |
+| `patch-distant-two-lines`（D-10） | `planChangedLines: 300` | `planChangedLines: 4` | 任务 09 |
+| `go-build-tag`（D-13） | 收录 `//go:build ignore` 文件 | 排除该文件 | 任务 03 |
+| `ts-mixed-value-and-type-import`（D-14） | 2 条边（`[runtime]` + `[type-only]`） | 1 条边 `[runtime]` | 任务 05 |
+
+**诚实纠偏**：`ts-side-effect-import`（D-14 副作用导入）在基线**未复现**（`src/entry.ts -> src/poly.ts [runtime]` 正常产出），因此该用例被改判为 `control` + `faultClassification: not_reproduced_at_baseline`，不伪造缺陷；D-14 缺陷覆盖改由 `ts-mixed-value-and-type-import` 承担。
+
+### 门禁验证记录
+
+| 命令 | 结果 | 说明 |
+|---|---|---|
+| `npm run lint:arch` | PASSED（退出码 0） | `✔ no dependency violations found (360 modules, 2258 dependencies cruised)`；`src/**/public.ts` 无 `export *` |
+| `npm run lint` | PASSED（退出码 0） | `eslint .` 0 errors, 0 warnings |
+| `npm run typecheck` | PASSED（退出码 0） | `tsc --noEmit` 0 errors |
+| `npm test` | PASSED（退出码 0） | `vitest run`: **96 files, 397 passed \| 1 skipped (398)**（M27 基线 93 文件 363 passed \| 1 skipped；本次 +3 文件 +34 测试，1 skipped 仍为场景 4 本机无外部工具的诚实跳过） |
+| `npm run build` | PASSED（退出码 0） | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` |
+| `npm run test:coverage` | PASSED（退出码 0） | Statements 84.27% (13246/15717)、Branches 71.48% (8857/12390)、Functions 92.80% (2347/2529)、Lines 86.08% (12663/14710)；10 核心目录门槛全绿 |
+| `git diff --check` | PASSED（退出码 0） | 仅 `ARCHITECTURE.md` 的 LF→CRLF 提示，无空白错误 |
+
+### 与计划草案的偏离（必须知悉）
+
+1. **28.1 夹具目录**：`tests/regression/cases/` → `fixtures/regression/`（理由见上，ADR-0004 第 8 节）。
+2. **28.2 契约类型未落地生产**：`PublicExportIdentity` / `ApiScopeRequest` / `ApiCoverage` **本次不引入 `src/`**。任务授权明确「仅引入已有消费者需要的类型，不新建无人使用的抽象」，而这三个类型在任务 01 结束时没有任何生产消费者（`publicApiDiff.ts` 仍是 v2.2 语义，`publicApiEntryFiles` 仍是唯一范围入口）。语义已在 `ADR-0004` 冻结，**引入时机为任务 04 / 任务 05**（真实消费者出现时）。
+
+### 后续必须转入常规 CI 的用例
+
+`tests/regression/manifest.json` 中每个用例的 `ciPromotion` 字段给出：`mustMoveToRegularCi` 与 `afterTask`。当前**全部 19 个用例已在本仓 `npm test` 中默认运行**（不 skip、不依赖外部工具）；下列用例在对应任务修复后，必须把 `expected` 提升为断言真值（届时 `observed !== expected` 的防固化断言会显式失败提醒）：
+
+- 任务 02：`ts-missing-entry-cli-phantom-option`、`patch-invalid` 及其 control
+- 任务 03：`go-same-package-move`、`go-build-tag` 及其 control
+- 任务 04：`ts-deep-export-delete`、`ts-union-reorder`、`ts-missing-entry` 及其 control
+- 任务 05：`ts-mixed-value-and-type-import` 及其 control
+- 任务 09：`patch-distant-two-lines` 及其 control
+- 任务 06：接手 `tests/regression/baseline/cold-hot-initial.json` 的趋势对照
 
 ---
 

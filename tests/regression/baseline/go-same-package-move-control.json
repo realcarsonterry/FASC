@@ -1,0 +1,21 @@
+{
+  "outcomeStatus": "rolled_back",
+  "reasonCode": "VERIFICATION_BLOCKED",
+  "decision": "blocked",
+  "gateStatuses": {
+    "public_api": "failed"
+  },
+  "publicApi": {
+    "status": "failed",
+    "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+    "mode": "diff",
+    "added": [
+      "lib/a.go::Bar"
+    ],
+    "removed": [
+      "lib/a.go::Foo"
+    ],
+    "changed": []
+  },
+  "planChangedLines": 4
+}

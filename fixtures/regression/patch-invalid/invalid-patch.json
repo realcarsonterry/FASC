@@ -1,0 +1,10 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "replace_full",
+      "path": "src/a.ts"
+    }
+  ]
+}

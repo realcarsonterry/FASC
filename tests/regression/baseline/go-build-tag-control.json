@@ -1,0 +1,9 @@
+{
+  "graphGranularity": "package",
+  "edgeCount": 2,
+  "cycleCount": 0,
+  "edges": [
+    "app/main.go -> lib/lib.go [runtime]",
+    "app/main.go -> util/util.go [runtime]"
+  ]
+}

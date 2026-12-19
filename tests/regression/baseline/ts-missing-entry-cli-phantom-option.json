@@ -1,0 +1,6 @@
+{
+  "exitCode": 2,
+  "stderr": "error: unknown option '--entry-files'",
+  "stdoutStatus": null,
+  "stdoutChangedLines": null
+}

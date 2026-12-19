@@ -401,6 +401,64 @@ module.exports = {
         pathNot: "^src/integrations/[^/]+/public\\.(ts|js)$",
       },
     },
+    {
+      name: "adapters-contracts-isolation",
+      severity: "error",
+      comment:
+        "src/adapters/contracts/ is the shared CLI/MCP input contract directory; it may only depend on itself, src/shared/, and the approved public entrypoints of src/languages/contracts/ and src/modules/patching/.",
+      from: {
+        path: "^src/adapters/contracts/",
+      },
+      to: {
+        path: "^src/",
+        pathNot: [
+          "^src/adapters/contracts/",
+          "^src/shared/",
+          "^src/languages/contracts/public\\.(ts|js)$",
+          "^src/modules/patching/public\\.(ts|js)$",
+        ],
+      },
+    },
+    {
+      name: "adapters-contracts-type-only",
+      severity: "error",
+      comment:
+        "src/adapters/contracts/ may only reference src/languages/contracts/public.ts and src/modules/patching/public.ts through type-only imports so the shared schema carries zero runtime coupling.",
+      from: {
+        path: "^src/adapters/contracts/",
+      },
+      to: {
+        path: "^src/(languages/contracts|modules/patching)/public\\.(ts|js)$",
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "no-core-import-adapters-contracts",
+      severity: "error",
+      comment:
+        "Only src/adapters/ may import src/adapters/contracts/; shared/, platform/, languages/, modules/, workflows/, and composition/ must stay on their own contracts.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/adapters/",
+      },
+      to: {
+        path: "^src/adapters/contracts/",
+      },
+    },
+    {
+      name: "no-adapters-contracts-deep-import",
+      severity: "error",
+      comment:
+        "Code outside src/adapters/contracts/ may only import src/adapters/contracts/public.ts (or .js ESM specifier); deep imports are forbidden.",
+      from: {
+        path: "^src/",
+        pathNot: "^src/adapters/contracts/",
+      },
+      to: {
+        path: "^src/adapters/contracts/",
+        pathNot: "^src/adapters/contracts/public\\.(ts|js)$",
+      },
+    },
   ],
   options: {
     doNotFollow: {

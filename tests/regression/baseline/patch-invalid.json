@@ -1,0 +1,6 @@
+{
+  "exitCode": 2,
+  "stderr": "Error [INVALID_ARGUMENTS]: Invalid --patch-file schema: Invalid input",
+  "stdoutStatus": null,
+  "stdoutChangedLines": null
+}

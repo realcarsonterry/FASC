@@ -1,0 +1,20 @@
+{
+  "outcomeStatus": "rolled_back",
+  "reasonCode": "VERIFICATION_BLOCKED",
+  "decision": "blocked",
+  "gateStatuses": {
+    "typecheck": "passed",
+    "public_api": "failed"
+  },
+  "publicApi": {
+    "status": "failed",
+    "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+    "mode": "diff",
+    "added": [],
+    "removed": [
+      "src/index.ts::alpha"
+    ],
+    "changed": []
+  },
+  "planChangedLines": 2
+}

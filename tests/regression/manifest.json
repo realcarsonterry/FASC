@@ -1,0 +1,728 @@
+{
+  "schemaVersion": "1.0",
+  "baselineCommit": "1c2a1689308dddeba2ebdc7bca869a1f500161a8",
+  "description": "M28 task 01 regression baseline. Inputs live in fixtures/regression/**, expectations live here, recorded old behaviour lives in tests/regression/baseline/<caseId>.json. A `defect` case is EVIDENCE, not an expectation: `expected` states the correct behaviour, tests/regression/baseline/<caseId>.json holds the reproducible old behaviour, `ownerTask` names the responsible follow-up task, and `evidenceCommand` is the isolated reproduction command. A `control` case encodes behaviour that is already correct and must keep passing forever.",
+  "cases": [
+    {
+      "caseId": "ts-deep-export-delete",
+      "role": "defect",
+      "pairCaseId": "ts-deep-export-delete-control",
+      "scenario": "深层导出删除：入口文件未 re-export 的深层模块导出被删除",
+      "originalBenchmarkId": "D-01",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-deep-export-delete/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          { "kind": "replace_full", "path": "src/deep/beta.ts", "content": "export {};\n" }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "rolled_back",
+        "reasonCode": "VERIFICATION_BLOCKED",
+        "decision": "blocked",
+        "gateStatuses": { "typecheck": "passed", "public_api": "failed" },
+        "publicApi": {
+          "status": "failed",
+          "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+          "mode": "diff",
+          "added": [],
+          "removed": ["src/deep/beta.ts::beta", "src/deep/beta.ts::gamma"],
+          "changed": []
+        },
+        "planChangedLines": 3
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "04" },
+      "notes": [
+        "src/index.ts only re-exports alpha; src/deep/beta.ts exports beta and gamma, reachable only through a deep import.",
+        "Correct behaviour: the protected scope must cover deep-importable module exports, so removing beta/gamma is a BREAKING_PUBLIC_API_CHANGE and the transaction must roll back.",
+        "Frozen baseline at 1c2a168: the transaction COMMITS with public_api PASSED — a false negative."
+      ]
+    },
+    {
+      "caseId": "ts-deep-export-delete-control",
+      "role": "control",
+      "pairCaseId": "ts-deep-export-delete",
+      "scenario": "反例：入口文件自身的导出被删除（排除「门禁完全不工作」的误诊）",
+      "originalBenchmarkId": "D-01",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-deep-export-delete/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          { "kind": "replace_full", "path": "src/index.ts", "content": "export {};\n" }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "rolled_back",
+        "reasonCode": "VERIFICATION_BLOCKED",
+        "decision": "blocked",
+        "gateStatuses": { "typecheck": "passed", "public_api": "failed" },
+        "publicApi": {
+          "status": "failed",
+          "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+          "mode": "diff",
+          "added": [],
+          "removed": ["src/index.ts::alpha"],
+          "changed": []
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "Removing the entry-level export alpha must be reported as a breaking public API change.",
+        "This control proves the D-01 blind spot is a protection-scope defect, not a broken gate."
+      ]
+    },
+    {
+      "caseId": "ts-union-reorder",
+      "role": "defect",
+      "pairCaseId": "ts-union-reorder-control",
+      "scenario": "联合重排：语义等价的联合成员顺序变化",
+      "originalBenchmarkId": "D-02",
+      "faultClassification": "false_positive",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-union-reorder/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "src/battle.ts",
+            "contentFile": "fixtures/regression/ts-union-reorder/candidate-battle.ts"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-union-reorder\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "04" },
+      "notes": [
+        "\"win\" | \"lose\" | \"flee\" becomes \"flee\" | \"lose\" | \"win\"; the type is semantically identical.",
+        "Correct behaviour: union members must be canonicalised before signature comparison, so the transaction must commit.",
+        "Frozen baseline at 1c2a168: the transaction ROLLS BACK reporting src/index.ts::resolveBattle as changed — a false positive."
+      ]
+    },
+    {
+      "caseId": "ts-union-reorder-control",
+      "role": "control",
+      "pairCaseId": "ts-union-reorder",
+      "scenario": "反例：联合新增成员（排除「任何签名变化都被忽略」的误诊）",
+      "originalBenchmarkId": "D-02",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-union-reorder/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "src/battle.ts",
+            "content": "export function resolveBattle(): \"win\" | \"lose\" | \"flee\" | \"draw\" {\n  return \"win\";\n}\n"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "rolled_back",
+        "reasonCode": "VERIFICATION_BLOCKED",
+        "decision": "blocked",
+        "gateStatuses": { "typecheck": "passed", "public_api": "failed" },
+        "publicApi": {
+          "status": "failed",
+          "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": ["src/index.ts::resolveBattle"]
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-union-reorder-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "Adding a real union member must still be reported as a breaking public API change."
+      ]
+    },
+    {
+      "caseId": "go-same-package-move",
+      "role": "defect",
+      "pairCaseId": "go-same-package-move-control",
+      "scenario": "Go 同包移动：导出符号从 lib/a.go 移到同包 lib/b.go",
+      "originalBenchmarkId": "D-03",
+      "faultClassification": "false_positive",
+      "supportScope": "go / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "03",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/go-same-package-move/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["public_api"],
+        "operations": [
+          {
+            "kind": "create",
+            "path": "lib/b.go",
+            "contentFile": "fixtures/regression/go-same-package-move/candidate-b.go"
+          },
+          {
+            "kind": "replace_full",
+            "path": "lib/a.go",
+            "contentFile": "fixtures/regression/go-same-package-move/candidate-a.go"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 11
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-same-package-move\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "03" },
+      "notes": [
+        "Go's public contract is package level; moving Foo between files of the same package is transparent to every caller.",
+        "Correct behaviour: identity must be package scoped (plus internal/ and build-constraint exclusion), so the transaction must commit.",
+        "Frozen baseline at 1c2a168: ROLLS BACK with removed lib/a.go::Foo and added lib/b.go::Foo — the file::name keying defect.",
+        "The typecheck gate is disabled for Go cases because the deterministic runner simulates an absent go binary."
+      ]
+    },
+    {
+      "caseId": "go-same-package-move-control",
+      "role": "control",
+      "pairCaseId": "go-same-package-move",
+      "scenario": "反例：同包内导出符号改名（排除「Go 门禁完全不工作」的误诊）",
+      "originalBenchmarkId": "D-03",
+      "faultClassification": "not_a_defect",
+      "supportScope": "go / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "03",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/go-same-package-move/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["public_api"],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "lib/a.go",
+            "content": "package lib\n\n// Bar replaces Foo.\nfunc Bar() int {\n\treturn 1\n}\n"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "rolled_back",
+        "reasonCode": "VERIFICATION_BLOCKED",
+        "decision": "blocked",
+        "gateStatuses": { "public_api": "failed" },
+        "publicApi": {
+          "status": "failed",
+          "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+          "mode": "diff",
+          "added": ["lib/a.go::Bar"],
+          "removed": ["lib/a.go::Foo"],
+          "changed": []
+        },
+        "planChangedLines": 4
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-same-package-move-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "Renaming Foo to Bar inside the same package is a real breaking change and must be blocked."
+      ]
+    },
+    {
+      "caseId": "ts-missing-entry",
+      "role": "defect",
+      "pairCaseId": "ts-missing-entry-control",
+      "scenario": "缺入口：应用型项目没有 src/index.ts，写事务被硬阻断",
+      "originalBenchmarkId": "D-04",
+      "faultClassification": "missing_capability",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-missing-entry/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "src/helper.ts",
+            "contentFile": "fixtures/regression/ts-missing-entry/candidate-helper.ts"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-missing-entry\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "04" },
+      "notes": [
+        "The project only has src/server.ts and src/helper.ts; auto-discovery checks src/index.ts and index.ts only.",
+        "Correct behaviour: an application-shaped project must resolve a non-entry protection scope instead of hard-blocking every write transaction.",
+        "Frozen baseline at 1c2a168: public_api INCONCLUSIVE / PUBLIC_API_ENTRY_NOT_FOUND and the transaction ROLLS BACK with VERIFICATION_INCONCLUSIVE."
+      ]
+    },
+    {
+      "caseId": "ts-missing-entry-control",
+      "role": "control",
+      "pairCaseId": "ts-missing-entry",
+      "scenario": "反例：显式传入 publicApiEntryFiles 后事务必须成功（排除「门禁永远不跑」的误诊）",
+      "originalBenchmarkId": "D-04",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "04",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-missing-entry/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "publicApiEntryFiles": ["src/server.ts"],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "src/helper.ts",
+            "contentFile": "fixtures/regression/ts-missing-entry/candidate-helper.ts"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-missing-entry-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "The domain-level entryFiles port already works; only auto-discovery and the CLI surface are missing."
+      ]
+    },
+    {
+      "caseId": "ts-missing-entry-cli-phantom-option",
+      "role": "defect",
+      "pairCaseId": "ts-missing-entry-control",
+      "scenario": "幽灵参数：门禁报错要求传 entryFiles，但 CLI 不接受 --entry-files",
+      "originalBenchmarkId": "D-04",
+      "faultClassification": "contract_gap",
+      "supportScope": "adapters/cli / refactor patch surface",
+      "ownerTask": "02",
+      "entryPoint": "adapters/cli/runCli -> refactor patch",
+      "fixtureDir": "fixtures/regression/ts-missing-entry/project",
+      "probe": {
+        "kind": "cli",
+        "argv": [
+          "refactor",
+          "patch",
+          "{workspace}",
+          "--patch-file",
+          "{patchFile}",
+          "--entry-files",
+          "src/server.ts",
+          "--dry-run",
+          "--json"
+        ],
+        "patchFile": "fixtures/regression/ts-missing-entry/valid-patch.json"
+      },
+      "expected": {
+        "exitCode": 0,
+        "stderr": "",
+        "stdoutStatus": "dry_run_ready",
+        "stdoutChangedLines": 1
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-missing-entry-cli-phantom-option\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "02" },
+      "notes": [
+        "Correct behaviour: the CLI must accept the entry-scope option that the gate error message tells agents to pass.",
+        "Frozen baseline at 1c2a168: exit code 2 with \"error: unknown option '--entry-files'\"."
+      ]
+    },
+    {
+      "caseId": "patch-invalid",
+      "role": "defect",
+      "pairCaseId": "patch-invalid-control",
+      "scenario": "错误 Patch：replace_full 缺少 content 与 expectedBeforeFingerprint",
+      "originalBenchmarkId": "D-08",
+      "faultClassification": "contract_gap",
+      "supportScope": "adapters/cli / --patch-file schema",
+      "ownerTask": "02",
+      "entryPoint": "adapters/cli/runCli -> refactor patch --patch-file",
+      "fixtureDir": "fixtures/regression/patch-invalid/project",
+      "probe": {
+        "kind": "cli",
+        "argv": ["refactor", "patch", "{workspace}", "--patch-file", "{patchFile}", "--json"],
+        "patchFile": "fixtures/regression/patch-invalid/invalid-patch.json"
+      },
+      "expected": {
+        "exitCode": 2,
+        "stderrMustContain": [
+          "/operations/0/content",
+          "/operations/0/expectedBeforeFingerprint"
+        ],
+        "stdoutStatus": null,
+        "stdoutChangedLines": null
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"patch-invalid\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "02" },
+      "notes": [
+        "Correct behaviour: the rejection must name every offending JSON Pointer plus the accepted shape.",
+        "Frozen baseline at 1c2a168: stderr is exactly \"Error [INVALID_ARGUMENTS]: Invalid --patch-file schema: Invalid input\" — no pointer, no field name, no accepted shape."
+      ]
+    },
+    {
+      "caseId": "patch-invalid-control",
+      "role": "control",
+      "pairCaseId": "patch-invalid",
+      "scenario": "反例：合法 Patch 文件必须被接受（排除「CLI 永远拒绝」的误诊）",
+      "originalBenchmarkId": "D-08",
+      "faultClassification": "not_a_defect",
+      "supportScope": "adapters/cli / --patch-file schema",
+      "ownerTask": "02",
+      "entryPoint": "adapters/cli/runCli -> refactor patch --patch-file --dry-run",
+      "fixtureDir": "fixtures/regression/patch-invalid/project",
+      "probe": {
+        "kind": "cli",
+        "argv": [
+          "refactor",
+          "patch",
+          "{workspace}",
+          "--patch-file",
+          "{patchFile}",
+          "--dry-run",
+          "--json"
+        ],
+        "patchFile": "fixtures/regression/patch-invalid/valid-patch.json"
+      },
+      "expected": {
+        "exitCode": 0,
+        "stderr": "",
+        "stdoutStatus": "dry_run_ready",
+        "stdoutChangedLines": 1
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"patch-invalid-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "A schema-valid patch file must reach the planner and produce a dry_run_ready outcome with exit code 0."
+      ]
+    },
+    {
+      "caseId": "patch-distant-two-lines",
+      "role": "defect",
+      "pairCaseId": "patch-distant-two-lines-control",
+      "scenario": "相隔很远的双行修改：150 行文件仅改首尾两行却按整文件计费",
+      "originalBenchmarkId": "D-10",
+      "faultClassification": "false_positive",
+      "supportScope": "modules/patching / blast radius accounting",
+      "ownerTask": "09",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch, dryRun)",
+      "fixtureDir": "fixtures/regression/patch-distant-two-lines/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "dryRun": true,
+        "gates": [],
+        "operations": [
+          {
+            "kind": "replace_full",
+            "path": "src/big.ts",
+            "contentFile": "fixtures/regression/patch-distant-two-lines/candidate-big.ts"
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "dry_run_ready",
+        "reasonCode": null,
+        "decision": null,
+        "gateStatuses": {},
+        "publicApi": null,
+        "planChangedLines": 4
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"patch-distant-two-lines\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "09" },
+      "notes": [
+        "Only MARKER_A (line 1) and MARKER_B (line 150) change; the real change is 4 changed lines.",
+        "Correct behaviour: replace_full must account changed lines with a real diff instead of prefix/suffix stripping, so blast radius stays 4 and files over ~1000 lines remain refactorable.",
+        "Frozen baseline at 1c2a168: planChangedLines is 300 (150 removed + 150 added) for a 4-line change."
+      ]
+    },
+    {
+      "caseId": "patch-distant-two-lines-control",
+      "role": "control",
+      "pairCaseId": "patch-distant-two-lines",
+      "scenario": "反例：同样的两行修改用 edit_hunks 必须计为 4 行（排除「行数统计完全失效」的误诊）",
+      "originalBenchmarkId": "D-10",
+      "faultClassification": "not_a_defect",
+      "supportScope": "modules/patching / blast radius accounting",
+      "ownerTask": "09",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch, dryRun)",
+      "fixtureDir": "fixtures/regression/patch-distant-two-lines/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "dryRun": true,
+        "gates": [],
+        "operations": [
+          {
+            "kind": "edit_hunks",
+            "path": "src/big.ts",
+            "hunks": [
+              {
+                "oldText": "export const MARKER_A = \"A\";",
+                "newText": "export const MARKER_A = \"A2\";"
+              },
+              {
+                "oldText": "export const MARKER_B = \"B\";",
+                "newText": "export const MARKER_B = \"B2\";"
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "dry_run_ready",
+        "reasonCode": null,
+        "decision": null,
+        "gateStatuses": {},
+        "publicApi": null,
+        "planChangedLines": 4
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"patch-distant-two-lines-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "edit_hunks already accounts 4 changed lines for the exact same semantic change; this isolates the defect to replace_full accounting."
+      ]
+    },
+    {
+      "caseId": "go-build-tag",
+      "role": "defect",
+      "pairCaseId": "go-build-tag-control",
+      "scenario": "Go 构建标签：//go:build ignore 文件参与依赖图",
+      "originalBenchmarkId": "D-13",
+      "faultClassification": "false_positive",
+      "supportScope": "go / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "03",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/go-build-tag/project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "package",
+        "edgeCount": 2,
+        "cycleCount": 0,
+        "edges": [
+          "app/main.go -> lib/lib.go [runtime]",
+          "app/main.go -> util/util.go [runtime]"
+        ]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-build-tag\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "03" },
+      "notes": [
+        "lib/ignored.go is excluded from every real build by //go:build ignore; lib/lib.go defines the imported symbol.",
+        "Correct behaviour: build-constrained files must be excluded from the dependency graph and the public API snapshot.",
+        "Frozen baseline at 1c2a168: the edge resolves to app/main.go -> lib/ignored.go, exposing both the missing build-constraint filter and the package-to-first-alphabetical-file mapping."
+      ]
+    },
+    {
+      "caseId": "go-build-tag-control",
+      "role": "control",
+      "pairCaseId": "go-build-tag",
+      "scenario": "反例：无构建标签歧义时包导入必须解析到正确文件（排除「Go 边解析完全失效」的误诊）",
+      "originalBenchmarkId": "D-13",
+      "faultClassification": "not_a_defect",
+      "supportScope": "go / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "03",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/go-build-tag/control-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "package",
+        "edgeCount": 2,
+        "cycleCount": 0,
+        "edges": [
+          "app/main.go -> lib/lib.go [runtime]",
+          "app/main.go -> util/util.go [runtime]"
+        ]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-build-tag-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "With no build-constrained file in the package, both imports must resolve to the defining file."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import",
+      "role": "control",
+      "pairCaseId": "ts-side-effect-import-control",
+      "scenario": "TS 副作用导入：import \"./poly.ts\" 必须产生运行时依赖边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_reproduced_at_baseline",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 2,
+        "cycleCount": 0,
+        "edges": [
+          "src/entry.ts -> src/named.ts [runtime]",
+          "src/entry.ts -> src/poly.ts [runtime]"
+        ]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "The original D-14 claim (side-effect imports yield 0 edges) does NOT reproduce at baseline 1c2a168 on this minimal fixture: src/entry.ts -> src/poly.ts [runtime] is produced.",
+        "Kept as a mandatory control so the fix cannot regress; D-14's remaining sub-claims (mixed value/type double edge, nested self-loop exposure, dynamic-literal edge kind) are tracked separately."
+      ]
+    },
+    {
+      "caseId": "ts-side-effect-import-control",
+      "role": "control",
+      "pairCaseId": "ts-side-effect-import",
+      "scenario": "反例：具名导入必须产生依赖边（排除「TS 依赖抽取完全失效」的误诊）",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-side-effect-import/control-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/named.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "The identical project without the side-effect import must still yield exactly one runtime edge."
+      ]
+    },
+    {
+      "caseId": "ts-mixed-value-and-type-import",
+      "role": "defect",
+      "pairCaseId": "ts-mixed-value-and-type-import-control",
+      "scenario": "同文件混合值导入与类型导入被拆成两条边",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "false_positive",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/target.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
+      "notes": [
+        "The same module is imported twice: once for a value and once for a type.",
+        "Correct behaviour: the pair must be merged into a single runtime edge (or explicitly modelled as a multigraph), not double counted."
+      ]
+    },
+    {
+      "caseId": "ts-mixed-value-and-type-import-control",
+      "role": "control",
+      "pairCaseId": "ts-mixed-value-and-type-import",
+      "scenario": "反例：只有值导入时必须恰好一条边（排除「边数统计完全失效」的误诊）",
+      "originalBenchmarkId": "D-14",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().analyzeWorkspace",
+      "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/control-project",
+      "probe": { "kind": "analyze" },
+      "expected": {
+        "graphGranularity": "file",
+        "edgeCount": 1,
+        "cycleCount": 0,
+        "edges": ["src/entry.ts -> src/target.ts [runtime]"]
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
+      "notes": [
+        "With only the value import present, exactly one runtime edge must be produced."
+      ]
+    }
+  ]
+}

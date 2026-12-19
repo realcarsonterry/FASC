@@ -1,0 +1,8 @@
+{
+  "outcomeStatus": "dry_run_ready",
+  "reasonCode": null,
+  "decision": null,
+  "gateStatuses": {},
+  "publicApi": null,
+  "planChangedLines": 300
+}
