@@ -1,5 +1,9 @@
 import { defineConfig } from "vitest/config";
 
+// `npm run test:coverage` passes `--maxWorkers=4` (see package.json) because v8 instrumentation roughly doubles
+// per-test cost (measured 36.0s -> 72.6s on the two heaviest E2E files), which pushed subprocess/temp-git E2E
+// tests past their own timeouts at this 24-core host's default parallelism; capped run measured green. `npm test` is untouched.
+
 export default defineConfig({
   test: {
     globalSetup: ["tests/globalSetup.ts"],
