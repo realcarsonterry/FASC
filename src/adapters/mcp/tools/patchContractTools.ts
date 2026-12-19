@@ -48,11 +48,12 @@ function buildContractPayload(candidate: unknown): Record<string, unknown> {
 
 function handleDescribePatchContract(ctx: McpToolContext, rawArgs: unknown): CallToolResult {
   try {
-    const parsed = describePatchContractArgsSchema.safeParse(rawArgs);
-    if (!parsed.success) {
-      return formatValidationError(parsed.error);
-    }
-    return formatToolSuccess(buildContractPayload(parsed.data.candidateOperations));
+    // The MCP SDK validates `rawArgs` against `describePatchContractWireSchema` before this
+    // handler runs and rejects violations with JSON-RPC -32602 (see `validateToolInput`).
+    // `describePatchContractArgsSchema` is that very same object (`patchSchemas.ts`), so this
+    // re-parse can never fail and there is deliberately no validation-error branch here.
+    const args = describePatchContractArgsSchema.parse(rawArgs);
+    return formatToolSuccess(buildContractPayload(args.candidateOperations));
   } catch (error: unknown) {
     return formatUnexpectedToolError(error, ctx.logger, "describe_patch_contract");
   }

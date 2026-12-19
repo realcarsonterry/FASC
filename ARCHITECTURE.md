@@ -209,7 +209,7 @@ flowchart LR
 | # | 位置 | 强制方式 |
 |---|---|---|
 | 1 | `src/adapters/contracts/patchOperations.ts` `patchOperationSchema` 新增 `z.strictObject` 分支 | 【约定】入口形状真相源，漏改即运行期 `UNKNOWN_OPERATION_KIND` |
-| 2 | `src/adapters/contracts/patchOperations.ts` `PATCH_OPERATION_KINDS` | **【编译期】** `as const satisfies readonly PatchFileOperationInput["kind"][]` |
+| 2 | `src/adapters/contracts/patchOperations.ts` `PATCH_OPERATION_KINDS` | **【约定】+ 测试断言**（`tests/adapters/contracts/patchContract.unit.test.ts` 的 `expect(oneOf.length).toBe(PATCH_OPERATION_KINDS.length)` 与 `expect(kinds).toEqual([...PATCH_OPERATION_KINDS].sort())` 覆盖）。注意 `as const satisfies readonly PatchFileOperationInput["kind"][]` **只保证可靠性**（列出的 kind 都存在于联合中），**不保证完备性**（新增 kind 不会让 `typecheck` 失败），漏改时运行期 `UNKNOWN_OPERATION_KIND` |
 | 3 | `src/modules/patching/domain/patchTypes.ts` `PatchFileOperation` 联合 | 【编译期】下游穷尽 switch 依赖它 |
 | 4 | `src/modules/patching/domain/patchTypes.ts` `PatchFileOperationInput` 联合 | 【编译期】同上 |
 | 5 | `src/modules/patching/patchPathResolver.ts` `bindCanonicalOperationPath` | 【编译期】穷尽 `switch`（无 `default`） |
@@ -225,7 +225,7 @@ flowchart LR
 | 15 | 测试：`tests/adapters/contracts/patchContract.unit.test.ts`（`CROSS_VALIDATION_PROBES`、`PATCH_OPERATION_KINDS` 覆盖断言）、`tests/adapters/entryPatchContract.e2e.test.ts` | 【约定】 |
 | 16 | 文档：`README.md` MCP 工具表、`PROGRESS.md`、`.agents/skills/monolith-refactor/SKILL.md` | 【约定】 |
 
-**不变式**：新增 kind 时，`npm run typecheck` 必须因第 2 / 3 / 4 / 5 / 6 / 7 / 8 / 9 项之一失败；若 typecheck 仍然为 0，说明本清单已过期，必须先更新本清单。
+**不变式**：新增 kind 时，`npm run typecheck` 必须因第 3 / 4 / 5 / 6 / 7 / 8 / 9 项之一失败；若 typecheck 仍然为 0，说明本清单已过期，必须先更新本清单。第 2 项（`PATCH_OPERATION_KINDS` 完备性）不参与该编译期不变式，由 `tests/adapters/contracts/patchContract.unit.test.ts` 的断言兜底。
 
 ---
 

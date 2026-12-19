@@ -174,11 +174,25 @@
 
 ### R1-06 · P2 · `patchOperationSchema`（单数）无生产消费者却经 `public.ts` 导出
 
-**修复后结果**：`src/adapters/contracts/public.ts` 移除 `patchOperationSchema` 导出（`patchOperationsSchema` 已足够；单数 schema 仅在 `patchOperations.ts` 内部被 `z.array(patchOperationSchema)` 组合）。移除后 `grep -rn "patchOperationSchema" src/` 仅剩定义（`patchOperations.ts:65`）与内部组合（`patchOperations.ts:91`）。
+**修复后结果**：`src/adapters/contracts/public.ts` 移除 `patchOperationSchema` 导出（`patchOperationsSchema` 已足够；单数 schema 仅在 `patchOperations.ts` 内部被 `z.array(patchOperationSchema)` 组合）。移除后 `grep -rn "patchOperationSchema" src/` 仅剩定义（`patchOperations.ts:70`）与内部组合（`patchOperations.ts:96`）。
 
 ### 回退方法
 
 `git revert <本轮返修提交>`。本轮不触碰任何用户仓库、不写目标仓缓存、不改客户端配置；`tests/regression/baseline/*.json` 零改动。
+
+### R1v 复验返修（R1v-01 / R1v-02 / R1v-04 / R1v-05）
+
+**R1v-01 · P2 · `.agents/skills/monolith-refactor/SKILL.md`**：`apply_verified_patch` 行原写「rejections carry exact RFC 6901 JSON Pointers」，与实测及 `README.md`、`patchTool.ts` 工具 description、`tests/regression/manifest.json` 的 `patch-invalid.notes` 四处声明矛盾。改为与该四处一致的限定表述（`operations` 违规由 MCP SDK 先拦为 `-32602`、点分路径、无 code；仅过 wire schema 但未过内部严格 schema 的入参返回 `issues[{pointer,code,message}]`；结构化 pointer 请用 `describe_patch_contract` / CLI `--patch-file`）。**仅文档**。
+
+**R1v-02 · P3 · `src/adapters/mcp/tools/patchContractTools.ts`**：`describePatchContractArgsSchema` 与 `describePatchContractWireSchema` 是同一对象（`patchSchemas.ts:106`），SDK 的 `validateToolInput` 已先按 wire schema 校验并抛 `-32602`，原 `if (!parsed.success) return formatValidationError(...)` 不可达。删除该死分支，改为 `describePatchContractArgsSchema.parse(rawArgs)` + 注释说明；`formatValidationError` 导入保留（`get_patch_fingerprint` 仍在使用）。**无运行期行为变化**（有效入参路径逐字等价）。
+
+**R1v-04 · P3 · `ARCHITECTURE.md` §3.1 第 2 项**：`PATCH_OPERATION_KINDS` 原标【编译期】，但 `as const satisfies readonly PatchFileOperationInput["kind"][]` 只保证可靠性、不保证完备性（注入第 5 种 kind 不会令 `src/adapters/contracts/patchOperations.ts` 报错）。改为「【约定】+ 测试断言（`tests/adapters/contracts/patchContract.unit.test.ts` 覆盖）」，并同步把「不变式」中的第 2 项移出编译期列表。**仅文档**。
+
+**R1v-05 · P3 · 本文件 R1-06 段**：行号由 `patchOperations.ts:65` / `:91` 订正为实测的 `:70`（定义）/ `:96`（内部组合）。
+
+### 回退方法
+
+`git revert <本轮返修提交>`。本轮不触碰任何用户仓库、不写目标仓缓存、不改客户端配置；`tests/regression/baseline/*.json` 与 `tests/regression/manifest.json` 零改动。
 
 ---
 
