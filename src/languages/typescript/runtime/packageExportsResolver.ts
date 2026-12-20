@@ -6,6 +6,16 @@ import { createWorkspacePath } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
 /**
+ * One statically resolvable public exports key. The subpath IS the importable logical
+ * scope (plan slice 29.4): two keys pointing at the same file are two distinct protected
+ * entries, and the key set — not the file set — is what the baseline freezes.
+ */
+export interface PackageSubpathEntry {
+  readonly subpath: string;
+  readonly file: WorkspacePath;
+}
+
+/**
  * Result of a purely static, zero-execution read of the project's `package.json`
  * `exports` field. Anything that cannot be mapped to a TypeScript source file inside
  * the project is reported as a limitation instead of being silently dropped.
@@ -13,8 +23,10 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 export interface PackageExportsResolution {
   /** `true` when the project declares an `exports` field (even an unresolvable one). */
   readonly declared: boolean;
-  /** Statically determinable entry source files, deduplicated and sorted. */
+  /** Statically determinable entry source files, deduplicated and sorted (locating info). */
   readonly entryFiles: readonly WorkspacePath[];
+  /** One entry per resolvable public exports key, sorted by subpath (logical scope). */
+  readonly subpathEntries: readonly PackageSubpathEntry[];
   /** Reasons the mapping could not be fully determined. Non-empty ⇒ explicit entries required. */
   readonly limitations: readonly string[];
   /** Stable fingerprint of the raw build-condition declaration. */
@@ -34,7 +46,13 @@ function emptyResolution(
   limitations: readonly string[],
   fingerprint: string,
 ): PackageExportsResolution {
-  return { declared, entryFiles: [], limitations, buildConditionFingerprint: fingerprint };
+  return {
+    declared,
+    entryFiles: [],
+    subpathEntries: [],
+    limitations,
+    buildConditionFingerprint: fingerprint,
+  };
 }
 
 interface LeafCollection {
@@ -116,9 +134,75 @@ function readPackageJson(
   }
 }
 
+interface SubpathLeaves {
+  readonly subpath: string;
+  readonly leaves: LeafCollection;
+}
+
+function leavesOf(node: unknown): LeafCollection {
+  const leaves: LeafCollection = { targets: [], wildcards: [] };
+  collectStringLeaves(node, leaves);
+  return leaves;
+}
+
 /**
- * Reads `package.json` and resolves the statically determinable entry source files.
- * `existsInProject` keeps this module free of any project-runtime dependency.
+ * Groups the `exports` declaration by public subpath key. String/array sugar and bare
+ * condition objects both mean the single "." subpath. Mixing subpath keys with condition
+ * keys is invalid for Node.js and reported separately instead of being guessed.
+ */
+function collectSubpathLeaves(exportsValue: unknown): {
+  readonly entries: readonly SubpathLeaves[];
+  readonly mixedKeys: boolean;
+} {
+  if (typeof exportsValue === "object" && exportsValue !== null && !Array.isArray(exportsValue)) {
+    const record = exportsValue as { readonly [key: string]: unknown };
+    const keys = Object.keys(record);
+    const subpathKeys = keys.filter((key) => key.startsWith(".")).sort();
+    if (subpathKeys.length > 0) {
+      return {
+        entries: subpathKeys.map((key) => ({ subpath: key, leaves: leavesOf(record[key]) })),
+        mixedKeys: subpathKeys.length !== keys.length,
+      };
+    }
+  }
+  return { entries: [{ subpath: ".", leaves: leavesOf(exportsValue) }], mixedKeys: false };
+}
+
+/** Resolves one key's string leaves to project source files; every refusal is a limitation. */
+function resolveKeyFiles(params: {
+  readonly leaves: LeafCollection;
+  readonly projectRootPath: ProjectRootPath;
+  readonly existsInProject: (candidate: WorkspacePath) => boolean;
+  readonly limitations: string[];
+}): readonly WorkspacePath[] {
+  for (const wildcard of params.leaves.wildcards) {
+    params.limitations.push(`package.json exports uses a wildcard mapping '${wildcard}' that cannot be statically resolved.`);
+  }
+  const { sourceTargets, indeterminate } = classifyTargets(params.leaves.targets);
+  for (const target of indeterminate) {
+    params.limitations.push(`package.json exports maps to '${target}', which is not a TypeScript source file inside the project.`);
+  }
+  const resolved: WorkspacePath[] = [];
+  const prefix = params.projectRootPath === "." ? "" : `${params.projectRootPath}/`;
+  for (const target of sourceTargets) {
+    const parsed = createWorkspacePath(`${prefix}${target.slice(2)}`);
+    if (!parsed.ok) {
+      params.limitations.push(`package.json exports target '${target}' is not a valid workspace path.`);
+      continue;
+    }
+    if (!params.existsInProject(parsed.value)) {
+      params.limitations.push(`package.json exports target '${target}' is not part of the TypeScript project.`);
+      continue;
+    }
+    resolved.push(parsed.value);
+  }
+  return [...new Set(resolved)];
+}
+
+/**
+ * Reads `package.json` and resolves every statically determinable public exports key to
+ * exactly one project source file. `existsInProject` keeps this module free of any
+ * project-runtime dependency.
  */
 export function resolvePackageExportEntries(input: {
   readonly boundary: WorkspaceBoundary;
@@ -146,40 +230,43 @@ export function resolvePackageExportEntries(input: {
     return emptyResolution(false, [], fingerprintRaw(null));
   }
 
-  const leaves: LeafCollection = { targets: [], wildcards: [] };
-  collectStringLeaves(exportsValue, leaves);
-  const { sourceTargets, indeterminate } = classifyTargets(leaves.targets);
-
+  const { entries: subpathLeaves, mixedKeys } = collectSubpathLeaves(exportsValue);
   const limitations: string[] = [];
-  for (const wildcard of leaves.wildcards) {
-    limitations.push(`package.json exports uses a wildcard mapping '${wildcard}' that cannot be statically resolved.`);
+  if (mixedKeys) {
+    limitations.push("package.json exports mixes subpath keys with condition keys, which Node.js rejects; the mapping cannot be statically resolved.");
   }
-  for (const target of indeterminate) {
-    limitations.push(`package.json exports maps to '${target}', which is not a TypeScript source file inside the project.`);
-  }
-
-  const resolved: WorkspacePath[] = [];
-  const prefix = input.projectRootPath === "." ? "" : `${input.projectRootPath}/`;
-  for (const target of sourceTargets) {
-    const parsed = createWorkspacePath(`${prefix}${target.slice(2)}`);
-    if (!parsed.ok) {
-      limitations.push(`package.json exports target '${target}' is not a valid workspace path.`);
+  const subpathEntries: PackageSubpathEntry[] = [];
+  for (const { subpath, leaves } of subpathLeaves) {
+    const files = resolveKeyFiles({
+      leaves,
+      projectRootPath: input.projectRootPath,
+      existsInProject: input.existsInProject,
+      limitations,
+    });
+    const [file, ...rest] = files;
+    if (file === undefined) {
+      if (leaves.targets.length === 0 && leaves.wildcards.length === 0) {
+        limitations.push(`package.json exports key '${subpath}' declares no target.`);
+      }
       continue;
     }
-    if (!input.existsInProject(parsed.value)) {
-      limitations.push(`package.json exports target '${target}' is not part of the TypeScript project.`);
+    if (rest.length > 0) {
+      limitations.push(`package.json exports key '${subpath}' maps to multiple TypeScript source files (${files.join(", ")}); the build-conditional target cannot be statically determined.`);
       continue;
     }
-    resolved.push(parsed.value);
+    subpathEntries.push({ subpath, file });
   }
 
-  const unique = [...new Set(resolved)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-  if (unique.length === 0 && limitations.length === 0) {
+  const entryFiles = [...new Set(subpathEntries.map((entry) => entry.file))].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  if (subpathEntries.length === 0 && limitations.length === 0) {
     limitations.push("package.json exports declares no statically resolvable TypeScript source entry.");
   }
   return {
     declared: true,
-    entryFiles: unique,
+    entryFiles,
+    subpathEntries,
     limitations,
     buildConditionFingerprint: fingerprintRaw(exportsValue),
   };

@@ -59,7 +59,7 @@ async function captureIndexExports(
     const snapshot = await opened.value.capturePublicApi();
     expect(snapshot.ok, JSON.stringify(snapshot)).toBe(true);
     if (!snapshot.ok) throw new Error("unreachable");
-    expect(snapshot.value.identityVersion).toBe("ts-identity-1.0");
+    expect(snapshot.value.identityVersion).toBe("ts-identity-1.1");
     return new Map(snapshot.value.exports.map((entry) => [entry.name, entry]));
   } finally {
     await opened.value.dispose();

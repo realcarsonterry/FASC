@@ -52,6 +52,9 @@ export interface ApiCoverage {
  * re-captured inside the baseline scope so deleting an entry or shrinking `exports` can never
  * silently approve itself. `entryFiles` is locating information only — the logical scope is
  * `logicalEntries`, and new source files inside an already protected scope stay comparable.
+ * For TypeScript with a declared `package.json` exports map, each resolvable public subpath
+ * KEY is one logical entry (two keys pointing at the same file are two protected entries,
+ * plan slice 29.4); without exports keys the file-derived public subpath is the fallback.
  */
 export interface ResolvedApiScope {
   readonly projectId: ProjectUnitId;

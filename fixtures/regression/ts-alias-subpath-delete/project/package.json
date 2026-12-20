@@ -1,0 +1,1 @@
+{"name":"fasc-regression-ts-alias-subpath","version":"1.0.0","private":true,"type":"module","exports":{".":"./src/index.ts","./alias":"./src/index.ts"}}

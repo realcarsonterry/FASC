@@ -29,6 +29,8 @@ const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
 export interface TsResolvedEntryFile {
   readonly workspacePath: WorkspacePath;
   readonly sourceFile: SourceFile;
+  /** Importable logical scope: the exports subpath key when declared, else the file-derived subpath. */
+  readonly logicalEntry: string;
 }
 
 export interface TsEntryResolution {
@@ -40,10 +42,12 @@ export interface TsEntryResolution {
 }
 
 /**
- * Logical public subpath of an entry file (plan slice 29.4). The subpath is the importable
- * specifier a consumer writes after the package name; an index file resolves to its
- * containing directory so `src/index.ts` and a moved declaration inside the same scope keep
- * one stable scope id. Never part of the locating information.
+ * File-derived public subpath fallback (plan slice 29.4). Used ONLY when no `package.json`
+ * exports key declares the file (index candidates, explicit entries, all-exports): an index
+ * file resolves to its containing directory so a moved declaration inside the same scope
+ * keeps one stable scope id. When exports declares the file, the importable specifier is the
+ * exports KEY itself — resolved per key in `resolveDeclaredEntries`, never derived from the
+ * file — and this function is not the identity source. Never part of the locating information.
  */
 export function resolveTsPublicSubpath(
   entryPath: WorkspacePath,
@@ -85,13 +89,15 @@ function tsconfigDirectoryPrefix(managedProject: ManagedTsProject): string {
 function toEntry(
   managedProject: ManagedTsProject,
   path: WorkspacePath,
+  logicalEntry: string,
 ): TsResolvedEntryFile | null {
   const sourceFile = managedProject.getSourceFile(path);
-  return sourceFile === null ? null : { workspacePath: path, sourceFile };
+  return sourceFile === null ? null : { workspacePath: path, sourceFile, logicalEntry };
 }
 
 function resolveIndexCandidates(
   managedProject: ManagedTsProject,
+  projectRootPath: ProjectRootPath,
 ): readonly TsResolvedEntryFile[] {
   const prefix = tsconfigDirectoryPrefix(managedProject);
   const found: TsResolvedEntryFile[] = [];
@@ -100,7 +106,8 @@ function resolveIndexCandidates(
     if (!parsed.ok) {
       continue;
     }
-    const entry = toEntry(managedProject, parsed.value);
+    const logicalEntry = resolveTsPublicSubpath(parsed.value, projectRootPath);
+    const entry = toEntry(managedProject, parsed.value, logicalEntry);
     if (entry !== null) {
       found.push(entry);
       break;
@@ -111,12 +118,17 @@ function resolveIndexCandidates(
 
 function resolveAllModuleEntries(
   managedProject: ManagedTsProject,
+  projectRootPath: ProjectRootPath,
 ): readonly TsResolvedEntryFile[] {
   return managedProject
     .getWorkspaceSourceFiles()
     .filter((file) => !TEST_DIRECTORY_PATTERN.test(file.workspacePath))
     .filter((file) => !TEST_FILE_PATTERN.test(file.workspacePath))
-    .map((file) => ({ workspacePath: file.workspacePath, sourceFile: file.sourceFile }));
+    .map((file) => ({
+      workspacePath: file.workspacePath,
+      sourceFile: file.sourceFile,
+      logicalEntry: resolveTsPublicSubpath(file.workspacePath, projectRootPath),
+    }));
 }
 
 function resolveExplicitEntries(params: {
@@ -149,7 +161,8 @@ function resolveExplicitEntries(params: {
         ),
       );
     }
-    const entry = toEntry(params.managedProject, entryPath);
+    const logicalEntry = resolveTsPublicSubpath(entryPath, params.projectRootPath);
+    const entry = toEntry(params.managedProject, entryPath, logicalEntry);
     if (entry === null) {
       return err(
         portError(
@@ -168,15 +181,25 @@ function resolveExplicitEntries(params: {
   return ok(resolved);
 }
 
+/**
+ * Dedups by LOGICAL entry, never by file: two exports keys pointing at the same file are
+ * two distinct protected entries (plan slice 29.4). Package keys win over the file-derived
+ * index fallback because the key is the importable specifier when exports is declared.
+ */
 function mergeEntries(
   left: readonly TsResolvedEntryFile[],
   right: readonly TsResolvedEntryFile[],
 ): readonly TsResolvedEntryFile[] {
-  const byPath = new Map<WorkspacePath, TsResolvedEntryFile>();
+  const byLogical = new Map<string, TsResolvedEntryFile>();
   for (const entry of [...left, ...right]) {
-    byPath.set(entry.workspacePath, entry);
+    if (!byLogical.has(entry.logicalEntry)) {
+      byLogical.set(entry.logicalEntry, entry);
+    }
   }
-  return [...byPath.values()].sort((a, b) => compareWorkspacePaths(a.workspacePath, b.workspacePath));
+  return [...byLogical.values()].sort((a, b) => {
+    const logical = a.logicalEntry < b.logicalEntry ? -1 : a.logicalEntry > b.logicalEntry ? 1 : 0;
+    return logical !== 0 ? logical : compareWorkspacePaths(a.workspacePath, b.workspacePath);
+  });
 }
 
 function resolveDeclaredEntries(params: {
@@ -192,8 +215,8 @@ function resolveDeclaredEntries(params: {
     existsInProject: (candidate) => params.managedProject.getSourceFile(candidate) !== null,
   });
   const packageEntries: TsResolvedEntryFile[] = [];
-  for (const path of packageExports.entryFiles) {
-    const entry = toEntry(params.managedProject, path);
+  for (const subpathEntry of packageExports.subpathEntries) {
+    const entry = toEntry(params.managedProject, subpathEntry.file, subpathEntry.subpath);
     if (entry !== null) {
       packageEntries.push(entry);
     }
@@ -211,8 +234,14 @@ function resolveDeclaredEntries(params: {
     );
   }
 
-  const indexEntries = params.mode === "auto" ? resolveIndexCandidates(params.managedProject) : [];
-  const entries = mergeEntries(indexEntries, packageEntries);
+  // When exports declares a file, its key is the importable specifier; the file-derived
+  // index fallback only adds files no exports key covers (exports encapsulation).
+  const packageFiles = new Set(packageEntries.map((entry) => entry.workspacePath));
+  const indexEntries = params.mode === "auto"
+    ? resolveIndexCandidates(params.managedProject, params.projectRootPath)
+        .filter((entry) => !packageFiles.has(entry.workspacePath))
+    : [];
+  const entries = mergeEntries(packageEntries, indexEntries);
   if (entries.length === 0) {
     return err(
       portError(
@@ -229,9 +258,7 @@ function resolveDeclaredEntries(params: {
   return ok({
     mode: params.mode,
     entries,
-    logicalEntries: entries.map((entry) =>
-      resolveTsPublicSubpath(entry.workspacePath, params.projectRootPath),
-    ),
+    logicalEntries: entries.map((entry) => entry.logicalEntry),
     limitations: [],
     buildConditionFingerprint: packageExports.buildConditionFingerprint,
   });
@@ -269,15 +296,13 @@ function resolveByRequest(params: {
     return ok({
       mode: "explicit-entries",
       entries: entries.value,
-      logicalEntries: entries.value.map((entry) =>
-        resolveTsPublicSubpath(entry.workspacePath, params.projectRootPath),
-      ),
+      logicalEntries: entries.value.map((entry) => entry.logicalEntry),
       limitations: [],
       buildConditionFingerprint: "explicit-entries",
     });
   }
   if (request.mode === "all-exports") {
-    const entries = resolveAllModuleEntries(params.managedProject);
+    const entries = resolveAllModuleEntries(params.managedProject, params.projectRootPath);
     if (entries.length === 0) {
       return err(
         portError(
@@ -291,9 +316,7 @@ function resolveByRequest(params: {
     return ok({
       mode: "all-exports",
       entries,
-      logicalEntries: entries.map((entry) =>
-        resolveTsPublicSubpath(entry.workspacePath, params.projectRootPath),
-      ),
+      logicalEntries: entries.map((entry) => entry.logicalEntry),
       limitations: [],
       buildConditionFingerprint: "all-exports",
     });

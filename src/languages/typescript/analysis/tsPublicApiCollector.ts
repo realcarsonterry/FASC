@@ -14,6 +14,7 @@ import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../../shared
 import { ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { ManagedTsProject } from "../runtime/managedTsProject.js";
 import {
   resolveTsPublicApiEntries,
@@ -26,10 +27,12 @@ export { resolveTsPublicSubpath };
 
 /**
  * Frozen version of the TypeScript identity + comparison-representation rules.
- * Bump it whenever `resolveTsPublicSubpath` or `tsTypeCanonicalizer` changes
+ * Bump it whenever the logical-scope derivation or `tsTypeCanonicalizer` changes
  * meaning; snapshots produced under different versions are never comparable.
+ * 1.1 (R2-01): scopeId is the importable exports KEY when package.json declares one,
+ * so same-file alias subpaths are distinct protected identities (plan slice 29.4).
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.0";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.1";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
@@ -183,23 +186,21 @@ export function captureTsPublicApiSnapshot(
   const scopeIds: string[] = [];
   const coveredFiles = new Set<WorkspacePath>();
   for (const entry of resolution.entries) {
-    scopeIds.push(resolveTsPublicSubpath(entry.workspacePath, projectRootPath));
+    scopeIds.push(entry.logicalEntry);
     if (entry.sourceFile.isFromExternalLibrary()) {
       continue;
     }
-    const captured = captureEntryExports(
-      managedProject,
-      entry,
-      resolveTsPublicSubpath(entry.workspacePath, projectRootPath),
-      projectId,
-    );
+    const captured = captureEntryExports(managedProject, entry, entry.logicalEntry, projectId);
     exports.push(...captured.entries);
     for (const path of captured.declaringFiles) {
       coveredFiles.add(path);
     }
   }
 
-  const entryFiles: readonly WorkspacePath[] = resolution.entries.map((entry) => entry.workspacePath);
+  // Locating info lists each physical file once, even when several exports keys share it.
+  const entryFiles: readonly WorkspacePath[] = [
+    ...new Set(resolution.entries.map((entry) => entry.workspacePath)),
+  ].sort(compareWorkspacePaths);
   const scope = buildResolvedScope({
     projectId,
     resolution,

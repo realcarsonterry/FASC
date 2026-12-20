@@ -123,7 +123,8 @@ export function detectPublicApiImpact(input: {
     input.publicApiEntryFiles,
     input.publicApiScope,
   );
-  const affected: WorkspacePath[] = [];
+  // One file may appear under several exports keys; report each affected file once.
+  const affected = new Set<WorkspacePath>();
   const oldName = candidate.indexedSymbol.name;
 
   for (const entry of entries) {
@@ -138,14 +139,14 @@ export function detectPublicApiImpact(input: {
       doesEntryReExportViaStar(managedProject, entry.sourceFile, candidate.sourcePath, new Set());
 
     if (entryAffected) {
-      affected.push(entry.workspacePath);
+      affected.add(entry.workspacePath);
     }
   }
 
-  affected.sort(compareWorkspacePaths);
+  const affectedFiles = [...affected].sort(compareWorkspacePaths);
   return {
-    affectsPublicApi: affected.length > 0,
-    publicApiEntryFilesAffected: affected,
+    affectsPublicApi: affectedFiles.length > 0,
+    publicApiEntryFilesAffected: affectedFiles,
     scopeUnresolvedReason: unresolvedReason,
   };
 }

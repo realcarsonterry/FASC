@@ -272,6 +272,49 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     expect(removed.error.message).toContain("src/lib.ts");
   });
 
+  it("protects same-file alias exports keys as distinct logical entries and refuses alias deletion inside the frozen scope (R2-01)", async () => {
+    const pkg = (exports: Record<string, string>) =>
+      JSON.stringify({ name: "alias-lib", version: "1.0.0", private: true, type: "module", exports });
+    const root = createTempWorkspace("refact-alias-subpath-", {
+      "package.json": pkg({ ".": "./src/index.ts", "./alias": "./src/index.ts" }),
+      "src/index.ts": "export function alpha(): number { return 1; }\n",
+    });
+
+    // (a) Two resolvable keys pointing at the SAME file are two distinct logical entries.
+    const baseline = await capturePublicApi({ targetPath: root });
+    expect(baseline.ok).toBe(true);
+    if (!baseline.ok) return;
+    expect(baseline.value.scope.logicalEntries).toEqual([".", "./alias"]);
+    expect(
+      baseline.value.exports.map((entry) => `${entry.identity.scopeId}::${entry.identity.qualifiedName}`),
+    ).toEqual([".::alpha", "./alias::alpha"]);
+    expect(baseline.value.scope.entryFiles).toEqual(["src/index.ts"]);
+
+    // (b) Deleting the './alias' key inside the frozen baseline scope fails closed.
+    fs.writeFileSync(path.join(root, "package.json"), pkg({ ".": "./src/index.ts" }));
+    const shrunk = await capturePublicApi({ targetPath: root }, { frozenScope: baseline.value.scope });
+    expect(shrunk.ok).toBe(false);
+    if (shrunk.ok) return;
+    expect(shrunk.error.code).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+    expect(shrunk.error.message).toContain("./alias");
+
+    // (c) Moving the declaration behind UNCHANGED keys keeps identities stable and comparable.
+    fs.writeFileSync(path.join(root, "package.json"), pkg({ ".": "./src/moved.ts", "./alias": "./src/moved.ts" }));
+    fs.writeFileSync(path.join(root, "src/moved.ts"), "export function alpha(): number { return 1; }\n");
+    fs.rmSync(path.join(root, "src/index.ts"));
+    const moved = await capturePublicApi({ targetPath: root }, { frozenScope: baseline.value.scope });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.value.scope.logicalEntries).toEqual([".", "./alias"]);
+    expect(
+      moved.value.exports.map((entry) => `${entry.identity.scopeId}::${entry.identity.qualifiedName}`),
+    ).toEqual([".::alpha", "./alias::alpha"]);
+    expect(moved.value.scopeFingerprint).toBe(baseline.value.scopeFingerprint);
+    expect(
+      moved.value.exports.map((entry) => entry.comparisonSignature),
+    ).toEqual(baseline.value.exports.map((entry) => entry.comparisonSignature));
+  });
+
   it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
     const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);

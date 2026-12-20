@@ -314,7 +314,7 @@ describe("language port contract (frozen capability, error-code, and snapshot su
 
     expect(Object.keys(snapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
     expect(snapshot.schemaVersion).toBe("3.0");
-    expect(snapshot.identityVersion).toBe("ts-identity-1.0");
+    expect(snapshot.identityVersion).toBe("ts-identity-1.1");
     expect(snapshot.scopeFingerprint.length).toBeGreaterThan(0);
     expect(snapshot.languageId).toBe("typescript");
     expect(Object.keys(snapshot.scope).sort()).toEqual([...FROZEN_SCOPE_KEYS].sort());

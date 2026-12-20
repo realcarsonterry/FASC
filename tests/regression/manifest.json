@@ -992,6 +992,95 @@
       "notes": [
         "Same NodeNext `.js` -> `.ts` specifier form with only the value import; exactly one runtime edge must be produced."
       ]
+    },
+    {
+      "caseId": "ts-alias-subpath-delete",
+      "role": "promoted",
+      "pairCaseId": "ts-alias-subpath-delete-control",
+      "scenario": "同一文件的多公开子路径别名：候选删除 './alias' exports 键时必须在冻结基线范围内阻断，禁止零差异静默提交（R2-01）",
+      "originalBenchmarkId": "R2-01",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-alias-subpath-delete/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          { "kind": "replace_full", "path": "package.json", "content": "{\"name\":\"fasc-regression-ts-alias-subpath\",\"version\":\"1.0.0\",\"private\":true,\"type\":\"module\",\"exports\":{\".\":\"./src/index.ts\"}}\n" }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "rolled_back",
+        "reasonCode": "VERIFICATION_BLOCKED",
+        "decision": "blocked",
+        "gateStatuses": { "typecheck": "passed", "public_api": "failed" },
+        "publicApi": {
+          "status": "failed",
+          "reasonCode": "BREAKING_PUBLIC_API_CHANGE",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 2
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-alias-subpath-delete\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
+      "notes": [
+        "R2-01: baseline package.json exports maps '.' AND './alias' to the SAME src/index.ts. The file-derived logical scope collapsed both keys into one './src' entry, so deleting the './alias' public subpath produced a zero diff and COMMITTED.",
+        "Contract: FASC-M28-M34-PLAN.md M29 slice 29.4 ('TS 按公开子路径和导出别名标识，同一声明的多个公开入口分别保护') and decision table line 124 ('候选删除入口、改变导出映射或缩小范围 → 在基线范围内判删除或阻断，禁止重新探测后静默缩小'); ARCHITECTURE.md §3.3 (scopeId is the importable logical scope, locating info never participates in identity).",
+        "R2-01 fix pinned here: each resolvable exports key is a distinct frozen logical entry (identity version ts-identity-1.1); the candidate re-captured inside the frozen scope loses './alias' and fails closed with PUBLIC_API_SCOPE_ENTRY_REMOVED -> required public_api gate failed/BREAKING_PUBLIC_API_CHANGE -> rolled_back. The gate report carries an empty diff because the refusal happens at candidate capture, before indexing — the blocking reason is the scope-removal summary.",
+        "Frozen baseline tests/regression/baseline/ts-alias-subpath-delete.json was recorded against the PRE-FIX build (committed, zero diff) and stays byte-identical as historical evidence of the hole; this promoted expectation is the honest post-fix observation.",
+        "The companion control ts-alias-subpath-delete-control pins criterion (c): moving the declaration behind UNCHANGED keys still commits with stable identities."
+      ]
+    },
+    {
+      "caseId": "ts-alias-subpath-delete-control",
+      "role": "control",
+      "pairCaseId": "ts-alias-subpath-delete",
+      "scenario": "反例：公开 exports 键不变、目标文件搬迁（同一声明换文件）必须保持身份稳定并正常提交（R2-01  criterion c）",
+      "originalBenchmarkId": "R2-01",
+      "faultClassification": "not_a_defect",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
+      "fixtureDir": "fixtures/regression/ts-alias-subpath-delete/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "operations": [
+          { "kind": "create", "path": "src/moved.ts", "content": "export function alpha(): number { return 1; }\n" },
+          { "kind": "replace_full", "path": "package.json", "content": "{\"name\":\"fasc-regression-ts-alias-subpath\",\"version\":\"1.0.0\",\"private\":true,\"type\":\"module\",\"exports\":{\".\":\"./src/moved.ts\",\"./alias\":\"./src/moved.ts\"}}\n" },
+          { "kind": "replace_full", "path": "src/index.ts", "content": "export {};\n" }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "planChangedLines": 5
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-alias-subpath-delete-control\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
+      "notes": [
+        "Anti-misdiagnosis control for R2-01: the key set is unchanged ('.' and './alias'), only the target file moves from src/index.ts to src/moved.ts (the old index stays as an empty stub because refactor mode forbids file deletes). Because scopeId is key-derived (ARCHITECTURE.md §3.3: locating info entryFile/reExportSource NEVER participates in identity), both identities stay '.::alpha' and './alias::alpha', the diff is zero and the transaction commits.",
+        "A file-derived scopeId would wrongly report PUBLIC_API_SCOPE_ENTRY_REMOVED here; this control proves the fix did not over-block legitimate same-API file moves (plan M29 goal: '允许同一逻辑 API 换文件，同时拦截受保护契约消失')."
+      ]
     }
   ]
 }
