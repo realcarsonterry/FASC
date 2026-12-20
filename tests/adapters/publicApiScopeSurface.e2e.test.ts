@@ -1,0 +1,465 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { runCli } from "../../src/adapters/cli/runCli.js";
+import { createMcpServerInstance } from "../../src/adapters/mcp/index.js";
+import { createApplication } from "../../src/composition/createApplication.js";
+import type { Application } from "../../src/composition/createApplication.js";
+import { computeContentFingerprint } from "../../src/platform/fs/atomicWrite.js";
+
+/**
+ * D-01 callable-surface proof: every scope parameter suggested by the gate contract
+ * (`--public-api-mode`, `--entry-files`, MCP `publicApiMode` / `entryFiles`) must actually
+ * resolve from the real CLI / MCP entries, and every conflicting / out-of-bounds /
+ * cross-project / empty-array value must be rejected before any write.
+ */
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(THIS_DIR, "../..");
+const DEEP_FIXTURE_REL = "fixtures/regression/ts-deep-export-delete/project";
+const DEEP_EXPORT_NAMES = ["src/deep/beta.ts::beta", "src/deep/beta.ts::gamma"];
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function runGit(cwd: string, args: readonly string[]): string {
+  return execFileSync("git", [...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+function initRepo(repoDir: string): void {
+  runGit(repoDir, ["init", "-b", "main"]);
+  runGit(repoDir, ["config", "core.autocrlf", "false"]);
+  runGit(repoDir, ["config", "user.name", "Fasc Scope Surface"]);
+  runGit(repoDir, ["config", "user.email", "scope-surface@fasc.local"]);
+  runGit(repoDir, ["add", "."]);
+  runGit(repoDir, ["commit", "-m", "chore: scope surface fixture"]);
+}
+
+interface Fixture {
+  readonly repoDir: string;
+  readonly patchDir: string;
+  readonly app: Application;
+  readonly initialSha: string;
+}
+
+function createFixtureFrom(relFixtureDir: string): Fixture {
+  const outer = makeTempDir("fasc-scope-surface-");
+  const repoDir = path.join(outer, "repo");
+  const patchDir = path.join(outer, "patches");
+  fs.cpSync(path.join(REPO_ROOT, relFixtureDir), repoDir, { recursive: true });
+  fs.mkdirSync(patchDir, { recursive: true });
+  // The default CLI/MCP policy requires project_tests; give our OWN fixture a trivial
+  // passing smoke test so an explicitly authorized (--allow-exec) transaction can commit.
+  const pkgPath = path.join(repoDir, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as Record<string, unknown>;
+  pkg["scripts"] = { test: "node --test tests/smoke.test.mjs" };
+  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+  fs.mkdirSync(path.join(repoDir, "tests"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repoDir, "tests", "smoke.test.mjs"),
+    'import { test } from "node:test";\ntest("smoke", () => {});\n',
+    "utf8",
+  );
+  initRepo(repoDir);
+  const app = createApplication({
+    storageMode: "file",
+    stateRoot: path.join(outer, "state"),
+    sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+  });
+  return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+}
+
+const TS_PROJECT_FILES: Readonly<Record<string, string>> = {
+  "package.json": JSON.stringify({ name: "scope-surface-pkg", version: "1.0.0", private: true, type: "module" }),
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: {
+      target: "ES2022",
+      module: "NodeNext",
+      moduleResolution: "NodeNext",
+      allowImportingTsExtensions: true,
+      strict: true,
+      noEmit: true,
+    },
+    include: ["src/**/*.ts"],
+  }),
+  "src/index.ts": "export const root = 1;\n",
+};
+
+function writeProjectFiles(repoDir: string, prefix: string, extra: Readonly<Record<string, string>>): void {
+  for (const [rel, content] of Object.entries({ ...TS_PROJECT_FILES, ...extra })) {
+    const abs = path.join(repoDir, prefix, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content, "utf8");
+  }
+}
+
+/** Two sibling TS projects so an entry file can genuinely cross a project boundary. */
+function createCrossProjectFixture(): Fixture {
+  const outer = makeTempDir("fasc-scope-cross-");
+  const repoDir = path.join(outer, "repo");
+  const patchDir = path.join(outer, "patches");
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.mkdirSync(patchDir, { recursive: true });
+  writeProjectFiles(repoDir, "a", { "src/deep/beta.ts": "export const beta = 2;\nexport const gamma = 3;\n" });
+  writeProjectFiles(repoDir, "b", {});
+  initRepo(repoDir);
+  const app = createApplication({
+    storageMode: "file",
+    stateRoot: path.join(outer, "state"),
+    sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+  });
+  return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+}
+
+function writeDeepDeletePatch(fixture: Fixture, targetPath: string): string {
+  const existing = fs.readFileSync(path.join(fixture.repoDir, targetPath), "utf8");
+  const target = path.join(fixture.patchDir, "deep-delete.json");
+  fs.writeFileSync(
+    target,
+    `${JSON.stringify(
+      {
+        mode: "refactor",
+        intent: "general_refactor",
+        operations: [
+          {
+            kind: "replace_full",
+            path: targetPath,
+            expectedBeforeFingerprint: computeContentFingerprint(existing),
+            content: "export {};\n",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  return target;
+}
+
+interface CliRun {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function runCliCapture(app: Application, argv: readonly string[]): Promise<CliRun> {
+  let stdout = "";
+  let stderr = "";
+  const exitCode = await runCli(["node", "fasc", ...argv], app, {
+    writeStdout: (text) => {
+      stdout += text;
+    },
+    writeStderr: (text) => {
+      stderr += text;
+    },
+  });
+  return { exitCode, stdout, stderr };
+}
+
+interface PublicApiGateShape {
+  readonly gateId: string;
+  readonly status: string;
+  readonly reasonCode: string;
+  readonly warnings: readonly string[];
+  readonly details: {
+    readonly kind: string;
+    readonly removed?: readonly { readonly entryFile: string; readonly name: string }[];
+    readonly uncoveredExports?: readonly string[];
+  };
+}
+
+interface OutcomeShape {
+  readonly status: string;
+  readonly reason?: { readonly code: string; readonly message: string };
+  readonly gateReport?: { readonly gates: readonly PublicApiGateShape[] } | null;
+}
+
+function publicApiGate(outcome: OutcomeShape): PublicApiGateShape {
+  const gate = outcome.gateReport?.gates.find((item) => item.gateId === "public_api");
+  if (gate === undefined) {
+    throw new Error(`outcome ${outcome.status} carries no public_api gate report`);
+  }
+  return gate;
+}
+
+function removedKeys(gate: PublicApiGateShape): readonly string[] {
+  return (gate.details.removed ?? []).map((entry) => `${entry.entryFile}::${entry.name}`).sort();
+}
+
+function expectRepoUntouched(fixture: Fixture): void {
+  expect(runGit(fixture.repoDir, ["status", "--porcelain"])).toBe("");
+  expect(runGit(fixture.repoDir, ["rev-parse", "HEAD"])).toBe(fixture.initialSha);
+}
+
+function extractText(result: unknown): string {
+  const content = (result as { readonly content?: unknown }).content as
+    | readonly { readonly type: string; readonly text?: string }[]
+    | undefined;
+  return content?.[0]?.text ?? "";
+}
+
+async function withMcpClient<T>(app: Application, run: (client: Client) => Promise<T>): Promise<T> {
+  const handle = createMcpServerInstance(app, { maxCacheEntries: 8 });
+  const client = new Client({ name: "scope-surface-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([handle.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    return await run(client);
+  } finally {
+    await client.close();
+    await handle.shutdown();
+  }
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("Public API scope parameters are callable from the real CLI and MCP entries (D-01)", () => {
+  it("CLI --public-api-mode all-exports blocks the deep-export deletion end-to-end", async () => {
+    const fixture = createFixtureFrom(DEEP_FIXTURE_REL);
+    try {
+      const patchFile = writeDeepDeletePatch(fixture, "src/deep/beta.ts");
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "all-exports",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.status).toBe("failed");
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(removedKeys(gate)).toEqual(DEEP_EXPORT_NAMES);
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI default auto commits the deep deletion but explicitly discloses the uncovered exports", async () => {
+    const fixture = createFixtureFrom(DEEP_FIXTURE_REL);
+    try {
+      const patchFile = writeDeepDeletePatch(fixture, "src/deep/beta.ts");
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(0);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("committed");
+      const gate = publicApiGate(outcome);
+      expect(gate.status).toBe("passed");
+      expect([...(gate.details.uncoveredExports ?? [])].sort()).toEqual(DEEP_EXPORT_NAMES);
+      const disclosure = gate.warnings.join("\n");
+      expect(disclosure).toContain("NOT covered by this gate");
+      expect(disclosure).toContain("did NOT verify their removal");
+      expect(disclosure).toContain("--public-api-mode all-exports");
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI --public-api-mode explicit-entries --entry-files protects the deep module", async () => {
+    const fixture = createFixtureFrom(DEEP_FIXTURE_REL);
+    try {
+      const patchFile = writeDeepDeletePatch(fixture, "src/deep/beta.ts");
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "explicit-entries",
+        "--entry-files", "src/deep/beta.ts",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(removedKeys(gate)).toEqual(DEEP_EXPORT_NAMES);
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI rejects conflicting, unknown, entry-less and out-of-bounds scope values with zero writes", async () => {
+    const fixture = createFixtureFrom(DEEP_FIXTURE_REL);
+    try {
+      const patchFile = writeDeepDeletePatch(fixture, "src/deep/beta.ts");
+      const base = ["refactor", "patch", fixture.repoDir, "--patch-file", patchFile, "--json"];
+
+      const conflict = await runCliCapture(fixture.app, [...base, "--public-api-mode", "all-exports", "--entry-files", "src/index.ts"]);
+      expect(conflict.exitCode).toBe(2);
+      expect(conflict.stderr).toContain("conflicts with --public-api-mode 'all-exports'");
+
+      const unknown = await runCliCapture(fixture.app, [...base, "--public-api-mode", "bogus"]);
+      expect(unknown.exitCode).toBe(2);
+      expect(unknown.stderr).toContain("--public-api-mode must be one of");
+
+      const entryless = await runCliCapture(fixture.app, [...base, "--public-api-mode", "explicit-entries"]);
+      expect(entryless.exitCode).toBe(2);
+      expect(entryless.stderr).toContain("requires at least one --entry-files");
+
+      const escape = await runCliCapture(fixture.app, [...base, "--public-api-mode", "explicit-entries", "--entry-files", "../outside.ts"]);
+      expect(escape.exitCode).toBe(2);
+      expect(escape.stderr).toContain("Invalid entry file '../outside.ts'");
+
+      const missing = await runCliCapture(fixture.app, [...base, "--entry-files", "src/nope.ts"]);
+      expect(missing.exitCode).toBe(1);
+      expect(`${missing.stdout}\n${missing.stderr}`).toContain("PUBLIC_API_ENTRY_NOT_FOUND");
+
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI rejects an entry file that crosses the owning project boundary", async () => {
+    const fixture = createCrossProjectFixture();
+    try {
+      const patchFile = writeDeepDeletePatch(fixture, "a/src/deep/beta.ts");
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "explicit-entries",
+        "--entry-files", "b/src/index.ts",
+        "--json",
+      ]);
+      expect(run.exitCode).not.toBe(0);
+      const combined = `${run.stdout}\n${run.stderr}`;
+      expect(combined).toContain("Cross-project entry files are rejected");
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("MCP publicApiMode all-exports blocks and default auto discloses over the real protocol", async () => {
+    const fixture = createFixtureFrom(DEEP_FIXTURE_REL);
+    try {
+      const existing = fs.readFileSync(path.join(fixture.repoDir, "src/deep/beta.ts"), "utf8");
+      const operations = [
+        {
+          kind: "replace_full",
+          path: "src/deep/beta.ts",
+          expectedBeforeFingerprint: computeContentFingerprint(existing),
+          content: "export {};\n",
+        },
+      ];
+      await withMcpClient(fixture.app, async (client) => {
+        const strict = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { workspacePath: fixture.repoDir, operations, publicApiMode: "all-exports" },
+        });
+        expect(strict.isError).toBe(true);
+        const strictOutcome = JSON.parse(extractText(strict)) as OutcomeShape;
+        expect(strictOutcome.status).toBe("rolled_back");
+        expect(removedKeys(publicApiGate(strictOutcome))).toEqual(DEEP_EXPORT_NAMES);
+        expectRepoUntouched(fixture);
+
+        const auto = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: {
+            workspacePath: fixture.repoDir,
+            operations,
+            allowProjectTestExecution: true,
+            testExecutionReason: "Surface proof: trivial smoke test owned by this fixture.",
+          },
+        });
+        expect(auto.isError).not.toBe(true);
+        const autoOutcome = JSON.parse(extractText(auto)) as OutcomeShape;
+        expect(autoOutcome.status).toBe("committed");
+        const gate = publicApiGate(autoOutcome);
+        expect([...(gate.details.uncoveredExports ?? [])].sort()).toEqual(DEEP_EXPORT_NAMES);
+        expect(gate.warnings.join("\n")).toContain("NOT covered by this gate");
+      });
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("MCP rejects empty entryFiles, mode conflicts, unknown modes, out-of-bounds and cross-project entries", async () => {
+    const fixture = createCrossProjectFixture();
+    try {
+      const existing = fs.readFileSync(path.join(fixture.repoDir, "a/src/deep/beta.ts"), "utf8");
+      const operations = [
+        {
+          kind: "replace_full",
+          path: "a/src/deep/beta.ts",
+          expectedBeforeFingerprint: computeContentFingerprint(existing),
+          content: "export {};\n",
+        },
+      ];
+      const baseArgs = { workspacePath: fixture.repoDir, operations };
+      await withMcpClient(fixture.app, async (client) => {
+        const empty = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, entryFiles: [] },
+        });
+        expect(empty.isError).toBe(true);
+        expect(extractText(empty)).toContain("explicit empty entryFiles array");
+
+        const conflict = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, publicApiMode: "all-exports", entryFiles: ["a/src/index.ts"] },
+        });
+        expect(conflict.isError).toBe(true);
+        expect(extractText(conflict)).toContain("conflicts with publicApiMode 'all-exports'");
+
+        const unknown = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, publicApiMode: "bogus" },
+        });
+        expect(unknown.isError).toBe(true);
+
+        const entryless = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, publicApiMode: "explicit-entries" },
+        });
+        expect(entryless.isError).toBe(true);
+        expect(extractText(entryless)).toContain("requires at least one entryFiles entry");
+
+        const escape = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, publicApiMode: "explicit-entries", entryFiles: ["../outside.ts"] },
+        });
+        expect(escape.isError).toBe(true);
+
+        const crossProject = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: { ...baseArgs, publicApiMode: "explicit-entries", entryFiles: ["b/src/index.ts"] },
+        });
+        expect(crossProject.isError).toBe(true);
+        expect(extractText(crossProject)).toContain("Cross-project entry files are rejected");
+      });
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+});

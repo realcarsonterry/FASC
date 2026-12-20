@@ -2,10 +2,27 @@ import { createEmptyExternalCheckCategorySummary } from "./domain/externalChecks
 import type {
   GateReasonCode,
   GateStatus,
+  PublicApiGateDetails,
   VerificationGateDetails,
   VerificationGateId,
   VerificationGateReport,
 } from "./domain/verificationTypes.js";
+
+/** Declarative fallback for a Public API gate that never captured any snapshot. */
+const PUBLIC_API_FALLBACK_DETAILS: PublicApiGateDetails = {
+  kind: "public_api",
+  mode: "baseline_missing",
+  candidateExportCount: null,
+  scopeMode: null,
+  coverage: null,
+  uncoveredExports: [],
+  added: [],
+  removed: [],
+  changed: [],
+  compilerMismatch: null,
+  incomparableReason: null,
+  incomparableDetail: null,
+};
 
 export function createFallbackDetails(gateId: VerificationGateId): VerificationGateDetails {
   switch (gateId) {
@@ -22,19 +39,7 @@ export function createFallbackDetails(gateId: VerificationGateId): VerificationG
         baselineDisclosed: false,
       };
     case "public_api":
-      return {
-        kind: "public_api",
-        mode: "baseline_missing",
-        candidateExportCount: null,
-        scopeMode: null,
-        coverage: null,
-        added: [],
-        removed: [],
-        changed: [],
-        compilerMismatch: null,
-        incomparableReason: null,
-        incomparableDetail: null,
-      };
+      return PUBLIC_API_FALLBACK_DETAILS;
     case "architecture_fitness":
       return {
         kind: "architecture_fitness",

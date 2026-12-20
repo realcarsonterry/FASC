@@ -53,6 +53,7 @@ interface SafeRefactorPatchProbe {
   readonly dryRun?: boolean;
   readonly gates: readonly VerificationGateId[];
   readonly publicApiEntryFiles?: readonly string[];
+  readonly publicApiMode?: "auto" | "package-exports" | "all-exports" | "application";
   readonly operations: readonly PatchOperationSpec[];
 }
 
@@ -221,6 +222,11 @@ function summarizePublicApiGate(report: VerificationReport | null): Record<strin
     added: gate.details.added.map(exportKey).sort(),
     removed: gate.details.removed.map(exportKey).sort(),
     changed: gate.details.changed.map(exportKey).sort(),
+    // Narrow-scope disclosure is part of the honest observation whenever it exists; it is
+    // omitted when empty so frozen defect baselines without disclosure stay byte-identical.
+    ...(gate.details.uncoveredExports.length > 0
+      ? { uncoveredExports: [...gate.details.uncoveredExports].sort() }
+      : {}),
   };
 }
 
@@ -267,6 +273,9 @@ async function runSafeRefactorPatch(
       verificationPolicy: buildPolicy(probe.gates),
       ...(probe.publicApiEntryFiles !== undefined
         ? { publicApiEntryFiles: probe.publicApiEntryFiles.map(toWorkspacePath) }
+        : {}),
+      ...(probe.publicApiMode !== undefined
+        ? { publicApiScope: { mode: probe.publicApiMode } }
         : {}),
     });
     return summarizeOutcome(outcome);

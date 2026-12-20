@@ -67,6 +67,7 @@ interface SnapshotInput {
   readonly scopeMode?: "auto" | "package-exports" | "explicit-entries" | "all-exports" | "application";
   readonly buildConditionFingerprint?: string;
   readonly exports?: readonly VerificationPublicApiExportEntry[];
+  readonly coverage?: VerificationPublicApiSnapshot["coverage"];
 }
 
 function makeSnapshotScope(overrides?: SnapshotInput) {
@@ -101,7 +102,7 @@ function makeSnapshot(overrides?: SnapshotInput): VerificationPublicApiSnapshot 
     languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [wsPath("src/index.ts")],
     scope: makeSnapshotScope(overrides),
-    coverage: { protectedCount: exports.length, limitations: [] },
+    coverage: overrides?.coverage ?? { protectedCount: exports.length, limitations: [] },
     ...makeSnapshotToolchain(overrides),
     exportCount: exports.length,
     exports,
@@ -509,5 +510,55 @@ describe("verification/gates/publicApiGate", () => {
 
     expect(report.status).toBe("inconclusive");
     expect(report.reasonCode).toBe("BUILD_CONTEXT_UNRESOLVED");
+  });
+
+  it("discloses uncovered exports by name when a narrow auto scope lets a deep deletion pass (D-01)", async () => {
+    const baseline = makeSnapshot({
+      coverage: {
+        protectedCount: 1,
+        discoveredCount: 3,
+        limitations: [
+          "2 export(s) in 1 module(s) outside the resolved protection scope are NOT protected.",
+        ],
+        uncoveredExports: ["src/deep/beta.ts::beta", "src/deep/beta.ts::gamma"],
+      },
+    });
+    const candidate = makeSnapshot({
+      coverage: { protectedCount: 1, discoveredCount: 1, limitations: [] },
+    });
+    const report = await runDiff(baseline, candidate);
+
+    // M29 contract: default auto commits deep deletion BY DESIGN, but never silently.
+    expect(report.status).toBe("passed");
+    expect(report.reasonCode).toBe("PASSED");
+    if (report.details.kind !== "public_api") {
+      throw new Error("expected public_api details");
+    }
+    expect(report.details.uncoveredExports).toEqual([
+      "src/deep/beta.ts::beta",
+      "src/deep/beta.ts::gamma",
+    ]);
+    const disclosure = report.warnings.join("\n");
+    expect(disclosure).toContain("NOT covered by this gate");
+    expect(disclosure).toContain("src/deep/beta.ts::beta");
+    expect(disclosure).toContain("src/deep/beta.ts::gamma");
+    expect(disclosure).toContain("did NOT verify their removal");
+    expect(disclosure).toContain("--public-api-mode all-exports");
+    expect(disclosure).toContain('publicApiMode: "all-exports"');
+    expect(`${report.summary}\n${disclosure}`).not.toMatch(/\d+(\.\d+)?%/);
+  });
+
+  it("never fabricates a coverage percentage when the export total is unknown", async () => {
+    const baseline = makeSnapshot({
+      coverage: { protectedCount: 1, limitations: [] },
+    });
+    const report = await runDiff(baseline, makeSnapshot());
+    expect(report.status).toBe("passed");
+    expect(report.warnings).toEqual([]);
+    if (report.details.kind !== "public_api") {
+      throw new Error("expected public_api details");
+    }
+    expect(report.details.uncoveredExports).toEqual([]);
+    expect(report.summary).not.toMatch(/\d+(\.\d+)?%/);
   });
 });

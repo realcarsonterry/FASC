@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { SourceFile } from "ts-morph";
 import { normalizeApiScopeSelection } from "../../contracts/public.js";
 import type {
   ApiCoverage,
@@ -96,14 +95,11 @@ function fingerprintScope(scopeIds: readonly string[]): string {
   return createHash("sha256").update(JSON.stringify(unique), "utf8").digest("hex").slice(0, 16);
 }
 
-function countModuleExports(sourceFile: SourceFile): number {
-  return sourceFile.getExportSymbols().length;
-}
-
 /**
- * Discloses, by counts only, what the resolved scope does NOT protect. A module is covered
- * when it is an entry or declares a symbol the entry re-exports. Unknown totals are never
- * turned into a percentage.
+ * Discloses what the resolved scope does NOT protect: by counts AND by named export
+ * identities, so a narrow scope can never pass silently. A module is covered when it is an
+ * entry or declares a symbol the entry re-exports. Unknown totals are never turned into a
+ * percentage.
  */
 function buildCoverage(
   managedProject: ManagedTsProject,
@@ -113,25 +109,29 @@ function buildCoverage(
 ): ApiCoverage {
   let discoveredCount = 0;
   let uncoveredModuleCount = 0;
-  let uncoveredExportCount = 0;
+  const uncoveredExports: string[] = [];
   for (const file of managedProject.getWorkspaceSourceFiles()) {
     if (!isProtectedModule(file.workspacePath)) {
       continue;
     }
-    const moduleExports = countModuleExports(file.sourceFile);
-    discoveredCount += moduleExports;
+    const exportNames = file.sourceFile.getExportSymbols().map((symbol) => symbol.getName());
+    discoveredCount += exportNames.length;
     if (coveredFiles.has(file.workspacePath)) {
       continue;
     }
     uncoveredModuleCount += 1;
-    uncoveredExportCount += moduleExports;
+    for (const name of exportNames) {
+      uncoveredExports.push(`${file.workspacePath}::${name}`);
+    }
   }
+  uncoveredExports.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 
   const limitations = [...resolutionLimitations];
-  if (uncoveredExportCount > 0) {
+  if (uncoveredExports.length > 0) {
     limitations.push(
-      `${uncoveredExportCount} export(s) in ${uncoveredModuleCount} module(s) outside the resolved protection scope are NOT protected.`,
+      `${uncoveredExports.length} export(s) in ${uncoveredModuleCount} module(s) outside the resolved protection scope are NOT protected.`,
     );
+    return { protectedCount, discoveredCount, limitations, uncoveredExports };
   }
   return { protectedCount, discoveredCount, limitations };
 }

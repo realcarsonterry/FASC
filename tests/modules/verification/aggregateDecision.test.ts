@@ -53,6 +53,7 @@ function makeGateReport(
               candidateExportCount: 1,
               scopeMode: null,
               coverage: null,
+              uncoveredExports: [],
               added: [],
               removed: [],
               changed: [],

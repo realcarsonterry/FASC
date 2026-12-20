@@ -148,7 +148,7 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
             {
               kind: "create",
               path: "src/fee.ts",
-              content: "export const FLAT_FEE = 5;\n",
+              content: "const PRIVATE_RATE_MARKER = 5;\nexport const FLAT_FEE = PRIVATE_RATE_MARKER;\n",
             },
             {
               kind: "edit_hunks",
@@ -192,7 +192,15 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
       expect(loaded.value.outcome).toBe("committed");
       expect(loaded.value.mergedCommitSha).toBe(committedSha);
       const serialized = JSON.stringify(loaded.value);
-      expect(serialized).not.toContain("FLAT_FEE");
+      // Sanitization intent: raw target SOURCE CONTENT must never leak into evidence.
+      // Export identity names are structured API metadata (the evidence already carries
+      // added/removed/changed export names), and the M29 narrow-scope disclosure must name
+      // uncovered exports — so the private source marker and the literal source lines are
+      // the leak probes, while the disclosed export identity is asserted to be present.
+      expect(serialized).not.toContain("PRIVATE_RATE_MARKER");
+      expect(serialized).not.toContain("export const FLAT_FEE");
+      expect(serialized).not.toContain('import { FLAT_FEE } from "./fee.ts"');
+      expect(serialized).toContain("src/fee.ts::FLAT_FEE");
       expect(serialized.toLowerCase()).not.toContain(fs.realpathSync.native(repoDir).toLowerCase());
       expect(serialized.toLowerCase()).not.toContain(fs.realpathSync.native(stateRoot).toLowerCase());
     }

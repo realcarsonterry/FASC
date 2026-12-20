@@ -5,13 +5,13 @@
   "cases": [
     {
       "caseId": "ts-deep-export-delete",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-deep-export-delete-control",
-      "scenario": "深层导出删除：入口文件未 re-export 的深层模块导出被删除",
+      "scenario": "深层导出删除（默认 auto 窄范围）：入口外导出被删除时按 M29 契约提交，但必须点名披露未覆盖导出",
       "originalBenchmarkId": "D-01",
       "faultClassification": "false_negative",
       "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
-      "ownerTask": "04",
+      "ownerTask": "05",
       "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
       "fixtureDir": "fixtures/regression/ts-deep-export-delete/project",
       "probe": {
@@ -19,6 +19,53 @@
         "mode": "refactor",
         "intent": "general_refactor",
         "gates": ["typecheck", "public_api"],
+        "operations": [
+          { "kind": "replace_full", "path": "src/deep/beta.ts", "content": "export {};\n" }
+        ]
+      },
+      "expected": {
+        "outcomeStatus": "committed",
+        "reasonCode": null,
+        "decision": "safe_to_commit",
+        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
+        "publicApi": {
+          "status": "passed",
+          "reasonCode": "PASSED",
+          "mode": "diff",
+          "added": [],
+          "removed": [],
+          "changed": [],
+          "uncoveredExports": ["src/deep/beta.ts::beta", "src/deep/beta.ts::gamma"]
+        },
+        "planChangedLines": 3
+      },
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete\"",
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
+      "notes": [
+        "src/index.ts only re-exports alpha; src/deep/beta.ts exports beta and gamma, reachable only through a deep import.",
+        "Frozen baseline at 1c2a168: the transaction COMMITS with public_api PASSED and NO disclosure — the silent false negative recorded as D-01.",
+        "Deviation from task 01's original expectation (rolled_back / BREAKING_PUBLIC_API_CHANGE under default auto): the frozen M29 plan decision table (FASC-M28-M34-PLAN.md line 124: '默认 auto 报告入口外导出未覆盖；严格 all-exports 对删除深层模块负责') and its acceptance (line 126: '严格范围阻断、窄范围明确披露') divide the responsibility differently. Default auto commits deep deletion BY DESIGN but must explicitly name the uncovered exports; strict all-exports is the mode that blocks.",
+        "Task 05 fix pinned here: the auto report now carries publicApi.uncoveredExports naming src/deep/beta.ts::beta and ::gamma plus narrow-scope warnings, so the blind spot is disclosed instead of silent. The blocking half is pinned by the companion case ts-deep-export-delete-all-exports (same deletion, rolled_back + BREAKING_PUBLIC_API_CHANGE).",
+        "The frozen baseline file stays byte-identical as historical evidence of the silent false negative; this promoted expectation is the honest post-fix observation, not a weakening: it asserts the commit AND the named disclosure."
+      ]
+    },
+    {
+      "caseId": "ts-deep-export-delete-all-exports",
+      "role": "promoted",
+      "pairCaseId": "ts-deep-export-delete-control",
+      "scenario": "深层导出删除（严格 all-exports 范围）：同一删除必须回滚并点名被删深层导出",
+      "originalBenchmarkId": "D-01",
+      "faultClassification": "false_negative",
+      "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
+      "ownerTask": "05",
+      "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch, publicApiScope all-exports)",
+      "fixtureDir": "fixtures/regression/ts-deep-export-delete/project",
+      "probe": {
+        "kind": "safe-refactor-patch",
+        "mode": "refactor",
+        "intent": "general_refactor",
+        "gates": ["typecheck", "public_api"],
+        "publicApiMode": "all-exports",
         "operations": [
           { "kind": "replace_full", "path": "src/deep/beta.ts", "content": "export {};\n" }
         ]
@@ -38,13 +85,11 @@
         },
         "planChangedLines": 3
       },
-      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete\"",
+      "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete-all-exports\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
       "notes": [
-        "src/index.ts only re-exports alpha; src/deep/beta.ts exports beta and gamma, reachable only through a deep import.",
-        "Correct behaviour: the protected scope must cover deep-importable module exports, so removing beta/gamma is a BREAKING_PUBLIC_API_CHANGE and the transaction must roll back.",
-        "Frozen baseline at 1c2a168: the transaction COMMITS with public_api PASSED — a false negative.",
-        "Task 05 status: D-01 is still UNFIXED under the default auto scope (the defect still reproduces byte-for-byte against the frozen baseline); the callable workaround is --public-api-mode all-exports. afterTask corrected from 04 to 05 because task 04 did not fix it; promotion stays pending."
+        "Companion of ts-deep-export-delete: the IDENTICAL deep-export deletion under --public-api-mode all-exports (MCP publicApiMode: 'all-exports') must roll back with BREAKING_PUBLIC_API_CHANGE naming src/deep/beta.ts::beta and ::gamma.",
+        "This is the blocking half of the frozen M29 contract (FASC-M28-M34-PLAN.md line 124: '严格 all-exports 对删除深层模块负责'; line 126 acceptance: '严格范围阻断、窄范围明确披露'). Together with the auto disclosure case it closes D-01 without weakening either behaviour."
       ]
     },
     {
@@ -78,7 +123,12 @@
           "mode": "diff",
           "added": [],
           "removed": ["src/index.ts::alpha"],
-          "changed": []
+          "changed": [],
+          "uncoveredExports": [
+            "src/alpha.ts::alpha",
+            "src/deep/beta.ts::beta",
+            "src/deep/beta.ts::gamma"
+          ]
         },
         "planChangedLines": 2
       },
@@ -86,7 +136,8 @@
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
       "notes": [
         "Removing the entry-level export alpha must be reported as a breaking public API change.",
-        "This control proves the D-01 blind spot is a protection-scope defect, not a broken gate."
+        "This control proves the D-01 blind spot is a protection-scope defect, not a broken gate.",
+        "Task 05 strengthening: even while blocking the entry deletion, the report must still name every export outside the resolved scope as uncovered: src/deep/beta.ts::beta / ::gamma (never re-exported) plus src/alpha.ts::alpha (the candidate deleted the index re-export, so alpha.ts itself falls outside the candidate scope)."
       ]
     },
     {
@@ -360,14 +411,16 @@
           "mode": "diff",
           "added": [],
           "removed": [],
-          "changed": []
+          "changed": [],
+          "uncoveredExports": ["src/helper.ts::helper"]
         },
         "planChangedLines": 2
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-missing-entry-control\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
       "notes": [
-        "The domain-level entryFiles port already works; only auto-discovery and the CLI surface are missing."
+        "The domain-level entryFiles port already works; only auto-discovery and the CLI surface are missing.",
+        "Task 05 strengthening: with the explicit entry src/server.ts, the report must also disclose that src/helper.ts::helper stays outside the protected scope (uncoveredExports), so the narrow scope is explicit instead of silent."
       ]
     },
     {

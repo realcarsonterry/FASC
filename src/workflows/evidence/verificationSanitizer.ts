@@ -147,6 +147,7 @@ function sanitizeGateDetails(
         candidateExportCount: details.candidateExportCount,
         scopeMode: details.scopeMode,
         coverage: details.coverage,
+        uncoveredExports: [...details.uncoveredExports],
         added: [...details.added],
         removed: [...details.removed],
         changed: [...details.changed],

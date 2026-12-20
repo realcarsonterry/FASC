@@ -241,6 +241,12 @@ export interface PublicApiGateDetails {
   readonly scopeMode: ApiScopeMode | null;
   /** Honest disclosure of what the resolved scope does and does not protect. */
   readonly coverage: ApiCoverage | null;
+  /**
+   * Named identities (`<workspacePath>::<exportName>`) of baseline/candidate exports outside
+   * the resolved protection scope. A narrow scope must disclose them explicitly; an empty
+   * array means the gate saw no uncovered export (never a fabricated coverage percentage).
+   */
+  readonly uncoveredExports: readonly string[];
   readonly added: readonly VerificationPublicApiExportEntry[];
   readonly removed: readonly VerificationPublicApiExportEntry[];
   readonly changed: readonly PublicApiExportChange[];

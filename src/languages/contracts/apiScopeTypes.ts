@@ -39,6 +39,12 @@ export interface ApiCoverage {
   readonly protectedCount: number;
   readonly discoveredCount?: number;
   readonly limitations: readonly string[];
+  /**
+   * Named identities (`<workspacePath>::<exportName>`) of exports outside the resolved
+   * protection scope. Present only when the language pack really enumerated them, so a
+   * narrow scope discloses exactly what it does NOT protect instead of passing silently.
+   */
+  readonly uncoveredExports?: readonly string[];
 }
 
 /**

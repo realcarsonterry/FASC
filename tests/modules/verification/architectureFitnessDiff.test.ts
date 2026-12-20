@@ -374,6 +374,7 @@ describe("verification/domain/architectureFitnessDiff", () => {
           candidateExportCount: 0,
           scopeMode: null,
           coverage: null,
+          uncoveredExports: [],
           added: [],
           removed: [
             {

@@ -142,6 +142,36 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     }
   });
 
+  it("names uncovered deep exports under auto and protects every module under all-exports (D-01)", async () => {
+    const root = createTempWorkspace("refact-deep-coverage-", {
+      "src/index.ts": "export { alpha } from './alpha.ts';\n",
+      "src/alpha.ts": "export const alpha = 1;\n",
+      "src/deep/beta.ts": "export const beta = 2;\nexport const gamma = 3;\n",
+    });
+
+    const auto = await capturePublicApi({ targetPath: root });
+    expect(auto.ok).toBe(true);
+    if (!auto.ok) return;
+    expect(auto.value.coverage.protectedCount).toBe(1);
+    expect(auto.value.coverage.discoveredCount).toBe(4);
+    expect(auto.value.coverage.uncoveredExports).toEqual([
+      "src/deep/beta.ts::beta",
+      "src/deep/beta.ts::gamma",
+    ]);
+    expect(auto.value.coverage.limitations.join(" ")).toContain("NOT protected");
+
+    const strict = await capturePublicApi({ targetPath: root }, { scope: { mode: "all-exports" } });
+    expect(strict.ok).toBe(true);
+    if (!strict.ok) return;
+    expect(strict.value.coverage.uncoveredExports ?? []).toEqual([]);
+    expect(strict.value.exports.map((entry) => `${entry.entryFile}::${entry.name}`).sort()).toEqual([
+      "src/alpha.ts::alpha",
+      "src/deep/beta.ts::beta",
+      "src/deep/beta.ts::gamma",
+      "src/index.ts::alpha",
+    ]);
+  });
+
   it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
     const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);

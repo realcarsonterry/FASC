@@ -1,4 +1,5 @@
 import { diffPublicApiSnapshots } from "../domain/publicApiDiff.js";
+import { discloseNarrowScope } from "./publicApiScopeDisclosure.js";
 import type {
   GateReasonCode,
   GateStatus,
@@ -7,6 +8,7 @@ import type {
   PublicApiIncomparableReason,
   VerificationGateReport,
   VerificationPolicy,
+  VerificationPublicApiSnapshot,
 } from "../domain/verificationTypes.js";
 import type { GateProviderError, PublicApiProviderPort } from "../ports.js";
 
@@ -56,6 +58,7 @@ function buildMissingOrErrorReport(params: {
     candidateExportCount: params.candidateExportCount,
     scopeMode: null,
     coverage: null,
+    uncoveredExports: [],
     added: [],
     removed: [],
     changed: [],
@@ -247,6 +250,54 @@ function coverageWarnings(coverage: { readonly limitations: readonly string[] } 
   return coverage === null ? [] : [...coverage.limitations];
 }
 
+/** Assembles the diff-mode verdict: comparison, policy evaluation and narrow-scope disclosure. */
+function buildDiffReport(params: {
+  readonly baseline: VerificationPublicApiSnapshot;
+  readonly candidate: VerificationPublicApiSnapshot;
+  readonly policy: VerificationPolicy["publicApi"];
+  readonly durationMs: number;
+}): VerificationGateReport {
+  const { baseline, candidate } = params;
+  const diff = diffPublicApiSnapshots(baseline, candidate);
+  const outcome = evaluatePublicApiDiff(diff, params.policy);
+  const disclosure = discloseNarrowScope({
+    baselineCoverage: baseline.coverage,
+    candidateCoverage: candidate.coverage,
+    candidateExportKeys: new Set(
+      candidate.exports.map((entry) => `${entry.entryFile}::${entry.name}`),
+    ),
+  });
+
+  const details: PublicApiGateDetails = {
+    kind: "public_api",
+    mode: "diff",
+    candidateExportCount: candidate.exportCount,
+    scopeMode: candidate.scope.mode,
+    coverage: candidate.coverage,
+    uncoveredExports: disclosure.uncoveredExports,
+    added: diff.added,
+    removed: diff.removed,
+    changed: diff.changed,
+    compilerMismatch: diff.compilerMismatch,
+    incomparableReason: diff.incomparableReason,
+    incomparableDetail: diff.incomparableDetail,
+  };
+
+  return {
+    gateId: "public_api",
+    status: outcome.status,
+    reasonCode: outcome.reasonCode,
+    summary: outcome.summary,
+    durationMs: params.durationMs,
+    warnings: [
+      ...outcome.warnings,
+      ...coverageWarnings(candidate.coverage),
+      ...disclosure.warnings,
+    ],
+    details,
+  };
+}
+
 export async function runPublicApiGate(
   input: PublicApiGateInput,
 ): Promise<VerificationGateReport> {
@@ -286,30 +337,10 @@ export async function runPublicApiGate(
     );
   }
 
-  const diff = diffPublicApiSnapshots(baselineResult.value, candidateSnapshot);
-  const outcome = evaluatePublicApiDiff(diff, input.policy);
-
-  const details: PublicApiGateDetails = {
-    kind: "public_api",
-    mode: "diff",
-    candidateExportCount: candidateSnapshot.exportCount,
-    scopeMode: candidateSnapshot.scope.mode,
-    coverage: candidateSnapshot.coverage,
-    added: diff.added,
-    removed: diff.removed,
-    changed: diff.changed,
-    compilerMismatch: diff.compilerMismatch,
-    incomparableReason: diff.incomparableReason,
-    incomparableDetail: diff.incomparableDetail,
-  };
-
-  return {
-    gateId: "public_api",
-    status: outcome.status,
-    reasonCode: outcome.reasonCode,
-    summary: outcome.summary,
+  return buildDiffReport({
+    baseline: baselineResult.value,
+    candidate: candidateSnapshot,
+    policy: input.policy,
     durationMs: Date.now() - startedAt,
-    warnings: [...outcome.warnings, ...coverageWarnings(candidateSnapshot.coverage)],
-    details,
-  };
+  });
 }
