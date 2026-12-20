@@ -1,4 +1,5 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
@@ -180,6 +181,44 @@ function buildBlockedPreflight(
   };
 }
 
+function resolvePublicApiRequired(
+  input: ExecuteSafeRefactorStepInput,
+  step: PreparedChangeStep,
+): boolean {
+  const effectivePolicy =
+    step.verificationPolicyOverride ?? input.verificationPolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  return effectivePolicy.gates.public_api.enabled && effectivePolicy.gates.public_api.required;
+}
+
+async function runMainWorkspaceInspection(
+  ports: ExecuteSafeRefactorPorts,
+  input: ExecuteSafeRefactorStepInput,
+  projectUnit: ProjectUnitDescriptor,
+  step: PreparedChangeStep,
+  cleanupDiagnostics: CleanupDiagnostic[],
+) {
+  return inspectMainWorkspaceInSingleSession(
+    ports,
+    {
+      targetPath: input.targetPath,
+      projectUnit,
+      step,
+      approvals: input.approvals ?? [],
+      dryRun: input.dryRun === true,
+      publicApiRequired: resolvePublicApiRequired(input, step),
+      ...(input.publicApiEntryFiles !== undefined
+        ? { publicApiEntryFiles: input.publicApiEntryFiles }
+        : {}),
+      ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
+      ...(input.executionAuthorization !== undefined
+        ? { executionAuthorization: input.executionAuthorization }
+        : {}),
+      ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    },
+    cleanupDiagnostics,
+  );
+}
+
 export async function runPreflightCheck(
   ports: ExecuteSafeRefactorPorts,
   changeAdapter: RefactoringChangeAdapter,
@@ -214,20 +253,11 @@ export async function runPreflightCheck(
     );
   }
 
-  const inspection = await inspectMainWorkspaceInSingleSession(
+  const inspection = await runMainWorkspaceInspection(
     ports,
-    {
-      targetPath: input.targetPath,
-      projectUnit: validated.projectUnit,
-      step: prepared.value.step,
-      approvals: input.approvals ?? [],
-      dryRun: input.dryRun === true,
-      ...(input.publicApiEntryFiles !== undefined ? { publicApiEntryFiles: input.publicApiEntryFiles } : {}),
-      ...(input.executionAuthorization !== undefined
-        ? { executionAuthorization: input.executionAuthorization }
-        : {}),
-      ...(input.signal !== undefined ? { signal: input.signal } : {}),
-    },
+    input,
+    validated.projectUnit,
+    prepared.value.step,
     cleanupDiagnostics,
   );
   const mergedLimitations = [...new Set([...validated.contractLimitations, ...inspection.limitations])];

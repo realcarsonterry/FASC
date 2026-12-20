@@ -4,13 +4,12 @@ import type {
   PatchExecutionMode,
   PatchIntent,
 } from "../../modules/patching/public.js";
-import { createWorkspacePath } from "../../shared/workspacePath.js";
-import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorOutcome,
 } from "../../workflows/execute-safe-step/index.js";
-import { formatPatchContractHelp } from "../contracts/public.js";
+import { formatPatchContractHelp, parsePublicApiScopeArgs } from "../contracts/public.js";
+import type { PublicApiScopeArgs } from "../contracts/public.js";
 import { formatJson } from "./formatters.js";
 import { patchCliOptionsSchema, readPatchFile } from "./patchFileLoader.js";
 import type { DecodedPatchFile, ParsedPatchCliArgs } from "./patchFileLoader.js";
@@ -36,6 +35,7 @@ interface RawPatchOptions {
   readonly expectedRevision?: unknown;
   readonly commitMessage?: unknown;
   readonly entryFiles?: readonly string[];
+  readonly publicApiMode?: unknown;
   readonly approveUnknown?: readonly string[];
   readonly json?: unknown;
 }
@@ -75,6 +75,7 @@ function parsePatchCliArgs(
     expectedRevision: rawOptions.expectedRevision,
     commitMessage: rawOptions.commitMessage,
     entryFiles: rawOptions.entryFiles ?? [],
+    publicApiMode: rawOptions.publicApiMode,
     approveUnknown: rawOptions.approveUnknown ?? [],
     json: Boolean(rawOptions.json),
   });
@@ -87,28 +88,20 @@ function parsePatchCliArgs(
   return parsedArgs.data;
 }
 
-/**
- * `--entry-files` closes the phantom-option gap: the PublicApiGate error tells agents to
- * scope the public-API baseline to explicit entry files, so the CLI must actually accept
- * the option. Paths are validated as workspace-relative POSIX paths before they reach the
- * workflow, and rejections never echo a host absolute path.
- */
-function toPublicApiEntryFiles(
-  raw: readonly string[],
+function toPublicApiScopeArgs(
+  rawEntries: readonly string[],
+  rawMode: unknown,
   io: CliIo,
-): readonly WorkspacePath[] | null {
-  const entryFiles: WorkspacePath[] = [];
-  for (const value of raw) {
-    const created = createWorkspacePath(value);
-    if (!created.ok) {
-      io.writeStderr(
-        `Error [INVALID_ARGUMENTS]: --entry-files rejected '${value}' [${created.error.code}]: ${created.error.message}\n`,
-      );
-      return null;
-    }
-    entryFiles.push(created.value);
+): PublicApiScopeArgs | null {
+  const parsed = parsePublicApiScopeArgs({
+    ...(typeof rawMode === "string" ? { mode: rawMode } : {}),
+    ...(rawEntries.length > 0 ? { entryFiles: rawEntries } : {}),
+  });
+  if (!parsed.ok) {
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${parsed.message}\n`);
+    return null;
   }
-  return entryFiles;
+  return parsed.value;
 }
 
 function resolveIntent(
@@ -154,7 +147,7 @@ function buildPatchStepInput(
   args: ParsedPatchCliArgs,
   patchData: DecodedPatchFile,
   approvals: NonNullable<ReturnType<typeof parseApprovals>>,
-  entryFiles: readonly WorkspacePath[],
+  scopeArgs: PublicApiScopeArgs,
 ): ExecuteSafeRefactorStepInput {
   const mode: PatchExecutionMode = args.mode ?? patchData.mode ?? "refactor";
   const intent = resolveIntent(args, patchData, mode);
@@ -175,7 +168,8 @@ function buildPatchStepInput(
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
     ...(args.expectedRevision !== undefined ? { expectedRevision: args.expectedRevision } : {}),
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
-    ...(entryFiles.length > 0 ? { publicApiEntryFiles: entryFiles } : {}),
+    ...(scopeArgs.entryFiles !== undefined ? { publicApiEntryFiles: scopeArgs.entryFiles } : {}),
+    ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
@@ -199,13 +193,13 @@ async function handleRefactorPatch(
   if (patchData === null) {
     return EXIT_USAGE_ERROR;
   }
-  const entryFiles = toPublicApiEntryFiles(args.entryFiles, io);
-  if (entryFiles === null) {
+  const scopeArgs = toPublicApiScopeArgs(args.entryFiles, args.publicApiMode, io);
+  if (scopeArgs === null) {
     return EXIT_USAGE_ERROR;
   }
 
   const outcome = await app.executeSafeRefactorStep(
-    buildPatchStepInput(args, patchData, approvals, entryFiles),
+    buildPatchStepInput(args, patchData, approvals, scopeArgs),
   );
   io.writeStdout(args.json ? formatJson(outcome) : formatSafeRefactorOutcomeText(outcome));
   return mapExitCode(outcome);
@@ -241,6 +235,10 @@ export function registerPatchSubcommand(
       "Workspace-relative public-API entry file scoping the PublicApiGate baseline (repeatable)",
       collectOption,
       [],
+    )
+    .option(
+      "--public-api-mode <mode>",
+      "Public API protection scope: auto (default), package-exports, explicit-entries, all-exports, application",
     )
     .option("--approve-unknown <json>", "Fingerprint-bound blocking unknown approval", collectOption, [])
     .option("--json", "Output JSON outcome")

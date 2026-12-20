@@ -5,7 +5,12 @@ import {
   patchOperationsSchema,
   patchPolicySchema,
 } from "../../contracts/public.js";
-import { nonEmptyTrimmedString, workspacePathTransformSchema } from "./common.js";
+import {
+  PUBLIC_API_SCOPE_MODE_VALUES,
+  nonEmptyTrimmedString,
+  validatePublicApiScopeFields,
+  workspacePathTransformSchema,
+} from "./common.js";
 import {
   dependencyStrategyStrictSchema,
   dependencyStrategyWireSchema,
@@ -49,6 +54,8 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   testExecutionReason: z.string().optional(),
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(patchApprovalRecordWireSchema).optional(),
+  publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+  entryFiles: z.array(z.string()).optional(),
 });
 
 const patchApprovalScopeStrictSchema = z
@@ -75,7 +82,8 @@ const patchApprovalRecordStrictSchema = z.strictObject({
   approvedAt: nonEmptyTrimmedString("approvedAt").optional(),
 });
 
-export const applyVerifiedPatchArgsSchema = z.strictObject({
+export const applyVerifiedPatchArgsSchema = z
+  .strictObject({
   workspacePath: nonEmptyTrimmedString("workspacePath"),
   projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
@@ -88,9 +96,12 @@ export const applyVerifiedPatchArgsSchema = z.strictObject({
   commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
   allowProjectTestExecution: z.boolean().optional(),
   testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
-  dependencyStrategy: dependencyStrategyStrictSchema.optional(),
-  approvedUnknowns: z.array(patchApprovalRecordStrictSchema).optional(),
-});
+    dependencyStrategy: dependencyStrategyStrictSchema.optional(),
+    approvedUnknowns: z.array(patchApprovalRecordStrictSchema).optional(),
+    publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+    entryFiles: z.array(workspacePathTransformSchema).optional(),
+  })
+  .superRefine(validatePublicApiScopeFields);
 
 export type ApplyVerifiedPatchArgs = z.infer<typeof applyVerifiedPatchArgsSchema>;
 

@@ -5,14 +5,18 @@ import type { Result } from "../../../shared/result.js";
 import type { ProjectUnitId } from "../../../shared/languageId.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { normalizeApiScopeSelection } from "../../contracts/public.js";
 import type {
+  ApiCoverage,
   CaptureUnifiedPublicApiInput,
   LanguagePortError,
+  ResolvedApiScope,
   UnifiedPublicApiExportEntry,
   UnifiedPublicApiSnapshot,
   UnifiedPublicExportCategory,
 } from "../../contracts/public.js";
 import { GO_LANGUAGE_ID, makeGoError } from "../runtime/goModParser.js";
+import { rejectUnsupportedGoScope, resolveGoTargetFiles } from "./goApiScope.js";
 import type { GoProjectContext, ParsedGoFile } from "../runtime/goProjectContext.js";
 import {
   GO_PUBLIC_API_IDENTITY_VERSION,
@@ -218,30 +222,6 @@ function extractFileExports(
   return out;
 }
 
-function resolveTargetFiles(
-  context: GoProjectContext,
-  input: CaptureUnifiedPublicApiInput | undefined,
-): Result<readonly ParsedGoFile[], LanguagePortError> {
-  if (input?.entryFiles === undefined || input.entryFiles.length === 0) {
-    return ok(context.files.filter((file) => !file.isTestFile));
-  }
-  const targets: ParsedGoFile[] = [];
-  for (const entry of input.entryFiles) {
-    const found = context.fileByPath.get(entry);
-    if (found === undefined) {
-      return err(
-        makeGoError(
-          "FILE_NOT_IN_PROJECT",
-          `Public API entry file '${entry}' was not found in Go project '${context.projectUnit.projectId}'.`,
-          "PUBLIC_API_ENTRY_NOT_FOUND",
-        ),
-      );
-    }
-    targets.push(found);
-  }
-  return ok(targets);
-}
-
 function collectPackageExports(
   context: GoProjectContext,
   targetFiles: readonly ParsedGoFile[],
@@ -283,7 +263,12 @@ export function captureGoPublicApiSnapshot(
     );
   }
 
-  const targetFilesRes = resolveTargetFiles(context, input);
+  const selection = normalizeApiScopeSelection(input, GO_LANGUAGE_ID);
+  if (!selection.ok) return selection;
+  const scopeRejection = rejectUnsupportedGoScope(selection.value);
+  if (scopeRejection !== null) return err(scopeRejection);
+
+  const targetFilesRes = resolveGoTargetFiles(context, selection.value);
   if (!targetFilesRes.ok) return targetFilesRes;
   const targetFiles = [...targetFilesRes.value];
   targetFiles.sort((l, r) => compareWorkspacePaths(l.workspacePath, r.workspacePath));
@@ -307,12 +292,27 @@ export function captureGoPublicApiSnapshot(
     context.buildSelection.fingerprint,
   );
 
+  const entryFiles = targetFiles.map((f) => f.workspacePath);
+  const scope: ResolvedApiScope =
+    selection.value.kind === "frozen"
+      ? selection.value.scope
+      : {
+          projectId: context.projectUnit.projectId,
+          mode: selection.value.request.mode,
+          logicalEntries: [...new Set(exports.map((entry) => entry.identity.scopeId))].sort(),
+          entryFiles,
+          buildConditionFingerprint: context.buildSelection.fingerprint,
+        };
+  const coverage: ApiCoverage = { protectedCount: exports.length, limitations: [] };
+
   return ok({
-    schemaVersion: "2.0",
+    schemaVersion: "3.0",
     identityVersion: GO_PUBLIC_API_IDENTITY_VERSION,
     scopeFingerprint,
     languageId: GO_LANGUAGE_ID,
-    entryFiles: targetFiles.map((f) => f.workspacePath),
+    entryFiles,
+    scope,
+    coverage,
     analyzer: { name: "tree-sitter-go", version: context.config.goVersion ?? "tier0-wasm" },
     configFingerprint: { hash, options },
     exportCount: exports.length,

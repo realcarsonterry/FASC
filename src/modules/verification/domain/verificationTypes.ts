@@ -1,4 +1,6 @@
 import type {
+  ApiCoverage,
+  ApiScopeMode,
   PublicExportIdentity,
   UnifiedAnalyzerConfigFingerprint,
   UnifiedAnalyzerInfo,
@@ -83,6 +85,9 @@ export type GateReasonCode =
   | "COMPILER_FINGERPRINT_MISMATCH" | "BREAKING_PUBLIC_API_CHANGE" | "PUBLIC_API_ADDED_EXPORTS"
   | "API_IDENTITY_COLLISION" | "API_SIGNATURE_INCONCLUSIVE" | "API_SCOPE_INCOMPARABLE"
   | "BUILD_CONTEXT_UNRESOLVED"
+  | "PUBLIC_API_APPLICATION_MODE" | "PUBLIC_API_SCOPE_CONFLICT"
+  | "PUBLIC_API_SCOPE_INDETERMINATE" | "PUBLIC_API_SCOPE_ENTRY_REMOVED"
+  | "PUBLIC_API_SCOPE_UNSUPPORTED"
   | "ANTI_CHEAT_ESCAPE_HATCH_ADDED" | "CYCLE_REGRESSION" | "CYCLE_NOT_REDUCED"
   | "COMPLEXITY_REGRESSION" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
   | "NEW_EXTERNAL_CHECK_VIOLATIONS" | "EXECUTABLE_CONFIG_AUTHORIZATION_REQUIRED"
@@ -203,7 +208,8 @@ export type PublicApiIncomparableReason =
   | "SCOPE_INCOMPARABLE"
   | "TOOLCHAIN_MISMATCH"
   | "IDENTITY_COLLISION"
-  | "SIGNATURE_INCONCLUSIVE";
+  | "SIGNATURE_INCONCLUSIVE"
+  | "BUILD_CONDITION_MISMATCH";
 
 export interface PublicApiDiffResult {
   readonly comparable: boolean;
@@ -231,6 +237,10 @@ export interface PublicApiGateDetails {
   readonly kind: "public_api";
   readonly mode: "diff" | "baseline_missing";
   readonly candidateExportCount: number | null;
+  /** Resolved protection-scope mode, or `null` when no snapshot could be captured. */
+  readonly scopeMode: ApiScopeMode | null;
+  /** Honest disclosure of what the resolved scope does and does not protect. */
+  readonly coverage: ApiCoverage | null;
   readonly added: readonly VerificationPublicApiExportEntry[];
   readonly removed: readonly VerificationPublicApiExportEntry[];
   readonly changed: readonly PublicApiExportChange[];

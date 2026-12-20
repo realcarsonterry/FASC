@@ -246,16 +246,19 @@ describe("Go build selection drives files, packages, edges and cache keys", () =
         verificationPolicy: buildPublicApiOnlyPolicy(),
       });
 
-      expect(outcome.status).toBe("rolled_back");
-      const report = "gateReport" in outcome ? outcome.gateReport : null;
-      const gate = report?.gates.find((item) => item.gateId === "public_api");
-      expect(gate?.status).toBe("inconclusive");
-      // Task 04 (plan slice 29.5) replaced the generic PUBLIC_API_UNAVAILABLE reason code with
-      // the dedicated BUILD_CONTEXT_UNRESOLVED code so the gate says exactly why it cannot
-      // compare. The verdict is unchanged: status stays `inconclusive` and the write is rolled
-      // back, so no unverifiable Go write can ever reach the target repository.
-      expect(gate?.reasonCode).toBe("BUILD_CONTEXT_UNRESOLVED");
-      expect(gate?.summary).toContain("BUILD_CONTEXT_UNRESOLVED");
+      // Task 05 (D-04 preflight hardening): a REQUIRED Public API gate whose protection scope
+      // cannot be resolved now blocks at preflight, BEFORE any worktree transaction is created
+      // (executeSafeRefactorStep runs runPreflightCheck before beginAndRunTransaction). This is
+      // strictly better than the task-03 behaviour asserted here previously ('rolled_back' after
+      // a wasted worktree write): the verdict is still a hard write refusal with the dedicated
+      // BUILD_CONTEXT_UNRESOLVED reason, but the target repository is never touched at all and
+      // no gate report exists because verification never ran.
+      expect(outcome.status).toBe("blocked");
+      expect("gateReport" in outcome).toBe(false);
+      if (outcome.status !== "blocked") return;
+      expect(outcome.reason.code).toBe("BUILD_CONTEXT_UNRESOLVED");
+      expect(outcome.reason.message).toContain("build participation cannot be statically confirmed");
+      expect(outcome.reason.message).toContain("Public API gate is required");
       expect(fs.readFileSync(path.join(repoDir, target), "utf8")).toBe(before);
     } finally {
       await app.dispose();

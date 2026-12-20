@@ -15,6 +15,32 @@ export interface PublicApiGateInput {
   readonly policy: VerificationPolicy["publicApi"];
 }
 
+const WRITE_TRANSACTION_IMPACT =
+  "A write transaction that requires the Public API gate is blocked at preflight while this gap exists.";
+
+/**
+ * Provider error codes that mean "no protection scope could be resolved". Standalone verify
+ * reports them as `skipped` and names the gap; a write transaction that requires the gate
+ * never passes on them.
+ */
+const SCOPE_GAP_CODES: ReadonlySet<string> = new Set([
+  "PUBLIC_API_ENTRY_NOT_FOUND",
+  "PUBLIC_API_SCOPE_INDETERMINATE",
+  "PUBLIC_API_SCOPE_CONFLICT",
+  "PUBLIC_API_SCOPE_UNSUPPORTED",
+]);
+
+function isGateReasonCode(code: string): code is GateReasonCode {
+  return (
+    code === "PUBLIC_API_ENTRY_NOT_FOUND" ||
+    code === "PUBLIC_API_SCOPE_INDETERMINATE" ||
+    code === "PUBLIC_API_SCOPE_CONFLICT" ||
+    code === "PUBLIC_API_SCOPE_UNSUPPORTED" ||
+    code === "PUBLIC_API_APPLICATION_MODE" ||
+    code === "PUBLIC_API_SCOPE_ENTRY_REMOVED"
+  );
+}
+
 function buildMissingOrErrorReport(params: {
   readonly status: GateStatus;
   readonly reasonCode: GateReasonCode;
@@ -22,11 +48,14 @@ function buildMissingOrErrorReport(params: {
   readonly mode: "diff" | "baseline_missing";
   readonly candidateExportCount: number | null;
   readonly durationMs: number;
+  readonly warnings?: readonly string[];
 }): VerificationGateReport {
   const details: PublicApiGateDetails = {
     kind: "public_api",
     mode: params.mode,
     candidateExportCount: params.candidateExportCount,
+    scopeMode: null,
+    coverage: null,
     added: [],
     removed: [],
     changed: [],
@@ -40,9 +69,38 @@ function buildMissingOrErrorReport(params: {
     reasonCode: params.reasonCode,
     summary: params.summary,
     durationMs: params.durationMs,
-    warnings: [],
+    warnings: params.warnings ?? [],
     details,
   };
+}
+
+function buildScopeGapReport(
+  side: "Baseline" | "Candidate",
+  error: GateProviderError,
+  mode: "diff" | "baseline_missing",
+  durationMs: number,
+): VerificationGateReport {
+  const reasonCode = isGateReasonCode(error.code) ? error.code : "PUBLIC_API_UNAVAILABLE";
+  if (mode === "baseline_missing") {
+    return buildMissingOrErrorReport({
+      status: "skipped",
+      reasonCode,
+      summary: `Public API gate skipped [${error.code}]: ${error.message} ${WRITE_TRANSACTION_IMPACT}`,
+      mode,
+      candidateExportCount: null,
+      durationMs,
+      warnings: [WRITE_TRANSACTION_IMPACT],
+    });
+  }
+  return buildMissingOrErrorReport({
+    status: "inconclusive",
+    reasonCode,
+    summary: `${side} Public API snapshot unavailable [${error.code}]: ${error.message}`,
+    mode,
+    candidateExportCount: null,
+    durationMs,
+    warnings: ["A required Public API gate never passes on an unresolved protection scope."],
+  });
 }
 
 function mapProviderFailure(
@@ -51,32 +109,54 @@ function mapProviderFailure(
   hasBaselineProvider: boolean,
   durationMs: number,
 ): VerificationGateReport {
-  const isEntryMissing = error.code === "PUBLIC_API_ENTRY_NOT_FOUND";
-  if (isEntryMissing && !hasBaselineProvider) {
+  const mode: "diff" | "baseline_missing" = hasBaselineProvider ? "diff" : "baseline_missing";
+
+  if (error.code === "PUBLIC_API_SCOPE_ENTRY_REMOVED") {
     return buildMissingOrErrorReport({
-      status: "skipped",
-      reasonCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-      summary: `Public API gate skipped: ${error.message}`,
-      mode: "baseline_missing",
+      status: "failed",
+      reasonCode: "BREAKING_PUBLIC_API_CHANGE",
+      summary: `${side} Public API scope shrank inside the frozen baseline scope [PUBLIC_API_SCOPE_ENTRY_REMOVED]: ${error.message}`,
+      mode,
       candidateExportCount: null,
       durationMs,
+      warnings: ["A candidate may not delete a baseline entry or shrink its exports to approve itself."],
     });
   }
+
+  if (error.code === "PUBLIC_API_APPLICATION_MODE") {
+    return buildMissingOrErrorReport({
+      status: "skipped",
+      reasonCode: "PUBLIC_API_APPLICATION_MODE",
+      summary: `Public API gate not executed [PUBLIC_API_APPLICATION_MODE]: ${error.message}`,
+      mode,
+      candidateExportCount: null,
+      durationMs,
+      warnings: [
+        "An application-type project has no Public API protection scope; a transaction that depends on this gate stays blocked until alternative verification evidence is bound.",
+      ],
+    });
+  }
+
+  if (SCOPE_GAP_CODES.has(error.code)) {
+    return buildScopeGapReport(side, error, mode, durationMs);
+  }
+
   if (error.code === "BUILD_CONTEXT_UNRESOLVED") {
     return buildMissingOrErrorReport({
       status: "inconclusive",
       reasonCode: "BUILD_CONTEXT_UNRESOLVED",
       summary: `${side} Public API snapshot unavailable [BUILD_CONTEXT_UNRESOLVED] because build participation cannot be statically confirmed: ${error.message}`,
-      mode: hasBaselineProvider ? "diff" : "baseline_missing",
+      mode,
       candidateExportCount: null,
       durationMs,
     });
   }
+
   return buildMissingOrErrorReport({
     status: "inconclusive",
-    reasonCode: isEntryMissing ? "PUBLIC_API_ENTRY_NOT_FOUND" : "PUBLIC_API_UNAVAILABLE",
+    reasonCode: "PUBLIC_API_UNAVAILABLE",
     summary: `${side} Public API snapshot unavailable [${error.code}]: ${error.message}`,
-    mode: hasBaselineProvider ? "diff" : "baseline_missing",
+    mode,
     candidateExportCount: null,
     durationMs,
   });
@@ -89,6 +169,7 @@ const INCOMPARABLE_REASON_CODES: Readonly<Record<PublicApiIncomparableReason, Ga
   TOOLCHAIN_MISMATCH: "COMPILER_FINGERPRINT_MISMATCH",
   IDENTITY_COLLISION: "API_IDENTITY_COLLISION",
   SIGNATURE_INCONCLUSIVE: "API_SIGNATURE_INCONCLUSIVE",
+  BUILD_CONDITION_MISMATCH: "BUILD_CONTEXT_UNRESOLVED",
 };
 
 function evaluateIncomparable(diff: PublicApiDiffResult): {
@@ -162,6 +243,10 @@ function evaluatePublicApiDiff(
   };
 }
 
+function coverageWarnings(coverage: { readonly limitations: readonly string[] } | null): readonly string[] {
+  return coverage === null ? [] : [...coverage.limitations];
+}
+
 export async function runPublicApiGate(
   input: PublicApiGateInput,
 ): Promise<VerificationGateReport> {
@@ -187,6 +272,7 @@ export async function runPublicApiGate(
       mode: "baseline_missing",
       candidateExportCount: candidateSnapshot.exportCount,
       durationMs: Date.now() - startedAt,
+      warnings: coverageWarnings(candidateSnapshot.coverage),
     });
   }
 
@@ -207,6 +293,8 @@ export async function runPublicApiGate(
     kind: "public_api",
     mode: "diff",
     candidateExportCount: candidateSnapshot.exportCount,
+    scopeMode: candidateSnapshot.scope.mode,
+    coverage: candidateSnapshot.coverage,
     added: diff.added,
     removed: diff.removed,
     changed: diff.changed,
@@ -221,7 +309,7 @@ export async function runPublicApiGate(
     reasonCode: outcome.reasonCode,
     summary: outcome.summary,
     durationMs: Date.now() - startedAt,
-    warnings: outcome.warnings,
+    warnings: [...outcome.warnings, ...coverageWarnings(candidateSnapshot.coverage)],
     details,
   };
 }

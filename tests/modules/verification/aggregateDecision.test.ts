@@ -51,6 +51,8 @@ function makeGateReport(
               kind: "public_api",
               mode: "diff",
               candidateExportCount: 1,
+              scopeMode: null,
+              coverage: null,
               added: [],
               removed: [],
               changed: [],

@@ -1,4 +1,5 @@
 import type {
+  ApiScopeRequest,
   LanguageCapabilityMatrix,
   ProjectUnitDescriptor,
   RuntimeToolchainAvailability,
@@ -37,6 +38,7 @@ export interface RunCandidateInput {
   readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
   readonly dependencyInstallTimeoutMs?: number;
   readonly signal?: AbortSignal;
@@ -173,10 +175,21 @@ function buildStaticCandidateProviders(
   return {
     publicApiProvider: {
       captureBaseline: () => input.baseline.publicApi,
-      captureCandidate: () =>
-        input.publicApiEntryFiles !== undefined
-          ? candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
-          : candidateSession.capturePublicApi(),
+      // The candidate is always re-captured INSIDE the frozen baseline logical scope, so
+      // deleting an entry or shrinking `exports` can never silently approve itself.
+      captureCandidate: () => {
+        const baselineSnapshot = input.baseline.publicApi.ok ? input.baseline.publicApi.value : null;
+        if (baselineSnapshot !== null) {
+          return candidateSession.capturePublicApi({ frozenScope: baselineSnapshot.scope });
+        }
+        if (input.publicApiEntryFiles !== undefined) {
+          return candidateSession.capturePublicApi({ entryFiles: input.publicApiEntryFiles });
+        }
+        if (input.publicApiScope !== undefined) {
+          return candidateSession.capturePublicApi({ scope: input.publicApiScope });
+        }
+        return candidateSession.capturePublicApi();
+      },
     } satisfies PublicApiProviderPort,
     architectureFitnessProvider: {
       captureBaseline: () => ok(input.baseline.architectureFitness),

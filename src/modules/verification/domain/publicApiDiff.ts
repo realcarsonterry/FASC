@@ -8,7 +8,7 @@ import type {
   VerificationPublicApiSnapshot,
 } from "./verificationTypes.js";
 
-const SUPPORTED_SNAPSHOT_SCHEMA_VERSION = "2.0";
+const SUPPORTED_SNAPSHOT_SCHEMA_VERSION = "3.0";
 
 /**
  * Unambiguous identity key (ADR-0004 §2.2): a JSON array of the frozen triple,
@@ -95,6 +95,20 @@ function checkSnapshotCompatibility(
     return {
       reason: "SCOPE_INCOMPARABLE",
       detail: `Protected logical scope differs (baseline '${baseline.scopeFingerprint}' vs candidate '${candidate.scopeFingerprint}'); re-resolving a narrower scope is never silently accepted.`,
+    };
+  }
+  if (baseline.scope.mode !== candidate.scope.mode) {
+    return {
+      reason: "SCOPE_INCOMPARABLE",
+      detail: `Protected scope mode differs (baseline '${baseline.scope.mode}' vs candidate '${candidate.scope.mode}'); a candidate may not change the protection mode to approve itself.`,
+    };
+  }
+  if (
+    baseline.scope.buildConditionFingerprint !== candidate.scope.buildConditionFingerprint
+  ) {
+    return {
+      reason: "BUILD_CONDITION_MISMATCH",
+      detail: `Build-condition fingerprint differs (baseline '${baseline.scope.buildConditionFingerprint}' vs candidate '${candidate.scope.buildConditionFingerprint}'); the resolved build set is not comparable.`,
     };
   }
   return null;

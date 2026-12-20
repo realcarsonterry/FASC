@@ -164,6 +164,7 @@ export function planRenameSymbol(
         ...(input.publicApiEntryFiles !== undefined
           ? { publicApiEntryFiles: input.publicApiEntryFiles }
           : {}),
+        ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
       });
     },
   );

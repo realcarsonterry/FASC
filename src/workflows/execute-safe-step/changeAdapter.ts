@@ -228,6 +228,9 @@ async function prepareNativeTransform(
             ...(input.publicApiEntryFiles !== undefined
               ? { publicApiEntryFiles: input.publicApiEntryFiles }
               : {}),
+            ...(input.publicApiScope !== undefined
+              ? { publicApiScope: input.publicApiScope }
+              : {}),
           })
         : null;
 

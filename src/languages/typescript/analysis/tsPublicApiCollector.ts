@@ -1,19 +1,29 @@
 import { createHash } from "node:crypto";
 import type { SourceFile } from "ts-morph";
+import { normalizeApiScopeSelection } from "../../contracts/public.js";
 import type {
+  ApiCoverage,
+  ApiScopeMode,
   CaptureUnifiedPublicApiInput,
   LanguagePortError,
   PublicExportIdentity,
+  ResolvedApiScope,
   UnifiedPublicApiExportEntry,
   UnifiedPublicApiSnapshot,
 } from "../../contracts/public.js";
 import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../../shared/languageId.js";
-import { err, ok } from "../../../shared/result.js";
+import { ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
-import { compareWorkspacePaths, createWorkspacePath } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { ManagedTsProject } from "../runtime/managedTsProject.js";
+import {
+  resolveTsPublicApiEntries,
+  resolveTsPublicSubpath,
+} from "../runtime/entryResolution.js";
+import type { TsResolvedEntryFile } from "../runtime/entryResolution.js";
 import { describePublicExport, resolveTargetSymbol } from "./tsPublicApiExportDescriptor.js";
+
+export { resolveTsPublicSubpath };
 
 /**
  * Frozen version of the TypeScript identity + comparison-representation rules.
@@ -22,104 +32,24 @@ import { describePublicExport, resolveTargetSymbol } from "./tsPublicApiExportDe
  */
 export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.0";
 
-const DEFAULT_ENTRY_CANDIDATES = [
-  "src/index.ts",
-  "index.ts",
-  "src/index.tsx",
-  "index.tsx",
-] as const;
+const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
+const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
 
-const INDEX_FILE_PATTERN = /^index\.(ts|tsx|mts|cts)$/;
-
-interface ResolvedEntryFile {
-  readonly workspacePath: WorkspacePath;
-  readonly sourceFile: SourceFile;
+function isProtectedModule(workspacePath: WorkspacePath): boolean {
+  return !TEST_DIRECTORY_PATTERN.test(workspacePath) && !TEST_FILE_PATTERN.test(workspacePath);
 }
 
-/**
- * Logical public subpath of an entry file (plan slice 29.4). The subpath is the
- * importable specifier a consumer writes after the package name; an index file
- * resolves to its containing directory so that `src/index.ts` and a moved
- * declaration inside the same scope keep one stable scope id.
- */
-export function resolveTsPublicSubpath(
-  entryPath: WorkspacePath,
-  projectRootPath: ProjectRootPath,
-): string {
-  const relative =
-    projectRootPath === "."
-      ? entryPath
-      : entryPath.startsWith(`${projectRootPath}/`)
-        ? entryPath.slice(projectRootPath.length + 1)
-        : entryPath;
-  const segments = relative.split("/");
-  const fileName = segments[segments.length - 1] ?? "";
-  if (!INDEX_FILE_PATTERN.test(fileName)) {
-    return `./${relative}`;
-  }
-  const dir = segments.slice(0, -1).join("/");
-  return dir.length === 0 ? "." : `./${dir}`;
-}
-
-function resolveEntryFiles(
-  managedProject: ManagedTsProject,
-  languageId: LanguageId,
-  input: CaptureUnifiedPublicApiInput | undefined,
-): Result<readonly ResolvedEntryFile[], LanguagePortError> {
-  if (input?.entryFiles !== undefined) {
-    if (input.entryFiles.length === 0) {
-      return err({
-        code: "FILE_NOT_IN_PROJECT",
-        languageId,
-        causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-        message: "At least one explicit Public API entry file must be specified.",
-      });
-    }
-    const uniquePaths = [...new Set(input.entryFiles)].sort(compareWorkspacePaths);
-    const resolved: ResolvedEntryFile[] = [];
-    for (const entryPath of uniquePaths) {
-      const sourceFile = managedProject.getSourceFile(entryPath);
-      if (sourceFile === null) {
-        return err({
-          code: "FILE_NOT_IN_PROJECT",
-          languageId,
-          causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-          message: `Public API entry file '${entryPath}' was not found in the TypeScript project.`,
-        });
-      }
-      resolved.push({ workspacePath: entryPath, sourceFile });
-    }
-    return ok(resolved);
-  }
-
-  const lastSlash = managedProject.tsconfigPath.lastIndexOf("/");
-  const projectPrefix = lastSlash > 0 ? `${managedProject.tsconfigPath.slice(0, lastSlash)}/` : "";
-  for (const candidate of DEFAULT_ENTRY_CANDIDATES) {
-    const parsed = createWorkspacePath(`${projectPrefix}${candidate}`);
-    if (!parsed.ok) {
-      continue;
-    }
-    const sourceFile = managedProject.getSourceFile(parsed.value);
-    if (sourceFile !== null) {
-      return ok([{ workspacePath: parsed.value, sourceFile }]);
-    }
-  }
-
-  return err({
-    code: "FILE_NOT_IN_PROJECT",
-    languageId,
-    causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-    message:
-      "Could not auto-discover a Public API entry file (checked src/index.ts, index.ts). Pass explicit entryFiles.",
-  });
+interface CapturedEntryExports {
+  readonly entries: readonly UnifiedPublicApiExportEntry[];
+  readonly declaringFiles: readonly WorkspacePath[];
 }
 
 function captureEntryExports(
   managedProject: ManagedTsProject,
-  entry: ResolvedEntryFile,
+  entry: TsResolvedEntryFile,
   scopeId: string,
   projectId: ProjectUnitId,
-): readonly UnifiedPublicApiExportEntry[] {
+): CapturedEntryExports {
   const exportSymbols = entry.sourceFile
     .getExportSymbols()
     .slice()
@@ -129,9 +59,16 @@ function captureEntryExports(
       return lName < rName ? -1 : lName > rName ? 1 : 0;
     });
 
-  return exportSymbols.map((exportSymbol): UnifiedPublicApiExportEntry => {
+  const declaringFiles: WorkspacePath[] = [entry.workspacePath];
+  const entries = exportSymbols.map((exportSymbol): UnifiedPublicApiExportEntry => {
     const name = exportSymbol.getName();
     const resolvedSymbol = resolveTargetSymbol(exportSymbol);
+    for (const declaration of resolvedSymbol.getDeclarations()) {
+      const declaringPath = managedProject.resolveWorkspacePath(declaration.getSourceFile());
+      if (declaringPath !== null) {
+        declaringFiles.push(declaringPath);
+      }
+    }
     const described = describePublicExport(
       managedProject,
       entry.workspacePath,
@@ -151,15 +88,73 @@ function captureEntryExports(
       reExportSource: described.reExportSource,
     };
   });
-}
-
-function isNonInternalDeclaration(decl: SourceFile): boolean {
-  return !decl.isFromExternalLibrary();
+  return { entries, declaringFiles };
 }
 
 function fingerprintScope(scopeIds: readonly string[]): string {
   const unique = [...new Set(scopeIds)].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   return createHash("sha256").update(JSON.stringify(unique), "utf8").digest("hex").slice(0, 16);
+}
+
+function countModuleExports(sourceFile: SourceFile): number {
+  return sourceFile.getExportSymbols().length;
+}
+
+/**
+ * Discloses, by counts only, what the resolved scope does NOT protect. A module is covered
+ * when it is an entry or declares a symbol the entry re-exports. Unknown totals are never
+ * turned into a percentage.
+ */
+function buildCoverage(
+  managedProject: ManagedTsProject,
+  protectedCount: number,
+  coveredFiles: ReadonlySet<WorkspacePath>,
+  resolutionLimitations: readonly string[],
+): ApiCoverage {
+  let discoveredCount = 0;
+  let uncoveredModuleCount = 0;
+  let uncoveredExportCount = 0;
+  for (const file of managedProject.getWorkspaceSourceFiles()) {
+    if (!isProtectedModule(file.workspacePath)) {
+      continue;
+    }
+    const moduleExports = countModuleExports(file.sourceFile);
+    discoveredCount += moduleExports;
+    if (coveredFiles.has(file.workspacePath)) {
+      continue;
+    }
+    uncoveredModuleCount += 1;
+    uncoveredExportCount += moduleExports;
+  }
+
+  const limitations = [...resolutionLimitations];
+  if (uncoveredExportCount > 0) {
+    limitations.push(
+      `${uncoveredExportCount} export(s) in ${uncoveredModuleCount} module(s) outside the resolved protection scope are NOT protected.`,
+    );
+  }
+  return { protectedCount, discoveredCount, limitations };
+}
+
+function buildResolvedScope(params: {
+  readonly projectId: ProjectUnitId;
+  readonly resolution: { readonly mode: ApiScopeMode; readonly buildConditionFingerprint: string };
+  readonly scopeIds: readonly string[];
+  readonly entryFiles: readonly WorkspacePath[];
+  readonly frozen: ResolvedApiScope | null;
+}): ResolvedApiScope {
+  if (params.frozen !== null) {
+    return params.frozen;
+  }
+  return {
+    projectId: params.projectId,
+    mode: params.resolution.mode,
+    logicalEntries: [...new Set(params.scopeIds)].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    ),
+    entryFiles: params.entryFiles,
+    buildConditionFingerprint: params.resolution.buildConditionFingerprint,
+  };
 }
 
 export function captureTsPublicApiSnapshot(
@@ -169,28 +164,59 @@ export function captureTsPublicApiSnapshot(
   projectRootPath: ProjectRootPath,
   input?: CaptureUnifiedPublicApiInput,
 ): Result<UnifiedPublicApiSnapshot, LanguagePortError> {
-  const entriesResult = resolveEntryFiles(managedProject, languageId, input);
+  const selection = normalizeApiScopeSelection(input, languageId);
+  if (!selection.ok) {
+    return selection;
+  }
+  const entriesResult = resolveTsPublicApiEntries({
+    managedProject,
+    languageId,
+    projectRootPath,
+    selection: selection.value,
+  });
   if (!entriesResult.ok) {
     return entriesResult;
   }
+  const resolution = entriesResult.value;
 
   const exports: UnifiedPublicApiExportEntry[] = [];
   const scopeIds: string[] = [];
-  for (const entry of entriesResult.value) {
-    const scopeId = resolveTsPublicSubpath(entry.workspacePath, projectRootPath);
-    scopeIds.push(scopeId);
-    if (isNonInternalDeclaration(entry.sourceFile)) {
-      exports.push(...captureEntryExports(managedProject, entry, scopeId, projectId));
+  const coveredFiles = new Set<WorkspacePath>();
+  for (const entry of resolution.entries) {
+    scopeIds.push(resolveTsPublicSubpath(entry.workspacePath, projectRootPath));
+    if (entry.sourceFile.isFromExternalLibrary()) {
+      continue;
+    }
+    const captured = captureEntryExports(
+      managedProject,
+      entry,
+      resolveTsPublicSubpath(entry.workspacePath, projectRootPath),
+      projectId,
+    );
+    exports.push(...captured.entries);
+    for (const path of captured.declaringFiles) {
+      coveredFiles.add(path);
     }
   }
 
+  const entryFiles: readonly WorkspacePath[] = resolution.entries.map((entry) => entry.workspacePath);
+  const scope = buildResolvedScope({
+    projectId,
+    resolution,
+    scopeIds,
+    entryFiles,
+    frozen: selection.value.kind === "frozen" ? selection.value.scope : null,
+  });
+
   const compilerFp = managedProject.getCompilerOptionsFingerprint();
   return ok({
-    schemaVersion: "2.0",
+    schemaVersion: "3.0",
     identityVersion: TS_PUBLIC_API_IDENTITY_VERSION,
-    scopeFingerprint: fingerprintScope(scopeIds),
+    scopeFingerprint: fingerprintScope(scope.logicalEntries),
     languageId,
-    entryFiles: entriesResult.value.map((entry) => entry.workspacePath),
+    entryFiles,
+    scope,
+    coverage: buildCoverage(managedProject, exports.length, coveredFiles, resolution.limitations),
     analyzer: {
       name: "typescript",
       version: managedProject.getTypeScriptVersion(),

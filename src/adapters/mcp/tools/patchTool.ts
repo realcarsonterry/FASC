@@ -19,6 +19,7 @@ import {
   formatUnexpectedToolError,
   sanitizeMcpMessage,
 } from "../responseFormatter.js";
+import { buildPublicApiScopeInput } from "../schemas/common.js";
 import { applyVerifiedPatchArgsSchema, applyVerifiedPatchWireSchema } from "../schemas/index.js";
 import type { ApplyVerifiedPatchArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
@@ -114,6 +115,7 @@ function buildStepInput(
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
+    ...buildPublicApiScopeInput(args),
     ...(args.allowProjectTestExecution === true
       ? {
           executionAuthorization: {

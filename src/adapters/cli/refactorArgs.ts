@@ -22,6 +22,8 @@ export interface RawSharedRefactorOptions {
   readonly expectedRevision?: unknown;
   readonly commitMessage?: unknown;
   readonly approveUnknown?: readonly string[];
+  readonly publicApiMode?: unknown;
+  readonly entryFiles?: readonly string[];
   readonly json?: unknown;
 }
 
@@ -96,6 +98,8 @@ function buildSharedRawPayload(rawWorkspace: unknown, rawOptions: RawSharedRefac
     expectedRevision: rawOptions.expectedRevision,
     commitMessage: rawOptions.commitMessage,
     approveUnknown: rawOptions.approveUnknown ?? [],
+    publicApiMode: rawOptions.publicApiMode,
+    entryFiles: rawOptions.entryFiles,
     json: Boolean(rawOptions.json),
   };
 }

@@ -1,4 +1,5 @@
 import type {
+  CaptureUnifiedPublicApiInput,
   LanguageCapabilityMatrix,
   ProjectUnitDescriptor,
   RuntimeToolchainAvailability,
@@ -104,6 +105,20 @@ function buildTypeDiagnosticsProvider(params: {
   };
 }
 
+function buildPublicApiCaptureInput(
+  input: VerifyWorkspaceInput,
+): CaptureUnifiedPublicApiInput | undefined {
+  if (input.publicApiEntryFiles === undefined && input.publicApiScope === undefined) {
+    return undefined;
+  }
+  return {
+    ...(input.publicApiEntryFiles !== undefined
+      ? { entryFiles: input.publicApiEntryFiles }
+      : {}),
+    ...(input.publicApiScope !== undefined ? { scope: input.publicApiScope } : {}),
+  };
+}
+
 function resolveTestCommandPort(
   ports: VerifyWorkspacePorts,
   verificationProvider: VerificationProviderPort | null,
@@ -185,7 +200,11 @@ async function runVerificationForProject(params: {
       useExternalTypecheck || activeSession.supportsBuiltinTypeDiagnostics === false
         ? null
         : await activeSession.collectTypeDiagnostics();
-    const publicApi = await activeSession.capturePublicApi();
+    const captureInput = buildPublicApiCaptureInput(input);
+    const publicApi =
+      captureInput !== undefined
+        ? await activeSession.capturePublicApi(captureInput)
+        : await activeSession.capturePublicApi();
     return { builtinDiagnostics, publicApi };
   });
 

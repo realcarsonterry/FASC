@@ -31,6 +31,8 @@ const sarifOptionSchema = z
 
 export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
   allowExec: z.boolean().default(false),
+  publicApiMode: z.string().trim().min(1).optional(),
+  entryFiles: z.array(z.string().trim().min(1)).optional(),
 });
 
 export type VerifyCommandArgs = z.infer<typeof verifyCommandArgsSchema>;
@@ -114,6 +116,8 @@ const sharedRefactorCommandArgsSchema = workspaceCommandArgsSchema.extend({
   expectedRevision: z.string().trim().min(1, "Expected revision must be non-empty.").optional(),
   commitMessage: z.string().trim().min(1, "Commit message must be non-empty.").optional(),
   approveUnknown: z.array(z.string()).default([]),
+  publicApiMode: z.string().trim().min(1).optional(),
+  entryFiles: z.array(z.string().trim().min(1)).optional(),
 });
 
 function validateRefactorDependencyOptions(

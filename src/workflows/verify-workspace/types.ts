@@ -1,4 +1,6 @@
+import type { ApiScopeRequest } from "../../languages/contracts/public.js";
 import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   ExecutionAuthorization,
   VerificationPolicy,
@@ -28,6 +30,9 @@ export interface VerifyWorkspaceInput {
   readonly tsconfigPath?: string;
   readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
+  /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
+  readonly publicApiScope?: ApiScopeRequest;
+  readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly authorization?: ExecutionAuthorization;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;

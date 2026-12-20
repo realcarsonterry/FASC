@@ -13,6 +13,7 @@ import {
   formatUnexpectedToolError,
   formatValidationError,
 } from "../responseFormatter.js";
+import { buildPublicApiScopeInput } from "../schemas/common.js";
 import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas/index.js";
 import type { ApplySafeRefactorArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
@@ -89,6 +90,7 @@ function buildStepInput(
     ...(args.commitMessage !== undefined ? { commitMessage: args.commitMessage } : {}),
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
+    ...buildPublicApiScopeInput(args),
     ...(args.allowProjectTestExecution === true
       ? {
           executionAuthorization: {

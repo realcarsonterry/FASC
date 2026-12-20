@@ -1,6 +1,7 @@
 import type { Result } from "../../shared/result.js";
 import type { SymbolId } from "../../shared/symbolId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { ApiScopeRequest } from "./apiScopeTypes.js";
 
 export const SUPPORTED_MOVE_SYMBOL_KINDS = [
   "function",
@@ -115,6 +116,8 @@ export interface PlanRenameSymbolInput {
   readonly expectedSourceFingerprint?: string;
   readonly publicExportPolicy?: PublicExportRenamePolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
+  readonly publicApiScope?: ApiScopeRequest;
 }
 
 export type PlannedFileAction = "create" | "modify";

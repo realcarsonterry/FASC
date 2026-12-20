@@ -64,7 +64,29 @@ interface SnapshotInput {
   readonly schemaVersion?: string;
   readonly identityVersion?: string;
   readonly scopeFingerprint?: string;
+  readonly scopeMode?: "auto" | "package-exports" | "explicit-entries" | "all-exports" | "application";
+  readonly buildConditionFingerprint?: string;
   readonly exports?: readonly VerificationPublicApiExportEntry[];
+}
+
+function makeSnapshotScope(overrides?: SnapshotInput) {
+  return {
+    projectId: PROJECT_ID,
+    mode: overrides?.scopeMode ?? "auto",
+    logicalEntries: ["."],
+    entryFiles: [wsPath("src/index.ts")],
+    buildConditionFingerprint: overrides?.buildConditionFingerprint ?? "explicit-entries",
+  };
+}
+
+function makeSnapshotToolchain(overrides?: SnapshotInput) {
+  return {
+    analyzer: { name: "typescript", version: overrides?.analyzerVersion ?? "6.0.3" },
+    configFingerprint: {
+      hash: overrides?.fingerprintHash ?? "fp-hash-1",
+      options: overrides?.compilerOptions ?? { strict: true, target: "ES2022" },
+    },
+  };
 }
 
 function makeSnapshot(overrides?: SnapshotInput): VerificationPublicApiSnapshot {
@@ -73,16 +95,14 @@ function makeSnapshot(overrides?: SnapshotInput): VerificationPublicApiSnapshot 
     [makeEntry({ scopeId: ".", qualifiedName: "calculateTotal", category: "value", signature: "(amount: number) => number" })];
   // `schemaVersion` is widened on purpose so the legacy-snapshot refusal path can be exercised.
   const snapshot = {
-    schemaVersion: overrides?.schemaVersion ?? "2.0",
+    schemaVersion: overrides?.schemaVersion ?? "3.0",
     identityVersion: overrides?.identityVersion ?? "ts-identity-1.0",
     scopeFingerprint: overrides?.scopeFingerprint ?? "scope-fp-1",
     languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [wsPath("src/index.ts")],
-    analyzer: { name: "typescript", version: overrides?.analyzerVersion ?? "6.0.3" },
-    configFingerprint: {
-      hash: overrides?.fingerprintHash ?? "fp-hash-1",
-      options: overrides?.compilerOptions ?? { strict: true, target: "ES2022" },
-    },
+    scope: makeSnapshotScope(overrides),
+    coverage: { protectedCount: exports.length, limitations: [] },
+    ...makeSnapshotToolchain(overrides),
     exportCount: exports.length,
     exports,
   };

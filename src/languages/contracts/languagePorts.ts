@@ -7,6 +7,7 @@ import type {
 import type { Result } from "../../shared/result.js";
 import type { SymbolKind } from "../../shared/symbolId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { ApiScopeRequest, ResolvedApiScope } from "./apiScopeTypes.js";
 import type { LanguageCapabilityMatrix } from "./capabilityTypes.js";
 import type { LanguageTier1Extensions } from "./externalToolTypes.js";
 import type { LanguagePortError } from "./portErrorTypes.js";
@@ -78,7 +79,19 @@ export interface FindRawReferencesInput {
 }
 
 export interface CaptureUnifiedPublicApiInput {
+  /**
+   * Legacy / explicit entry selection. Mutually exclusive with `scope`; supplying both is a
+   * parameter conflict and is rejected.
+   */
   readonly entryFiles?: readonly WorkspacePath[];
+  /** Protection-scope request (`auto` when omitted). */
+  readonly scope?: ApiScopeRequest;
+  /**
+   * INTERNAL ONLY — produced by a baseline capture and never accepted from a client.
+   * A candidate capture must re-resolve inside this frozen logical scope so deleting an
+   * entry or shrinking `exports` can never silently approve itself.
+   */
+  readonly frozenScope?: ResolvedApiScope;
 }
 
 export interface LanguageAnalysisFactsSession {

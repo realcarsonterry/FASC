@@ -57,11 +57,19 @@ const FAILING_DIAGNOSTICS: VerificationDiagnosticsSnapshot = {
 };
 
 const SAMPLE_API: VerificationPublicApiSnapshot = {
-  schemaVersion: "2.0",
+  schemaVersion: "3.0",
   identityVersion: "ts-identity-1.0",
   scopeFingerprint: "ts-scope-fp-1",
   languageId: TYPESCRIPT_LANGUAGE_ID,
   entryFiles: [wsPath("src/index.ts")],
+  scope: {
+    projectId: DEFAULT_PROJECT_ID,
+    mode: "auto",
+    logicalEntries: ["."],
+    entryFiles: [wsPath("src/index.ts")],
+    buildConditionFingerprint: "explicit-entries",
+  },
+  coverage: { protectedCount: 1, limitations: [] },
   analyzer: { name: "typescript", version: "6.0.3" },
   configFingerprint: { hash: "same", options: { strict: true } },
   exportCount: 1,

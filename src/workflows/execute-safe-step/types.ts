@@ -1,4 +1,5 @@
 import type {
+  ApiScopeRequest,
   PublicExportRenamePolicy,
   RefactoringErrorCode,
   TransformPlan,
@@ -98,6 +99,8 @@ export interface ExecuteSafeRefactorStepInput {
   readonly dependencyInstallTimeoutMs?: number;
   readonly verificationPolicy?: VerificationPolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
+  readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
   readonly commitMessage?: string;
   readonly authorName?: string;

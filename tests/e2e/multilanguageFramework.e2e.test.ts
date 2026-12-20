@@ -309,11 +309,19 @@ function createFakeToyLanguageAdapter(options: {
               }
             }
             return ok({
-              schemaVersion: "2.0",
+              schemaVersion: "3.0",
               identityVersion: "toy-identity-1.0",
               scopeFingerprint: "toy-scope-fp-1",
               languageId: toyLangId,
               entryFiles: [entry],
+              scope: {
+                projectId: input.projectUnit.projectId,
+                mode: "auto",
+                logicalEntries: ["."],
+                entryFiles: [entry],
+                buildConditionFingerprint: "toy-static",
+              },
+              coverage: { protectedCount: exports.length, limitations: [] },
               analyzer: { name: "toy-static", version: "0.1.0" },
               configFingerprint: { hash: "toy0000000000001", options: { strict: true } },
               exportCount: exports.length,

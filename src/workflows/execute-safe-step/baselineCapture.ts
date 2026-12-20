@@ -1,4 +1,8 @@
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import type {
+  ApiScopeRequest,
+  CaptureUnifiedPublicApiInput,
+  ProjectUnitDescriptor,
+} from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
@@ -35,7 +39,10 @@ export interface MainWorkspaceInspectionInput {
   readonly step: ApprovalTargetStep;
   readonly approvals: readonly UnknownApprovalRecord[];
   readonly dryRun: boolean;
+  /** `true` when the effective policy requires the Public API gate to pass. */
+  readonly publicApiRequired: boolean;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: ExecutionAuthorization;
   readonly signal?: AbortSignal;
 }
@@ -92,24 +99,61 @@ async function captureBaselineDiagnostics(
     : err({ code: builtin.error.code, message: builtin.error.message });
 }
 
+const APPLICATION_MODE_BLOCK_NOTE =
+  "An application-type project may enter a transaction only when policy allows it AND an already-passed alternative verification is bound; that binding is not available yet, so the transaction stays blocked.";
+
+function buildPublicApiCaptureInput(
+  input: MainWorkspaceInspectionInput,
+): CaptureUnifiedPublicApiInput | undefined {
+  if (input.publicApiEntryFiles === undefined && input.publicApiScope === undefined) {
+    return undefined;
+  }
+  return {
+    ...(input.publicApiEntryFiles !== undefined
+      ? { entryFiles: input.publicApiEntryFiles }
+      : {}),
+    ...(input.publicApiScope !== undefined ? { scope: input.publicApiScope } : {}),
+  };
+}
+
+/**
+ * A required Public API gate may never be satisfied by an unresolved protection scope, so the
+ * gap is surfaced at preflight instead of degrading into a later `inconclusive` gate.
+ */
+function buildRequiredScopeFailure(
+  input: MainWorkspaceInspectionInput,
+  error: AnalysisError,
+): SafeRefactorFailureDetail {
+  const note = error.code === "PUBLIC_API_APPLICATION_MODE" ? ` ${APPLICATION_MODE_BLOCK_NOTE}` : "";
+  return {
+    code: error.code,
+    message: `Public API protection scope unavailable while the Public API gate is required: ${error.message}${note}`,
+  };
+}
+
 async function captureBaselineFromSession(
   ports: ExecuteSafeRefactorPorts,
   session: SafeRefactorAnalysisSessionPort,
   input: MainWorkspaceInspectionInput,
 ): Promise<
   | { readonly ok: true; readonly baseline: BaselineEvidence }
-  | { readonly ok: false; readonly failure: SafeRefactorFailureDetail }
+  | { readonly ok: false; readonly blocked: boolean; readonly failure: SafeRefactorFailureDetail }
 > {
   try {
     const diagnostics = await captureBaselineDiagnostics(ports, session, input);
+    const captureInput = buildPublicApiCaptureInput(input);
     const publicApi =
-      input.publicApiEntryFiles !== undefined
-        ? await session.capturePublicApi({ entryFiles: input.publicApiEntryFiles })
+      captureInput !== undefined
+        ? await session.capturePublicApi(captureInput)
         : await session.capturePublicApi();
+    if (input.publicApiRequired && !publicApi.ok) {
+      return { ok: false, blocked: true, failure: buildRequiredScopeFailure(input, publicApi.error) };
+    }
     const fitnessResult = await session.captureArchitectureFitness();
     if (!fitnessResult.ok) {
       return {
         ok: false,
+        blocked: false,
         failure: { code: fitnessResult.error.code, message: fitnessResult.error.message },
       };
     }
@@ -136,7 +180,11 @@ async function captureBaselineFromSession(
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : "Unexpected main workspace baseline capture error.";
-    return { ok: false, failure: { code: "UNEXPECTED_EXECUTION_ERROR", message } };
+    return {
+      ok: false,
+      blocked: false,
+      failure: { code: "UNEXPECTED_EXECUTION_ERROR", message },
+    };
   }
 }
 
@@ -199,7 +247,7 @@ async function runSessionInspection(
   if (!baselineResult.ok) {
     return {
       ok: false,
-      failureKind: "failed",
+      failureKind: baselineResult.blocked ? "blocked" : "failed",
       approvals: approvalCheck.evaluations,
       limitations: unknownReport.limitations,
       failure: baselineResult.failure,

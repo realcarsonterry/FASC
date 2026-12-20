@@ -10,6 +10,7 @@ import {
   createGoWorktreeDependencyProvider,
 } from "../../../src/languages/go/public.js";
 import type { GoProcessRunner } from "../../../src/languages/go/public.js";
+import type { CaptureUnifiedPublicApiInput } from "../../../src/languages/contracts/public.js";
 import { parseGoVetOutput } from "../../../src/languages/go/verification/goVetParser.js";
 import { computeDependencyGraphReport } from "../../../src/modules/analysis/domain/metrics.js";
 import { createTreeSitterRuntime } from "../../../src/platform/treesitter/index.js";
@@ -363,5 +364,66 @@ describe("Go dual-granularity analysis, Public API normalization, and L2 verific
     expect(depRes.value.envOverrides["GOMODCACHE"]).toBe("/ro/gomodcache");
     expect(depRes.value.envOverrides["GOCACHE"]).toBe("/ro/gocache");
     expect(depRes.value.readonlyLookupRoots).toEqual(["/ro/gomodcache"]);
+  });
+
+  it("freezes the LOGICAL package scope, not the baseline file list: same-package moves into a new file stay comparable while deleting a baseline package fails closed", async () => {
+    const dir = createTempGoWorkspace({
+      "go.mod": "module example.com/frozen\n\ngo 1.21\n",
+      "lib/a.go": "package lib\n\nfunc Foo() int { return 1 }\n",
+    });
+    const runtime = createTreeSitterRuntime();
+    const adapter = createGoLanguageAdapter({ treeSitterRuntime: runtime });
+    const detected = await adapter.detector.detectProjects({ workspaceRootAbs: dir });
+    expect(detected.ok).toBe(true);
+    if (!detected.ok) return;
+    const unit = detected.value[0]!;
+
+    const captureWith = async (input?: CaptureUnifiedPublicApiInput) => {
+      const sessionRes = await adapter.analysis.openSession({ workspaceRootAbs: dir, projectUnit: unit });
+      expect(sessionRes.ok).toBe(true);
+      if (!sessionRes.ok) throw new Error("openSession failed");
+      try {
+        return await sessionRes.value.capturePublicApi(input);
+      } finally {
+        await sessionRes.value.dispose();
+      }
+    };
+
+    const baseline = await captureWith();
+    expect(baseline.ok).toBe(true);
+    if (!baseline.ok) return;
+    expect(baseline.value.scope.mode).toBe("auto");
+    expect(baseline.value.scope.logicalEntries).toEqual(["example.com/frozen/lib"]);
+    expect(baseline.value.scope.entryFiles).toEqual(["lib/a.go"]);
+
+    // Same-package move into a NEW file: the frozen logical scope must re-resolve the pack
+    // default so the moved export stays visible (regression go-same-package-move, D-03).
+    fs.writeFileSync(path.join(dir, "lib/b.go"), "package lib\n\nfunc Foo() int { return 1 }\n", "utf8");
+    fs.writeFileSync(path.join(dir, "lib/a.go"), "package lib\n", "utf8");
+    const moved = await captureWith({ frozenScope: baseline.value.scope });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.value.exports.map((e) => `${e.entryFile}::${e.name}`)).toEqual([
+      "example.com/frozen/lib::Foo",
+    ]);
+
+    // Deleting the whole baseline package shrinks the frozen logical scope: fail closed.
+    fs.rmSync(path.join(dir, "lib/a.go"));
+    fs.rmSync(path.join(dir, "lib/b.go"));
+    const removed = await captureWith({ frozenScope: baseline.value.scope });
+    expect(removed.ok).toBe(false);
+    if (removed.ok) return;
+    expect(removed.error.causeCode).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+
+    // Explicit-entries freezes the declared file list: deleting a declared entry fails closed.
+    fs.writeFileSync(path.join(dir, "lib/a.go"), "package lib\n\nfunc Foo() int { return 1 }\n", "utf8");
+    const explicit = await captureWith({ entryFiles: ["lib/a.go" as WorkspacePath] });
+    expect(explicit.ok).toBe(true);
+    if (!explicit.ok) return;
+    fs.rmSync(path.join(dir, "lib/a.go"));
+    const explicitRemoved = await captureWith({ frozenScope: explicit.value.scope });
+    expect(explicitRemoved.ok).toBe(false);
+    if (explicitRemoved.ok) return;
+    expect(explicitRemoved.error.causeCode).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
   });
 });

@@ -57,6 +57,7 @@ export const patchCliOptionsSchema = z
     entryFiles: z
       .array(z.string().trim().min(1, "--entry-files must be a non-empty workspace-relative path."))
       .default([]),
+    publicApiMode: z.string().trim().min(1).optional(),
     approveUnknown: z.array(z.string()).default([]),
     json: z.boolean().default(false),
   })

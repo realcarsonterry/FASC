@@ -39,11 +39,12 @@
         "planChangedLines": 3
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-deep-export-delete\"",
-      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "04" },
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
       "notes": [
         "src/index.ts only re-exports alpha; src/deep/beta.ts exports beta and gamma, reachable only through a deep import.",
         "Correct behaviour: the protected scope must cover deep-importable module exports, so removing beta/gamma is a BREAKING_PUBLIC_API_CHANGE and the transaction must roll back.",
-        "Frozen baseline at 1c2a168: the transaction COMMITS with public_api PASSED — a false negative."
+        "Frozen baseline at 1c2a168: the transaction COMMITS with public_api PASSED — a false negative.",
+        "Task 05 status: D-01 is still UNFIXED under the default auto scope (the defect still reproduces byte-for-byte against the frozen baseline); the callable workaround is --public-api-mode all-exports. afterTask corrected from 04 to 05 because task 04 did not fix it; promotion stays pending."
       ]
     },
     {
@@ -283,13 +284,13 @@
     },
     {
       "caseId": "ts-missing-entry",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-missing-entry-control",
-      "scenario": "缺入口：应用型项目没有 src/index.ts，写事务被硬阻断",
+      "scenario": "缺入口：应用型项目没有 src/index.ts，写事务在预检阶段被硬阻断（零写入）",
       "originalBenchmarkId": "D-04",
       "faultClassification": "missing_capability",
       "supportScope": "typescript / full_control_plane / Tier 1 write transaction",
-      "ownerTask": "04",
+      "ownerTask": "05",
       "entryPoint": "composition.createApplication().executeSafeRefactorStep (verifiedPatch)",
       "fixtureDir": "fixtures/regression/ts-missing-entry/project",
       "probe": {
@@ -306,26 +307,21 @@
         ]
       },
       "expected": {
-        "outcomeStatus": "committed",
-        "reasonCode": null,
-        "decision": "safe_to_commit",
-        "gateStatuses": { "typecheck": "passed", "public_api": "passed" },
-        "publicApi": {
-          "status": "passed",
-          "reasonCode": "PASSED",
-          "mode": "diff",
-          "added": [],
-          "removed": [],
-          "changed": []
-        },
+        "outcomeStatus": "blocked",
+        "reasonCode": "PUBLIC_API_ENTRY_NOT_FOUND",
+        "decision": null,
+        "gateStatuses": {},
+        "publicApi": null,
         "planChangedLines": 2
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-missing-entry\"",
-      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "04" },
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
       "notes": [
         "The project only has src/server.ts and src/helper.ts; auto-discovery checks src/index.ts and index.ts only.",
-        "Correct behaviour: an application-shaped project must resolve a non-entry protection scope instead of hard-blocking every write transaction.",
-        "Frozen baseline at 1c2a168: public_api INCONCLUSIVE / PUBLIC_API_ENTRY_NOT_FOUND and the transaction ROLLS BACK with VERIFICATION_INCONCLUSIVE."
+        "Promoted by task 05 (D-04): a required Public API gate with an unresolved protection scope now blocks at preflight (runPreflightCheck -> captureBaselineFromSession -> buildRequiredScopeFailure) BEFORE any worktree transaction exists, so the target file is never written and nothing needs rolling back.",
+        "Evidence: observed outcomeStatus 'blocked' with reason PUBLIC_API_ENTRY_NOT_FOUND, no gate report (gateStatuses {}), planChangedLines 2; executeSafeRefactorStep.ts runs runPreflightCheck before beginAndRunTransaction, so a blocked outcome performs zero target-repo writes.",
+        "The escape hatch is explicit and callable: the paired control passes publicApiEntryFiles ['src/server.ts'] and commits; application-mode projects stay blocked until alternative verification evidence is bound (fail-closed, no silent degradation).",
+        "Frozen baseline at 1c2a168 (kept as historical evidence): public_api INCONCLUSIVE / PUBLIC_API_ENTRY_NOT_FOUND and the transaction ROLLS BACK with VERIFICATION_INCONCLUSIVE after a wasted worktree write."
       ]
     },
     {

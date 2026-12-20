@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
+  PUBLIC_API_SCOPE_MODE_VALUES,
   REFACTOR_OPERATIONS,
   nonEmptyTrimmedString,
+  validatePublicApiScopeFields,
   workspacePathTransformSchema,
 } from "./common.js";
 
@@ -135,6 +137,8 @@ export const applySafeRefactorWireSchema = z.strictObject({
   testExecutionReason: z.string().optional(),
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(approvalRecordWireSchema).optional(),
+  publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+  entryFiles: z.array(z.string()).optional(),
 });
 
 function validateOperationSpecificFields(
@@ -204,7 +208,12 @@ export const applySafeRefactorArgsSchema = z
     testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
     dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(approvedUnknownStrictSchema).optional(),
+    publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+    entryFiles: z.array(workspacePathTransformSchema).optional(),
   })
-  .superRefine(validateOperationSpecificFields);
+  .superRefine((data, ctx) => {
+    validateOperationSpecificFields(data, ctx);
+    validatePublicApiScopeFields(data, ctx);
+  });
 
 export type ApplySafeRefactorArgs = z.infer<typeof applySafeRefactorArgsSchema>;

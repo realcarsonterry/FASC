@@ -372,6 +372,8 @@ describe("verification/domain/architectureFitnessDiff", () => {
           kind: "public_api",
           mode: "diff",
           candidateExportCount: 0,
+          scopeMode: null,
+          coverage: null,
           added: [],
           removed: [
             {

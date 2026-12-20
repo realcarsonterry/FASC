@@ -74,14 +74,26 @@ const portErrorCodesAreExhaustive: UncoveredPortErrorCode extends never ? true :
 const FROZEN_SNAPSHOT_KEYS = [
   "analyzer",
   "configFingerprint",
+  "coverage",
   "entryFiles",
   "exportCount",
   "exports",
   "identityVersion",
   "languageId",
   "schemaVersion",
+  "scope",
   "scopeFingerprint",
 ];
+
+const FROZEN_SCOPE_KEYS = [
+  "buildConditionFingerprint",
+  "entryFiles",
+  "logicalEntries",
+  "mode",
+  "projectId",
+];
+
+const FROZEN_COVERAGE_KEYS = ["discoveredCount", "limitations", "protectedCount"];
 
 const FROZEN_EXPORT_ENTRY_KEYS = [
   "category",
@@ -169,13 +181,24 @@ async function captureSnapshot(
   }
 }
 
+function expectCoverageShape(coverage: UnifiedPublicApiSnapshot["coverage"]): void {
+  const keys = Object.keys(coverage).sort();
+  // Unknown totals must never be reported as a percentage: only counts + limitations are allowed.
+  for (const key of keys) {
+    expect(FROZEN_COVERAGE_KEYS).toContain(key);
+  }
+  expect(keys).toContain("protectedCount");
+  expect(keys).toContain("limitations");
+  expect(typeof coverage.protectedCount).toBe("number");
+  expect(Array.isArray(coverage.limitations)).toBe(true);
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
 describe("language port contract (frozen capability, error-code, and snapshot surface)", () => {
   it("freezes exactly 12 capability ids and 4 capability statuses", () => {
     expect(capabilityIdsAreExhaustive).toBe(true);
@@ -283,15 +306,19 @@ describe("language port contract (frozen capability, error-code, and snapshot su
     }
   });
 
-  it("keeps the TypeScript public API snapshot structure at schemaVersion 2.0", async () => {
+  it("keeps the TypeScript public API snapshot structure at schemaVersion 3.0", async () => {
     const adapter = createTypeScriptLanguageAdapter();
     const snapshot = await captureSnapshot(adapter, createTempTsProject());
 
     expect(Object.keys(snapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(snapshot.schemaVersion).toBe("2.0");
+    expect(snapshot.schemaVersion).toBe("3.0");
     expect(snapshot.identityVersion).toBe("ts-identity-1.0");
     expect(snapshot.scopeFingerprint.length).toBeGreaterThan(0);
     expect(snapshot.languageId).toBe("typescript");
+    expect(Object.keys(snapshot.scope).sort()).toEqual([...FROZEN_SCOPE_KEYS].sort());
+    expect(snapshot.scope.entryFiles.length).toBeGreaterThan(0);
+    expect(snapshot.scope.buildConditionFingerprint.length).toBeGreaterThan(0);
+    expectCoverageShape(snapshot.coverage);
     expect(Object.keys(snapshot.analyzer).sort()).toEqual(["name", "version"]);
     expect(snapshot.analyzer.name).toBe("typescript");
     expect(snapshot.analyzer.version.length).toBeGreaterThan(0);
@@ -305,15 +332,17 @@ describe("language port contract (frozen capability, error-code, and snapshot su
     }
   });
 
-  it("keeps the Python and Go public API snapshot structures at schemaVersion 2.0", async () => {
+  it("keeps the Python and Go public API snapshot structures at schemaVersion 3.0", async () => {
     const pythonSnapshot = await captureSnapshot(
       createPythonLanguageAdapter(),
       copyFixtureToTemp("fixtures/messy-python-monolith"),
     );
     expect(Object.keys(pythonSnapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(pythonSnapshot.schemaVersion).toBe("2.0");
+    expect(pythonSnapshot.schemaVersion).toBe("3.0");
     expect(pythonSnapshot.identityVersion).toBe("py-identity-1.0");
     expect(pythonSnapshot.languageId).toBe("python");
+    expect(Object.keys(pythonSnapshot.scope).sort()).toEqual([...FROZEN_SCOPE_KEYS].sort());
+    expectCoverageShape(pythonSnapshot.coverage);
     for (const entry of pythonSnapshot.exports) {
       expect(Object.keys(entry).sort()).toEqual([...FROZEN_EXPORT_ENTRY_KEYS].sort());
       expect(Object.keys(entry.identity).sort()).toEqual([...FROZEN_IDENTITY_KEYS].sort());
@@ -324,9 +353,11 @@ describe("language port contract (frozen capability, error-code, and snapshot su
       copyFixtureToTemp("fixtures/messy-go-monolith"),
     );
     expect(Object.keys(goSnapshot).sort()).toEqual([...FROZEN_SNAPSHOT_KEYS].sort());
-    expect(goSnapshot.schemaVersion).toBe("2.0");
+    expect(goSnapshot.schemaVersion).toBe("3.0");
     expect(goSnapshot.identityVersion).toBe("go-identity-1.0");
     expect(goSnapshot.languageId).toBe("go");
+    expect(Object.keys(goSnapshot.scope).sort()).toEqual([...FROZEN_SCOPE_KEYS].sort());
+    expectCoverageShape(goSnapshot.coverage);
     for (const entry of goSnapshot.exports) {
       expect(Object.keys(entry).sort()).toEqual([...FROZEN_EXPORT_ENTRY_KEYS].sort());
       expect(Object.keys(entry.identity).sort()).toEqual([...FROZEN_IDENTITY_KEYS].sort());

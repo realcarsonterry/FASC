@@ -26,6 +26,8 @@ export function createFallbackDetails(gateId: VerificationGateId): VerificationG
         kind: "public_api",
         mode: "baseline_missing",
         candidateExportCount: null,
+        scopeMode: null,
+        coverage: null,
         added: [],
         removed: [],
         changed: [],

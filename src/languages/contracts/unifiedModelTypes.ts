@@ -1,5 +1,6 @@
 import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../shared/languageId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import type { ApiCoverage, ResolvedApiScope } from "./apiScopeTypes.js";
 import type {
   PublicExportIdentity,
   UnifiedPublicApiIdentityVersion,
@@ -110,7 +111,7 @@ export interface UnifiedAnalyzerConfigFingerprint {
 }
 
 export interface UnifiedPublicApiSnapshot {
-  readonly schemaVersion: "2.0";
+  readonly schemaVersion: "3.0";
   readonly identityVersion: UnifiedPublicApiIdentityVersion;
   /**
    * Fingerprint of the resolved LOGICAL protection scope (never the physical file
@@ -118,7 +119,12 @@ export interface UnifiedPublicApiSnapshot {
    */
   readonly scopeFingerprint: string;
   readonly languageId: LanguageId;
+  /** Locating information only — the logical scope lives in `scope.logicalEntries`. */
   readonly entryFiles: readonly WorkspacePath[];
+  /** Frozen logical protection scope this snapshot was captured under. */
+  readonly scope: ResolvedApiScope;
+  /** Honest disclosure of what the resolved scope does and does not protect. */
+  readonly coverage: ApiCoverage;
   readonly analyzer: UnifiedAnalyzerInfo;
   readonly configFingerprint: UnifiedAnalyzerConfigFingerprint;
   readonly exportCount: number;

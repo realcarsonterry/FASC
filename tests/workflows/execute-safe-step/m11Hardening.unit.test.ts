@@ -277,11 +277,19 @@ function createFakeWorkflow(opts: {
     summary: { total: 0, errorCount: 0, warningCount: 0, suggestionCount: 0, messageCount: 0 },
   };
   const emptyApi: PublicApiSnapshot = {
-    schemaVersion: "2.0",
+    schemaVersion: "3.0",
     identityVersion: "ts-identity-1.0",
     scopeFingerprint: "ts-scope-fp-1",
     languageId: TYPESCRIPT_LANGUAGE_ID,
     entryFiles: [SRC_FILE],
+    scope: {
+      projectId: testUnit.projectId,
+      mode: "auto",
+      logicalEntries: ["."],
+      entryFiles: [SRC_FILE],
+      buildConditionFingerprint: "explicit-entries",
+    },
+    coverage: { protectedCount: 0, limitations: [] },
     analyzer: { name: "typescript", version: "5.9.0" },
     configFingerprint: {
       hash: "h1",

@@ -1,20 +1,22 @@
 import { createHash } from "node:crypto";
-import path from "node:path";
 import type { SyntaxNode } from "../../../platform/treesitter/index.js";
 import type { ProjectUnitId } from "../../../shared/languageId.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
-import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { normalizeApiScopeSelection } from "../../contracts/public.js";
 import type {
+  ApiCoverage,
   CaptureUnifiedPublicApiInput,
   LanguagePortError,
+  ResolvedApiScope,
   UnifiedPublicApiExportEntry,
   UnifiedPublicApiReExportSource,
   UnifiedPublicApiSnapshot,
   UnifiedPublicExportCategory,
 } from "../../contracts/public.js";
 import { PYTHON_LANGUAGE_ID } from "../runtime/pythonConfigParser.js";
+import { rejectUnsupportedPythonScope, resolvePythonEntryFiles } from "./pythonApiScope.js";
 import {
   buildPythonModuleIndex,
   resolvePythonModuleOrParent,
@@ -180,61 +182,6 @@ function resolveReExportedDefinition(
     : null;
 }
 
-function resolveEntryFiles(
-  context: PythonProjectContext,
-  input: CaptureUnifiedPublicApiInput | undefined,
-): Result<readonly ParsedPythonFile[], LanguagePortError> {
-  if (input?.entryFiles !== undefined) {
-    if (input.entryFiles.length === 0) {
-      return err({
-        code: "FILE_NOT_IN_PROJECT",
-        languageId: PYTHON_LANGUAGE_ID,
-        causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-        message: "At least one explicit Public API entry file must be specified.",
-      });
-    }
-    const resolved: ParsedPythonFile[] = [];
-    for (const entryPath of [...new Set(input.entryFiles)].sort(compareWorkspacePaths)) {
-      const parsed = context.filesByPath.get(entryPath);
-      if (parsed === undefined) {
-        return err({
-          code: "FILE_NOT_IN_PROJECT",
-          languageId: PYTHON_LANGUAGE_ID,
-          causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-          message: `Public API entry file '${entryPath}' was not found in the Python project.`,
-        });
-      }
-      resolved.push(parsed);
-    }
-    return ok(resolved);
-  }
-
-  const nonTestFiles = context.files.filter((file) => !file.isTestFile);
-  const topLevelInits = nonTestFiles.filter((file) => {
-    if (path.posix.basename(file.workspacePath) !== "__init__.py") return false;
-    return context.config.sourceRoots.some((root) => {
-      const rel =
-        root === "."
-          ? file.workspacePath
-          : file.workspacePath.startsWith(`${root}/`)
-            ? file.workspacePath.slice(root.length + 1)
-            : null;
-      return rel !== null && rel.split("/").length <= 2;
-    });
-  });
-
-  const chosen = topLevelInits.length > 0 ? topLevelInits : nonTestFiles;
-  if (chosen.length === 0) {
-    return err({
-      code: "FILE_NOT_IN_PROJECT",
-      languageId: PYTHON_LANGUAGE_ID,
-      causeCode: "PUBLIC_API_ENTRY_NOT_FOUND",
-      message: "No non-test Python source modules found for Public API snapshot.",
-    });
-  }
-  return ok([...chosen].sort((a, b) => compareWorkspacePaths(a.workspacePath, b.workspacePath)));
-}
-
 function resolveReExportEntry(
   context: PythonProjectContext,
   moduleIndex: PythonModuleIndex,
@@ -326,7 +273,12 @@ export function capturePythonPublicApiSnapshot(
   context: PythonProjectContext,
   input?: CaptureUnifiedPublicApiInput,
 ): Result<UnifiedPublicApiSnapshot, LanguagePortError> {
-  const entriesResult = resolveEntryFiles(context, input);
+  const selection = normalizeApiScopeSelection(input, PYTHON_LANGUAGE_ID);
+  if (!selection.ok) return selection;
+  const scopeRejection = rejectUnsupportedPythonScope(selection.value);
+  if (scopeRejection !== null) return err(scopeRejection);
+
+  const entriesResult = resolvePythonEntryFiles(context, selection.value);
   if (!entriesResult.ok) return entriesResult;
 
   const moduleIndex = buildPythonModuleIndex(context);
@@ -347,12 +299,27 @@ export function capturePythonPublicApiSnapshot(
   const hash = createHash("sha256").update(JSON.stringify(configOptions)).digest("hex").slice(0, 16);
   const scopeFingerprint = computePythonScopeFingerprint(scopeIds);
 
+  const entryFiles = entriesResult.value.map((entry) => entry.workspacePath);
+  const scope: ResolvedApiScope =
+    selection.value.kind === "frozen"
+      ? selection.value.scope
+      : {
+          projectId,
+          mode: selection.value.request.mode,
+          logicalEntries: [...new Set(scopeIds)].sort(),
+          entryFiles,
+          buildConditionFingerprint: "python-static",
+        };
+  const coverage: ApiCoverage = { protectedCount: exports.length, limitations: [] };
+
   return ok({
-    schemaVersion: "2.0",
+    schemaVersion: "3.0",
     identityVersion: PYTHON_PUBLIC_API_IDENTITY_VERSION,
     scopeFingerprint,
     languageId: PYTHON_LANGUAGE_ID,
-    entryFiles: entriesResult.value.map((entry) => entry.workspacePath),
+    entryFiles,
+    scope,
+    coverage,
     analyzer: { name: "python-tree-sitter", version: "1.0.0" },
     configFingerprint: { hash, options: configOptions },
     exportCount: exports.length,

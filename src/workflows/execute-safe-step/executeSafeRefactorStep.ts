@@ -52,6 +52,7 @@ function buildCandidateInput(
     ...(input.publicApiEntryFiles !== undefined
       ? { publicApiEntryFiles: input.publicApiEntryFiles }
       : {}),
+    ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
     ...(input.executionAuthorization !== undefined
       ? { executionAuthorization: input.executionAuthorization }
       : {}),

@@ -7,6 +7,7 @@ import type { Result } from "../../../shared/result.js";
 import { formatSymbolId } from "../../../shared/symbolId.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type { ApiScopeRequest } from "../../contracts/public.js";
 import type {
   PlannedFileChange,
   PlannedRenameEdit,
@@ -290,6 +291,7 @@ export function buildRenameSymbolPlan(input: {
   readonly candidate: CheckedRenameCandidate;
   readonly publicExportPolicy?: PublicExportRenamePolicy;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly publicApiScope?: ApiScopeRequest;
 }): Result<RenameSymbolTransformPlan, RefactoringError> {
   const { managedProject, candidate } = input;
   const rawLocations = managedProject
@@ -335,6 +337,7 @@ export function buildRenameSymbolPlan(input: {
     ...(input.publicApiEntryFiles !== undefined
       ? { publicApiEntryFiles: input.publicApiEntryFiles }
       : {}),
+    ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
   });
   if (publicApiImpact.affectsPublicApi && (input.publicExportPolicy ?? "block") === "block") {
     return err({

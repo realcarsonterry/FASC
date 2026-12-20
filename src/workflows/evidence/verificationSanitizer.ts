@@ -145,6 +145,8 @@ function sanitizeGateDetails(
         kind: "public_api",
         mode: details.mode,
         candidateExportCount: details.candidateExportCount,
+        scopeMode: details.scopeMode,
+        coverage: details.coverage,
         added: [...details.added],
         removed: [...details.removed],
         changed: [...details.changed],

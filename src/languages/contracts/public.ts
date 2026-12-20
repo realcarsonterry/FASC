@@ -54,6 +54,19 @@ export type {
   UnifiedPublicApiIdentityVersion,
 } from "./publicApiIdentity.js";
 
+export {
+  API_SCOPE_CALLABLE_HINT,
+  normalizeApiScopeSelection,
+} from "./apiScopeTypes.js";
+export type {
+  ApiCoverage,
+  ApiScopeMode,
+  ApiScopeRequest,
+  ApiScopeSelection,
+  ApiScopeSelectionInput,
+  ResolvedApiScope,
+} from "./apiScopeTypes.js";
+
 export type {
   ProjectTestCommandResolution,
   ProjectTestCommandSpec,

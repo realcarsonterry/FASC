@@ -13,7 +13,7 @@ import type {
   VerificationArchitectureFitnessSnapshot,
   VerificationPublicApiSnapshot,
 } from "../../../src/modules/verification/public.js";
-import { createLanguageId } from "../../../src/shared/languageId.js";
+import { createLanguageId, formatProjectUnitId } from "../../../src/shared/languageId.js";
 import { ok } from "../../../src/shared/result.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 
@@ -21,6 +21,14 @@ const FIXTURE_DIR = path.resolve(process.cwd(), "fixtures/messy-monolith");
 
 const PYTHON_LANGUAGE_ID = (() => {
   const res = createLanguageId("python");
+  if (!res.ok) {
+    throw new Error(res.error.message);
+  }
+  return res.value;
+})();
+
+const PYTHON_PROJECT_ID = (() => {
+  const res = formatProjectUnitId({ languageId: PYTHON_LANGUAGE_ID, rootPath: "." });
   if (!res.ok) {
     throw new Error(res.error.message);
   }
@@ -114,11 +122,19 @@ function makePythonPublicApi(): VerificationPublicApiSnapshot {
     throw new Error(entry.error.message);
   }
   return {
-    schemaVersion: "2.0",
+    schemaVersion: "3.0",
     identityVersion: "py-identity-1.0",
     scopeFingerprint: "py-scope-fp-1",
     languageId: PYTHON_LANGUAGE_ID,
     entryFiles: [entry.value],
+    scope: {
+      projectId: PYTHON_PROJECT_ID,
+      mode: "auto",
+      logicalEntries: ["."],
+      entryFiles: [entry.value],
+      buildConditionFingerprint: "python-static",
+    },
+    coverage: { protectedCount: 0, limitations: [] },
     analyzer: { name: "python-tree-sitter", version: "1.0.0" },
     configFingerprint: { hash: "py-fp-1", options: {} },
     exportCount: 0,

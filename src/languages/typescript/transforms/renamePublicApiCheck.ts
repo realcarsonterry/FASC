@@ -1,46 +1,26 @@
 import { Node, SyntaxKind } from "ts-morph";
 import type { SourceFile } from "ts-morph";
 import type { ManagedTsProject } from "../runtime/managedTsProject.js";
-import { compareWorkspacePaths, createWorkspacePath } from "../../../shared/workspacePath.js";
+import { resolveTsPublicApiEntries } from "../runtime/entryResolution.js";
+import { normalizeApiScopeSelection } from "../../contracts/public.js";
+import type { TsResolvedEntryFile } from "../runtime/entryResolution.js";
+import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import type { ApiScopeRequest, CaptureUnifiedPublicApiInput } from "../../contracts/public.js";
 import type { PlannedRenameEdit } from "../../contracts/public.js";
 import type { CheckedRenameCandidate } from "./renameSupportChecker.js";
+import { createLanguageId } from "../../../shared/languageId.js";
+import type { LanguageId } from "../../../shared/languageId.js";
 
-const DEFAULT_PUBLIC_API_ENTRY_CANDIDATES = [
-  "src/index.ts",
-  "index.ts",
-  "src/index.tsx",
-  "index.tsx",
-] as const;
-
-function resolvePublicApiEntryFiles(
-  managedProject: ManagedTsProject,
-  explicitEntries: readonly WorkspacePath[] | undefined,
-): readonly { readonly workspacePath: WorkspacePath; readonly sourceFile: SourceFile }[] {
-  if (explicitEntries !== undefined && explicitEntries.length > 0) {
-    const unique = [...new Set(explicitEntries)].sort(compareWorkspacePaths);
-    const resolved: { readonly workspacePath: WorkspacePath; readonly sourceFile: SourceFile }[] = [];
-    for (const entryPath of unique) {
-      const sf = managedProject.getSourceFile(entryPath);
-      if (sf !== null) {
-        resolved.push({ workspacePath: entryPath, sourceFile: sf });
-      }
-    }
-    return resolved;
+function resolveTsLanguageId(): LanguageId {
+  const parsed = createLanguageId("typescript");
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
   }
-
-  for (const rawCandidate of DEFAULT_PUBLIC_API_ENTRY_CANDIDATES) {
-    const parsed = createWorkspacePath(rawCandidate);
-    if (!parsed.ok) {
-      continue;
-    }
-    const sf = managedProject.getSourceFile(parsed.value);
-    if (sf !== null) {
-      return [{ workspacePath: parsed.value, sourceFile: sf }];
-    }
-  }
-  return [];
+  return parsed.value;
 }
+
+const TS_LANGUAGE_ID: LanguageId = resolveTsLanguageId();
 
 function doesEntryReExportViaStar(
   managedProject: ManagedTsProject,
@@ -92,21 +72,57 @@ function hasUnaliasedExportSpecifierRename(
   });
 }
 
+function resolveProtectedEntries(
+  managedProject: ManagedTsProject,
+  publicApiEntryFiles: readonly WorkspacePath[] | undefined,
+  publicApiScope: ApiScopeRequest | undefined,
+): { readonly entries: readonly TsResolvedEntryFile[]; readonly unresolvedReason: string | null } {
+  const captureInput: CaptureUnifiedPublicApiInput = {
+    ...(publicApiEntryFiles !== undefined ? { entryFiles: publicApiEntryFiles } : {}),
+    ...(publicApiScope !== undefined ? { scope: publicApiScope } : {}),
+  };
+  const selection = normalizeApiScopeSelection(captureInput, TS_LANGUAGE_ID);
+  if (!selection.ok) {
+    return { entries: [], unresolvedReason: selection.error.message };
+  }
+  const resolved = resolveTsPublicApiEntries({
+    managedProject,
+    languageId: TS_LANGUAGE_ID,
+    projectRootPath: ".",
+    selection: selection.value,
+  });
+  if (!resolved.ok) {
+    return { entries: [], unresolvedReason: resolved.error.message };
+  }
+  return { entries: resolved.value.entries, unresolvedReason: null };
+}
+
 export function detectPublicApiImpact(input: {
   readonly managedProject: ManagedTsProject;
   readonly candidate: CheckedRenameCandidate;
   readonly edits: readonly PlannedRenameEdit[];
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly publicApiScope?: ApiScopeRequest;
 }): {
   readonly affectsPublicApi: boolean;
   readonly publicApiEntryFilesAffected: readonly WorkspacePath[];
+  /**
+   * Non-null when the protection scope could not be resolved. The rename precheck then reports
+   * no protected entry (unchanged legacy behaviour); the authoritative block stays the Public
+   * API gate, which fails closed on an unresolved scope.
+   */
+  readonly scopeUnresolvedReason: string | null;
 } {
-  const { managedProject, candidate, edits, publicApiEntryFiles } = input;
+  const { managedProject, candidate, edits } = input;
   if (!candidate.indexedSymbol.isExported) {
-    return { affectsPublicApi: false, publicApiEntryFilesAffected: [] };
+    return { affectsPublicApi: false, publicApiEntryFilesAffected: [], scopeUnresolvedReason: null };
   }
 
-  const entries = resolvePublicApiEntryFiles(managedProject, publicApiEntryFiles);
+  const { entries, unresolvedReason } = resolveProtectedEntries(
+    managedProject,
+    input.publicApiEntryFiles,
+    input.publicApiScope,
+  );
   const affected: WorkspacePath[] = [];
   const oldName = candidate.indexedSymbol.name;
 
@@ -130,5 +146,6 @@ export function detectPublicApiImpact(input: {
   return {
     affectsPublicApi: affected.length > 0,
     publicApiEntryFilesAffected: affected,
+    scopeUnresolvedReason: unresolvedReason,
   };
 }

@@ -4,6 +4,7 @@ import type {
   SafeRefactorOutcome,
   SafeRefactorTransformRequest,
 } from "../../workflows/execute-safe-step/index.js";
+import { parsePublicApiScopeArgs } from "../contracts/public.js";
 import { formatJson } from "./formatters.js";
 import { registerPatchSubcommand } from "./patchCommand.js";
 import {
@@ -19,6 +20,10 @@ import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 
 function collectOption(value: string, previous: string[]): string[] {
   return [...previous, value];
+}
+
+function collectEntryFiles(value: string, previous: readonly string[] | undefined): string[] {
+  return [...(previous ?? []), value];
 }
 
 function mapOutcomeExitCode(outcome: SafeRefactorOutcome): number {
@@ -44,6 +49,8 @@ interface CommonParsedRefactorArgs {
   readonly expectedRevision?: string | undefined;
   readonly commitMessage?: string | undefined;
   readonly approveUnknown: readonly string[];
+  readonly publicApiMode?: string | undefined;
+  readonly entryFiles?: readonly string[] | undefined;
   readonly json: boolean;
 }
 
@@ -55,6 +62,17 @@ async function runSafeRefactorStep(
 ): Promise<number> {
   const approvals = parseApprovals(commonArgs.approveUnknown, io);
   if (approvals === null) {
+    return EXIT_USAGE_ERROR;
+  }
+
+  const scopeArgs = parsePublicApiScopeArgs({
+    ...(commonArgs.publicApiMode !== undefined ? { mode: commonArgs.publicApiMode } : {}),
+    ...(commonArgs.entryFiles !== undefined && commonArgs.entryFiles.length > 0
+      ? { entryFiles: commonArgs.entryFiles }
+      : {}),
+  });
+  if (!scopeArgs.ok) {
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${scopeArgs.message}\n`);
     return EXIT_USAGE_ERROR;
   }
 
@@ -72,6 +90,10 @@ async function runSafeRefactorStep(
       ? { commitMessage: commonArgs.commitMessage }
       : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
+    ...(scopeArgs.value.entryFiles !== undefined
+      ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
+      : {}),
+    ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
     ...(commonArgs.allowExec
       ? {
           executionAuthorization: {
@@ -155,6 +177,15 @@ function attachSharedRefactorOptions(command: Command): Command {
       "Fingerprint-bound JSON approval record for a blocking unknown",
       collectOption,
       [],
+    )
+    .option(
+      "--public-api-mode <mode>",
+      "Public API protection scope: auto (default), package-exports, explicit-entries, all-exports, application",
+    )
+    .option(
+      "--entry-files <path>",
+      "Workspace-relative Public API entry file (repeatable; requires --public-api-mode explicit-entries)",
+      collectEntryFiles,
     )
     .option("--json", "Output JSON outcome");
 }
