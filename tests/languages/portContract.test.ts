@@ -93,7 +93,9 @@ const FROZEN_SCOPE_KEYS = [
   "projectId",
 ];
 
-const FROZEN_COVERAGE_KEYS = ["discoveredCount", "limitations", "protectedCount"];
+// `uncoveredExports` is the D-01 narrow-scope disclosure surface: named identities only,
+// never a fabricated percentage. It is optional and present only when really enumerated.
+const FROZEN_COVERAGE_KEYS = ["discoveredCount", "limitations", "protectedCount", "uncoveredExports"];
 
 const FROZEN_EXPORT_ENTRY_KEYS = [
   "category",

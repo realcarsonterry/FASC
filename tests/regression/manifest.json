@@ -736,7 +736,7 @@
       "originalBenchmarkId": "D-14",
       "faultClassification": "false_positive",
       "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
-      "ownerTask": "05",
+      "ownerTask": "10",
       "entryPoint": "composition.createApplication().analyzeWorkspace",
       "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/project",
       "probe": { "kind": "analyze" },
@@ -747,10 +747,11 @@
         "edges": ["src/entry.ts -> src/target.ts [runtime]"]
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import\"",
-      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "05" },
+      "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
         "The same module is imported twice: once for a value and once for a type.",
-        "Correct behaviour: the pair must be merged into a single runtime edge (or explicitly modelled as a multigraph), not double counted."
+        "Correct behaviour: the pair must be merged into a single runtime edge (or explicitly modelled as a multigraph), not double counted.",
+        "Ownership corrected during task 05 (M29) acceptance audit: D-14 belongs to task 10 per the FASC-AGENT-PROMPTS.md task table (task 05 = D-01/D-04/D-15; task 10 = D-11/D-13/D-14/D-19) and plan slices 32.1/32.2. The original ownerTask 05 was a task-01 transcription error; expected/role/assertions are unchanged."
       ]
     },
     {
@@ -761,7 +762,7 @@
       "originalBenchmarkId": "D-14",
       "faultClassification": "not_a_defect",
       "supportScope": "typescript / full_control_plane / Tier 0 static analysis",
-      "ownerTask": "05",
+      "ownerTask": "10",
       "entryPoint": "composition.createApplication().analyzeWorkspace",
       "fixtureDir": "fixtures/regression/ts-mixed-value-and-type-import/control-project",
       "probe": { "kind": "analyze" },
@@ -774,7 +775,8 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import-control\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
       "notes": [
-        "With only the value import present, exactly one runtime edge must be produced."
+        "With only the value import present, exactly one runtime edge must be produced.",
+        "ownerTask corrected to 10 together with its defect pair during the task 05 (M29) acceptance audit (D-14 is task 10's per the task table). ciPromotion.afterTask stays 01: this control was already promoted into regular CI at task 01 and must not be demoted."
       ]
     },
     {
@@ -964,7 +966,7 @@
         "A-01 fidelity variant of the ORIGINAL `ts-value-and-type` benchmark form: `import { value } from './target.js'` plus `import type { Shape } from './target.js'` under NodeNext with NO allowImportingTsExtensions.",
         "Frozen baseline at 1c2a168: edgeCount 2 with [runtime] + [type-only] — IDENTICAL to the `.ts`-specifier fixture. The 2-edge conclusion therefore does NOT depend on the specifier form.",
         "Correct behaviour: merge into a single runtime edge (or model the graph explicitly as a multigraph with a type-kind set).",
-        "Owner task 10 (plan 32.1/32.2 owns file-projection edge de-duplication); the pre-existing `.ts`-specifier entry ts-mixed-value-and-type-import lists ownerTask 05 and was left untouched by A-01."
+        "Owner task 10 (plan 32.1/32.2 owns file-projection edge de-duplication); the pre-existing `.ts`-specifier entry ts-mixed-value-and-type-import originally listed ownerTask 05 (task-01 transcription error) and was corrected to 10 during the task 05 (M29) acceptance audit."
       ]
     },
     {

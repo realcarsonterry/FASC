@@ -236,11 +236,19 @@ flowchart LR
 
 ### 3.3 Public API 逻辑身份与比较表示（M28 任务 04）
 
-- **契约字段**：`src/languages/contracts/publicApiIdentity.ts` 冻结 `PublicExportIdentity { projectId, scopeId, qualifiedName }` 与 `UnifiedPublicApiIdentityVersion`；`unifiedModelTypes.ts` 的 `UnifiedPublicApiSnapshot` 升到 `schemaVersion: "2.0"` 并新增 `identityVersion` + `scopeFingerprint`，`UnifiedPublicApiExportEntry` 新增 `comparisonSignature: string | null`、`comparisonIndeterminateReason: string | null` 与 `identity`。**定位信息（`entryFile` / `reExportSource`）永远不参与身份**，`signature` 只用于展示、绝不用于判等。
+- **契约字段**：`src/languages/contracts/publicApiIdentity.ts` 冻结 `PublicExportIdentity { projectId, scopeId, qualifiedName }` 与 `UnifiedPublicApiIdentityVersion`；`unifiedModelTypes.ts` 的 `UnifiedPublicApiSnapshot` 升到 `schemaVersion: "2.0"`（任务 04）并新增 `identityVersion` + `scopeFingerprint`，任务 05 再升到 `"3.0"`（新增 `scope` + `coverage`，见 §3.4）；`UnifiedPublicApiExportEntry` 新增 `comparisonSignature: string | null`、`comparisonIndeterminateReason: string | null` 与 `identity`。**定位信息（`entryFile` / `reExportSource`）永远不参与身份**，`signature` 只用于展示、绝不用于判等。
 - **语言侧唯一所有权**：`scopeId` 是可导入的逻辑作用域（TS 公开子路径、Go 模块导入路径、Python 可导入模块路径），`qualifiedName` 携带全部区分符（Go 保留接收者指针标记 `(*Box[T]).Unwrap`、Python/TS 保留导出别名）。语言差异只允许出现在各自语言包的生产者中。
 - **比较器语言无关**：`src/modules/verification/domain/publicApiDiff.ts` 只读上述契约字段，**禁止按 `languageId` 分支**。索引前先做 fail-closed 校验：重复身份（`IDENTITY_COLLISION`）、比较签名不确定（`SIGNATURE_INCONCLUSIVE`）、schema / `identityVersion` / `scopeFingerprint` 不一致（`SNAPSHOT_SCHEMA_MISMATCH` / `IDENTITY_VERSION_MISMATCH` / `SCOPE_INCOMPARABLE`）与分析器或配置指纹不一致（`TOOLCHAIN_MISMATCH`）一律拒绝比较，绝不静默降级为「已变更」。
 - **TS 规范化**：`src/languages/typescript/analysis/tsTypeCanonicalizer.ts` 从 `ts.Type` 图推导比较值（**禁止对打印文本做分隔符切分或排序**）：联合成员逐个规范化后按规范值排序；交叉、元组、类型实参、重载与参数列表保序；对象属性按名排序但保留 `?` 与 `readonly`；字符串/数字/布尔字面量保留原文；节点与深度预算耗尽时返回显式不确定原因。
 - **门禁原因码**：`gates/publicApiGate.ts` 新增 `API_IDENTITY_COLLISION` / `API_SIGNATURE_INCONCLUSIVE` / `API_SCOPE_INCOMPARABLE` / `BUILD_CONTEXT_UNRESOLVED`（均为 `inconclusive`，绝不伪装成 `passed`）。
+
+### 3.4 Public API 保护范围与应用型项目预检（M28 任务 05 / M29）
+
+- **范围契约唯一真相源**：`src/languages/contracts/apiScopeTypes.ts`（经 `languages/contracts/public.ts` 导出）冻结五模式 `ApiScopeMode`（`auto` / `package-exports` / `explicit-entries` / `all-exports` / `application`）、客户端请求 `ApiScopeRequest`、基线生成的**冻结逻辑范围** `ResolvedApiScope`（`logicalEntries` 为逻辑入口，`entryFiles` 仅定位信息；客户端禁止直接提供 `frozenScope`）、覆盖披露 `ApiCoverage`（只有计数 + `limitations` + 点名的 `uncoveredExports`，**未知总数绝不换算成百分比**）、`normalizeApiScopeSelection()`（`entryFiles` 与 `scope` 互斥、冻结范围与客户端参数互斥）与 `API_SCOPE_CALLABLE_HINT`（错误信息中提议的每个参数都必须真实可调用）。
+- **入口解析唯一所有权（TS）**：`src/languages/typescript/runtime/entryResolution.ts` + `packageExportsResolver.ts` 是 TS Public API 入口解析的唯一实现，供 `analysis/tsPublicApiCollector.ts` 与 `transforms/renamePublicApiCheck.ts` 共用：四个 index 候选（含 `.tsx` / `.mts` / `.cts`）、显式入口、可静态确认的 `package.json` 包子路径；不可确定的条件 / 通配符 / dist 映射输出 `PUBLIC_API_SCOPE_INDETERMINATE` 限制并要求显式入口。Go / Python 的范围生产者分别为 `languages/go/verification/goApiScope.ts` 与 `languages/python/verification/pythonApiScope.ts`。
+- **快照 3.0**：`UnifiedPublicApiSnapshot` 新增 `scope: ResolvedApiScope` 与 `coverage: ApiCoverage`；候选捕获必须在基线冻结逻辑范围内重解析——删除基线入口 / 缩小范围返回 `PUBLIC_API_SCOPE_ENTRY_REMOVED`（门禁判 `BREAKING_PUBLIC_API_CHANGE` 失败），包内新增源文件保持可比较。`all-exports` 的深层模块删除以 diff 中的 removed 导出呈现并阻断。
+- **入口契约共享**：`src/adapters/contracts/publicApiScopeArgs.ts`（经 `adapters/contracts/public.ts` 导出 `PUBLIC_API_SCOPE_MODES` / `isPublicApiScopeMode` / `parsePublicApiScopeArgs` 等）是 CLI `--public-api-mode` / `--entry-files` 与 MCP `publicApiMode` / `entryFiles` 的唯一参数真相源；空数组、越界、跨项目、模式冲突在入口即拒绝（零写入）。
+- **预检阻断与披露**：必需 Public API 门禁而保护范围不可解析时，`workflows/execute-safe-step/{preflightCheck,baselineCapture}.ts` 在**任何工作树写入之前**返回 `blocked`（`PUBLIC_API_ENTRY_NOT_FOUND` / `BUILD_CONTEXT_UNRESOLVED` / `PUBLIC_API_APPLICATION_MODE` 等）；独立 `verify` 则诚实 `skipped` 并点名缺口、可用参数与写事务影响。`application` 模式只有在策略允许**且**已绑定已通过的替代验证证据后才可进入事务——该绑定属任务 08，在此之前依赖该门禁的事务一律保持阻断。`modules/verification/gates/publicApiScopeDisclosure.ts` 是纯披露计算（模块内部文件，无新增跨模块依赖箭头）：默认 `auto` 对入口外导出按名披露 `uncoveredExports`，绝不把窄范围放行伪装成全覆盖。
 
 ---
 

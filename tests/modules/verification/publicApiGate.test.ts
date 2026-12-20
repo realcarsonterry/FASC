@@ -257,6 +257,12 @@ describe("verification/gates/publicApiGate", () => {
     });
     expect(standalone.status).toBe("skipped");
     expect(standalone.reasonCode).toBe("PUBLIC_API_ENTRY_NOT_FOUND");
+    // The skipped verdict must name the gap AND the write-transaction impact (M29 decision table).
+    expect(standalone.summary).toContain("No index.ts found.");
+    expect(standalone.summary).toContain("blocked at preflight");
+    expect(standalone.warnings.join(" ")).toContain(
+      "A write transaction that requires the Public API gate is blocked at preflight",
+    );
 
     const diffMode = await runPublicApiGate({
       provider: {
@@ -268,6 +274,25 @@ describe("verification/gates/publicApiGate", () => {
     });
     expect(diffMode.status).toBe("inconclusive");
     expect(diffMode.reasonCode).toBe("PUBLIC_API_ENTRY_NOT_FOUND");
+  });
+
+  it("reports an application-type project as skipped, never passed, until alternative evidence is bound (D-04)", async () => {
+    const report = await runPublicApiGate({
+      provider: {
+        captureCandidate: () =>
+          err({
+            code: "PUBLIC_API_APPLICATION_MODE",
+            message:
+              "The project is declared as an application: no Public API protection scope exists, so the Public API gate is not executed.",
+          }),
+      },
+      policy: DEFAULT_REFACTOR_VERIFICATION_POLICY.publicApi,
+    });
+    expect(report.status).toBe("skipped");
+    expect(report.reasonCode).toBe("PUBLIC_API_APPLICATION_MODE");
+    expect(report.summary).toContain("not executed");
+    expect(report.warnings.join(" ")).toContain("alternative verification evidence");
+    expect(report.warnings.join(" ")).toContain("stays blocked");
   });
 
   it("passes when an export moves inside the same logical scope (physical path changes)", async () => {

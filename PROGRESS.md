@@ -40,11 +40,79 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M29 | 打通 API 保护范围和应用型项目预检（任务 05：切片 29.1 / 29.5 全链路 / 30.1 入口解释） | 已完成 | 386 模块 0 架构违规、105 文件 481 passed \| 1 skipped（首跑 2 例 A-05 宿主超时/EPERM，按协议 `--maxWorkers=4` 复跑全绿）、覆盖率全局 84.51% 语句 / 86.34% 行；五模式保护范围 + 冻结逻辑范围 + 必需门禁预检零写入阻断；D-01 `ts-deep-export-delete` 按 M29 决策表重述并提升（A-06 待 R2 裁决）+ 新增 `all-exports` 阻断伴生用例、D-04 `ts-missing-entry` 提升；D-14 归属修正为任务 10 |
 | M28.4 | 让 API 比较认逻辑身份，保持跨语言隔离（任务 04：切片 29.2 / 29.4 / 29.5） | 已完成 | 379 模块 0 架构违规、104 文件 463 passed \| 1 skipped、覆盖率全局 86.39% 行 / 93.02% 函数；`PublicExportIdentity` 三元组 + `identityVersion` + `scopeFingerprint` + `comparisonSignature` 进入语言契约（快照 `schemaVersion` 1.0 → 2.0）；比较器在建索引前 fail-closed 拒绝重复身份 / 不确定签名 / schema·身份版本·作用域·工具链不可比；TS 比较值改由 `ts.Type` 图推导（零文本切分排序、预算耗尽返回显式不确定原因）；D-02 `ts-union-reorder` 提升为 `promoted` |
 | M28.3 | 先统一 Go 的有效构建文件集合（任务 03：切片 29.3 / 32.6） | 已完成 | 373 模块 0 架构违规、101 文件 446 passed \| 1 skipped、覆盖率全局 86.26% 行 / 92.95% 函数；Go 语言包新增 `runtime/buildConstraints.ts` / `buildConditions.ts` / `buildTagExpression.ts` 作为「文件是否参与构建」唯一真相源，包索引 / 依赖图 / 符号 / 引用 / Public API 快照 / 缓存键全部复用同一份选择结果；缓存键纳入规范化构建条件 + 选择规则版本；未决参与保守阻断写事务；D-03 `go-same-package-move` 与 D-13 `go-build-tag` 提升为 `promoted` |
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M29：API 保护范围与应用型项目预检（任务 05）
+
+> 起始提交 `a901591`（覆盖率并发封顶）。切片 **29.1 / 29.5（全链路）/ 30.1（入口解释）**；覆盖 **D-01、D-04、D-15**。
+> 本记录由**第三续接实施子 Agent**完成：part 1（`cd1cc8b`，55 文件）与 part 2（`4be64ba`，15 文件）已实现并提交主体。本轮**先验收审计、后补齐缺口**：新增 6 个验收证据测试、补 1 个契约冻结键、修正 1 处 D-14 归属转录错误，**未重写任何已交付实现**。
+
+### 交付范围
+
+- **`src/languages/typescript/runtime/entryResolution.ts`（新建）**：TS Public API 入口解析唯一所有者——四个 index 候选（含 `.tsx` / `.mts` / `.cts`）、显式入口、冻结逻辑范围重解析；候选删除基线入口 → `PUBLIC_API_SCOPE_ENTRY_REMOVED` fail-closed，`all-exports` 的删除以 diff removed 呈现。
+- **`src/languages/typescript/runtime/packageExportsResolver.ts`（新建）**：零执行只读解析 `package.json` `exports` 到项目内 TS 源文件入口；条件 / 通配符 / dist 映射输出 limitations（不可静态确定即要求显式入口）。
+- **`src/languages/contracts/apiScopeTypes.ts`（新建）**：五模式范围契约唯一真相源——`ApiScopeMode` / `ApiScopeRequest` / `ResolvedApiScope`（冻结**逻辑**范围，客户端禁止提供 `frozenScope`）/ `ApiCoverage`（只有计数 + limitations + 点名 `uncoveredExports`，未知总数绝不换算百分比）/ `normalizeApiScopeSelection()`（参数互斥裁决）/ `API_SCOPE_CALLABLE_HINT`（错误中提议的每个参数真实可调用）。
+- **`src/adapters/contracts/publicApiScopeArgs.ts`（新建）**：CLI `--public-api-mode` / `--entry-files` 与 MCP `publicApiMode` / `entryFiles` 共享参数唯一真相源；空数组、越界、跨项目、模式冲突在入口即拒绝（零写入）。
+- **`src/languages/{go,python}/verification/{goApiScope,pythonApiScope}.ts`（新建）**：Go / Python 保护范围生产者（逻辑包导入路径 / 模块 id；application 与缺入口 fail-closed）。
+- **`src/modules/verification/gates/publicApiScopeDisclosure.ts`（新建）**：纯披露计算——默认 `auto` 点名入口外未覆盖导出（含「删除时仍未覆盖」警示），绝不把窄范围放行伪装成全覆盖。
+- **`src/modules/verification/gates/publicApiGate.ts`**：范围缺口 → 独立 verify `skipped`（点名缺口 + 可用参数 + 写事务影响）/ diff 模式 `inconclusive`；`application` → `skipped`（`PUBLIC_API_APPLICATION_MODE`）；`ENTRY_REMOVED` → `failed` + `BREAKING_PUBLIC_API_CHANGE`；不可比原因映射沿用任务 04。
+- **`src/workflows/execute-safe-step/{preflightCheck,baselineCapture}.ts`**：必需 Public API 门禁而范围不可解析 → **任何工作树写入之前** `blocked`（零写入）；application 附 `APPLICATION_MODE_BLOCK_NOTE`（策略允许 AND 已通过替代验证绑定尚不可用）。
+- **全链路接线**：`verify-workspace/verifyWorkspace.ts`、`verificationProviderFactory.ts`、`adapters/cli/{analysisCommands,patchCommand,refactorCommand,refactorArgs,schemas}.ts`、`adapters/mcp/schemas/*` 与工具入口透传 scope；`tsPublicApiCollector.ts` 与 `renamePublicApiCheck.ts` 共用 `entryResolution`；快照 `schemaVersion` 2.0 → 3.0（新增 `scope` + `coverage`）。
+- **测试（part 1–2）**：`tests/adapters/publicApiScopeSurface.e2e.test.ts`（7 例，真实 `runCli` + 真实 MCP 协议，证明提议参数可调用且非法输入零写入拒绝）、`goVerification.test.ts` 冻结逻辑范围（同包新文件可比较 / 删包与删显式入口 fail-closed）、`buildSelectionCache.test.ts` 预检 `blocked` 零写入、回归清单更新。
+- **测试（本轮补齐）**：`publicApiAndDiagnostics.test.ts` +4 例（application 拒绝 / 条件 dist 导出 `PUBLIC_API_SCOPE_INDETERMINATE` + 可调用参数 / TSX index 自动发现 / 显式多入口冻结范围：删入口 fail-closed、包内新文件仍可比较）；`publicApiGate.test.ts` +1 例 application `skipped` 并强化既有 skipped 用例的「点名缺口 + 写事务影响」断言；`executeSafeRefactorStep.unit.test.ts` +1 例 application 预检 `blocked` 零写入（`sandboxBeginCalls` / `applyCalls` / 候选会话均为 0）；`portContract.test.ts` `FROZEN_COVERAGE_KEYS` 补 `uncoveredExports`（与 D-01 披露契约对齐）。
+- **文档**：`ARCHITECTURE.md` 新增 §3.4（范围契约 / 入口解析所有权 / 预检阻断与披露），§3.3 同步快照 3.0。
+
+### 门禁验证记录（本轮最终改动后实测）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (386 modules, 2421 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm run build` | 0 | 无输出（先于测试执行，保证编译产物 E2E 使用新鲜 `dist/`） |
+| `npm test`（首跑） | 1 | `Test Files 2 failed \| 103 passed (105)` / `Tests 2 failed \| 479 passed \| 1 skipped (482)`，92.22s。两例失败**均为 A-05 宿主抖动类**：`tests/cli/cli.e2e.test.ts` `TestTimeoutError: Test timed out in 15000ms`；`tests/languages/python/pythonAnalysis.integration.test.ts` `TestTimeoutError: Test timed out in 30000ms` + 清理临时目录 `EPERM, Permission denied` |
+| `npx vitest run --maxWorkers=4`（A-05 协议复跑一次） | 0 | `Test Files 105 passed (105)` / `Tests 481 passed \| 1 skipped (482)`，178.09s |
+| `npm run test:coverage` | 0 | `Test Files 105 passed (105)` / `Tests 481 passed \| 1 skipped (482)`，285.15s；全局 Statements 84.51% / Branches 71.74% / Functions 92.93% / Lines 86.34%，全部目录门槛过线 |
+
+任务 05 改动目录覆盖率（S / B / F / L）：`modules/verification` 98.5 / 90.76 / 100 / 98.5（`publicApiGate.ts` 94.82 / 72.91 / 100 / 94.73，`publicApiScopeDisclosure.ts` 100 / 91.66 / 100 / 100，`publicApiDiff.ts` 97.59 / 92.15 / 100 / 97.53）；`languages/go/verification` 86.85 / 65.73 / 98.61 / 93.3（`goApiScope.ts` 90 / 78.12 / 100 / 89.28）；`languages/python/verification` 83.63 / 65.29 / 95.14 / 88.47（`pythonApiScope.ts` 77.08 / 62.5 / 83.33 / 77.77）；`languages/registry` 100 / 100 / 100 / 100；`languages/typescript/runtime` 82.92 / 69.04 / 88.23 / 83.07（`entryResolution.ts` 91.48 / 81.81 / 90.47 / 92.39，`packageExportsResolver.ts` 69.33 / 62.74 / 85.71 / 70.27）；`languages/typescript/analysis` 85.43 / 68.79 / 95.95 / 87.97（`tsPublicApiCollector.ts` 95.77 / 75 / 100 / 95.52）；`languages/typescript/transforms` 84.8 / 74.17 / 96.61 / 84.72；`adapters/contracts` 94.16 / 78.57 / 100 / 94.16（`publicApiScopeArgs.ts` 96.15 / 95 / 100 / 96.15）；`workflows/execute-safe-step` 87.07 / 78.17 / 94.78 / 87.9。
+
+> 说明：覆盖率配置沿用既有排除规则（`*Types.ts` / `public.ts` 等不计行），故 `apiScopeTypes.ts` 无独立覆盖行；**未改任何门槛、`vitest.config.ts`、`testTimeout` 或 `npm test` 脚本**。`skipped` 的 1 例仍为 M27 场景 4（本机无 `oxlint`/`ruff`/`golangci-lint` 的诚实跳过），未报成 passed。全量门禁在本轮全部代码/测试改动之后执行；其后的 `PROGRESS.md` / `ARCHITECTURE.md` 文档编辑另以定向复跑验证（`arch-guard` + `architectureAssessment` + `regressionBaseline` 共 3 文件 54 测试，退出码 0）。
+
+### 与计划/契约的偏离（逐条理由）
+
+1. **A-06：D-01 `ts-deep-export-delete` 期望重述（待 R2 裁决）**。任务 01 原期望为默认 auto 下 `rolled_back` + `BREAKING_PUBLIC_API_CHANGE`；冻结的 M29 决策表（`FASC-M28-M34-PLAN.md` 第 124 行「默认 auto 报告入口外导出未覆盖；严格 all-exports 对删除深层模块负责」、第 126 行「严格范围阻断、窄范围明确披露」）把责任一分为二。本任务把期望重述为 `committed` + `public_api: passed` + `uncoveredExports` 点名 `src/deep/beta.ts::beta` / `::gamma`（**按设计提交但显式披露**），并新增同夹具伴生用例 `ts-deep-export-delete-all-exports`（同一删除在 `all-exports` 下 `rolled_back` + `BREAKING_PUBLIC_API_CHANGE`）钉住阻断半边。冻结基线 JSON 逐字节保留为「静默漏放」历史证据；这是期望重述而非断言削弱，**pending R2 adjudication（issue A-06）**。
+2. **M15 脱敏断言调整（供 R2 复核）**。`tests/workflows/sandbox-maintenance/maintenanceAndRollback.e2e.test.ts` 的泄漏探针从导出名 `FLAT_FEE` 改为私有源标记 `PRIVATE_RATE_MARKER` + 字面源文本行（`export const FLAT_FEE` / `import { FLAT_FEE } from "./fee.ts"`），同时**正向断言**披露身份 `src/fee.ts::FLAT_FEE` 必须存在。理由：M29 窄范围披露契约要求按名点名未覆盖导出，而导出名是结构化 API 元数据（证据本就携带 added/removed/changed 导出名），继续以导出名为泄漏探针会与披露契约直接冲突。脱敏意图（目标仓**原始源码内容**与宿主绝对路径绝不进入证据）由私有标记 + 源文本探针保留并加强。
+3. **D-14 归属修正**。`ts-mixed-value-and-type-import`（defect 与 control）`ownerTask` 05 → 10，defect 的 `ciPromotion.afterTask` 05 → 10；control 的 `afterTask` 保持 01（任务 01 已提升进常规 CI，不得降级）。依据：`FASC-AGENT-PROMPTS.md` 任务表第 93 行（任务 05 = D-01/D-04/D-15）与第 98 行（任务 10 = D-11/D-13/D-14/D-19）、计划切片 32.1/32.2。`expected` / `role` / 断言零改动；原 05 为任务 01 转录错误。
+4. **application 替代验证绑定未实施（属任务 08）**。显式 `application` 目前一律 fail-closed：独立 verify `skipped`（API 未执行），必需写事务 `blocked`。决策表「仅在策略允许且已指定替代验证时可进入事务，替代证据未通过不能合并」中的证据绑定能力由任务 08（切片 29.5 替代验证复验 / 30.5）交付；在此之前相关事务保持阻断，无静默降级。
+5. **30.1 仅实施「入口解释」部分**。skipped/blocked 信息点名缺口、可用参数（`API_SCOPE_CALLABLE_HINT`）与写事务影响；完整 `doctor --explain-gates` 属任务 06，本轮未实施。
+6. **`buildSelectionCache.test.ts` 期望更新为更强拒绝**。`BUILD_CONTEXT_UNRESOLVED` 从任务 03 的 `rolled_back`（浪费一次工作树写入后回滚）改为预检 `blocked`（零写入、无 gate report）——写拒绝语义严格更强，非放宽。
+
+### 未采集项 / 遗留风险
+
+- **`packageExportsResolver.ts` 覆盖率偏低**（69.33 / 62.74 / 85.71 / 70.27）：未覆盖 unreadable / 非法 JSON `package.json` 与非法 workspace path 分支；目录级门槛过线，本轮未新增专门夹具。
+- **`pythonApiScope.ts` 部分冻结重解析分支无专门 Python 夹具**（77.08 / 62.5 / 83.33 / 77.77；目录聚合过线）。Go 侧已有完整冻结逻辑范围正负向证据。
+- **A-05 宿主抖动仍在**：`npm test` 默认并发下子进程 E2E 偶发超时/EPERM（本轮首跑 2 例，均为 timeout 类），按协议 `--maxWorkers=4` 复跑一次全绿；两次结果均如实记录于上表。
+- **未做真实多语言仓库端到端采集**：验收证据为隔离临时夹具 + 回归清单 + 真实 CLI/MCP 协议 E2E。
+- **应用型项目替代验证证据绑定（任务 08）未交付**：依赖该证据的事务在此之前保持阻断。
+
+### 回归用例提升（任务 05）
+
+| caseId | 缺陷 | 修复前（冻结基线 `1c2a168`） | 修复后 | 状态 |
+|---|---|---|---|---|
+| `ts-deep-export-delete`（D-01） | 深层导出删除静默漏放 | `committed` + `public_api: passed` + **零披露** | `committed` + `passed` + `uncoveredExports` 点名 beta/gamma + 窄范围警示（A-06 重述） | **promoted** |
+| `ts-deep-export-delete-all-exports`（新增伴生） | — | — | 同一删除在 `all-exports` 下 `rolled_back` + `BREAKING_PUBLIC_API_CHANGE` | **promoted** |
+| `ts-missing-entry`（D-04） | 缺入口浪费写入后回滚 | `inconclusive` + `rolled_back`（`VERIFICATION_INCONCLUSIVE`） | 预检 `blocked` + `PUBLIC_API_ENTRY_NOT_FOUND`，零写入、无 gate report | **promoted** |
+| `ts-missing-entry-control` | — | 显式入口 `committed` | 期望强化：仍 `committed` 且必须披露 `src/helper.ts::helper` 未覆盖 | control（随主用例强化） |
+| `ts-missing-entry-cli-phantom-option`（D-04/D-15） | — | 任务 02 已提升 | 本轮未降级、期望未改 | promoted（任务 02） |
+
+清单现状：**28 用例 = 8 promoted / 14 control / 6 defect**。剩余 defect 与归属：`patch-distant-two-lines`（09）、`ts-mixed-value-and-type-import`（本轮修正为 10）、4 例 D-14 全局脚本用例（10）。`tests/regression/baseline/*.json` **逐字节未改动**。
 
 ---
 

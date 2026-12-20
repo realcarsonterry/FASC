@@ -6,6 +6,7 @@ import type {
 } from "../../../src/languages/contracts/public.js";
 import { TYPESCRIPT_LANGUAGE_ID } from "../../../src/languages/typescript/public.js";
 import type {
+  AnalysisError,
   PublicApiSnapshot,
   ResidualUnknown,
   TypeDiagnosticsReport,
@@ -202,6 +203,7 @@ interface FakeHarnessOptions {
   readonly gateReport?: VerificationReport;
   readonly onVerifyThrow?: Error;
   readonly onBaselineDiagnosticsThrow?: Error;
+  readonly onBaselinePublicApiError?: AnalysisError;
   readonly commitMode?: "committed" | "cleanup_warning" | "merge_conflict";
   readonly rollbackThrows?: Error;
 }
@@ -415,6 +417,9 @@ function createFakeHarness(options: FakeHarnessOptions = {}) {
         capturePublicApi: async () => {
           if (!isCandidate) {
             mainCapturePublicApiCalls += 1;
+            if (options.onBaselinePublicApiError !== undefined) {
+              return err(options.onBaselinePublicApiError);
+            }
           }
           return ok(emptyApi);
         },
@@ -857,6 +862,32 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
     expect(blockedStats.mainScanUnknownsCalls).toBe(1);
     expect(blockedStats.mainCollectDiagnosticsCalls).toBe(0);
     expect(blockedStats.mainCapturePublicApiCalls).toBe(0);
+  });
+
+  it("blocks at preflight with zero writes when the required Public API scope is an application (D-04)", async () => {
+    const harness = createFakeHarness({
+      onBaselinePublicApiError: {
+        code: "PUBLIC_API_APPLICATION_MODE",
+        message:
+          "The project is declared as an application: no Public API protection scope exists, so the Public API gate is not executed.",
+      },
+    });
+    const outcome = await executeSafeRefactorStep(harness.ports, {
+      ...harness.baseInput,
+      publicApiScope: { mode: "application" },
+    });
+    expect(outcome.status).toBe("blocked");
+    if (outcome.status === "blocked") {
+      expect(outcome.reason.code).toBe("PUBLIC_API_APPLICATION_MODE");
+      expect(outcome.reason.message).toContain("Public API gate is required");
+      expect(outcome.reason.message).toContain(
+        "policy allows it AND an already-passed alternative verification",
+      );
+    }
+    const stats = harness.getStats();
+    expect(stats.sandboxBeginCalls).toBe(0);
+    expect(stats.applyCalls).toBe(0);
+    expect(stats.candidateSessionOpenCalls).toBe(0);
   });
 
   it("preserves failed outcome semantics when baseline capture fails inside the merged main session", async () => {

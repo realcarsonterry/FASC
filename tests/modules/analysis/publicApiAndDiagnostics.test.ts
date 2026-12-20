@@ -172,6 +172,106 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     ]);
   });
 
+  it("refuses an application-type project with PUBLIC_API_APPLICATION_MODE instead of inventing a scope (D-04)", async () => {
+    const root = createTempWorkspace("refact-application-", {
+      "src/server.ts": "export const start = (): void => {};\n",
+    });
+    const result = await capturePublicApi({ targetPath: root }, { scope: { mode: "application" } });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PUBLIC_API_APPLICATION_MODE");
+    expect(result.error.message).toContain("application");
+  });
+
+  it("fails closed with PUBLIC_API_SCOPE_INDETERMINATE for conditional/dist package exports and names callable parameters", async () => {
+    const root = createTempWorkspace("refact-conditional-exports-", {
+      "package.json": JSON.stringify({
+        name: "conditional-lib",
+        exports: { ".": { import: "./dist/index.js", require: "./dist/index.cjs" } },
+      }),
+      "src/index.ts": "export const value = 1;\n",
+    });
+    const result = await capturePublicApi(
+      { targetPath: root },
+      { scope: { mode: "package-exports" } },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PUBLIC_API_SCOPE_INDETERMINATE");
+    expect(result.error.message).toContain("./dist/index.js");
+    expect(result.error.message).toContain("--public-api-mode explicit-entries");
+    expect(result.error.message).toContain("publicApiMode");
+  });
+
+  it("auto-discovers a TSX index entry (src/index.tsx) without explicit parameters", async () => {
+    const root = createTempWorkspace("refact-tsx-entry-", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          target: "ES2023",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          strict: true,
+          jsx: "react-jsx",
+          noEmit: true,
+        },
+        include: ["src"],
+      }),
+      "src/index.tsx": "export const App = (): string => 'app';\n",
+    });
+    const result = await capturePublicApi({ targetPath: root });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.scope.mode).toBe("auto");
+    expect(result.value.scope.entryFiles).toContain("src/index.tsx");
+    expect(result.value.exports.map((entry) => entry.name)).toContain("App");
+  });
+
+  it("freezes the logical scope for explicit multi-entry baselines: deleting an entry fails closed while new in-scope source files stay allowed", async () => {
+    const root = createTempWorkspace("refact-frozen-multi-entry-", {
+      "src/index.ts": "export { alpha } from './alpha.ts';\n",
+      "src/alpha.ts": "export const alpha = 1;\n",
+      "src/lib.ts": "export const lib = 2;\n",
+    });
+    const entryPath = (raw: string) => {
+      const parsed = createWorkspacePath(raw);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      return parsed.value;
+    };
+    const baseline = await capturePublicApi(
+      { targetPath: root },
+      {
+        scope: {
+          mode: "explicit-entries",
+          entries: [entryPath("src/index.ts"), entryPath("src/lib.ts")],
+        },
+      },
+    );
+    expect(baseline.ok).toBe(true);
+    if (!baseline.ok) return;
+    expect(baseline.value.scope.mode).toBe("explicit-entries");
+    expect(baseline.value.scope.entryFiles).toHaveLength(2);
+
+    // A NEW source file inside the project is not a scope shrink: the frozen LOGICAL scope
+    // (not a physical file list) must keep the candidate comparable.
+    fs.writeFileSync(path.join(root, "src/extra.ts"), "export const extra = 3;\n", "utf8");
+    const withNewFile = await capturePublicApi(
+      { targetPath: root },
+      { frozenScope: baseline.value.scope },
+    );
+    expect(withNewFile.ok).toBe(true);
+
+    // Deleting a baseline entry inside the frozen scope must fail closed, never silently shrink.
+    fs.rmSync(path.join(root, "src/lib.ts"));
+    const removed = await capturePublicApi(
+      { targetPath: root },
+      { frozenScope: baseline.value.scope },
+    );
+    expect(removed.ok).toBe(false);
+    if (removed.ok) return;
+    expect(removed.error.code).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+    expect(removed.error.message).toContain("src/lib.ts");
+  });
+
   it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
     const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);
