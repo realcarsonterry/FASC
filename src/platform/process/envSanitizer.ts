@@ -27,6 +27,10 @@ const WINDOWS_MINIMAL_ENV_KEYS = [
 
 const VALID_ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+export function isValidEnvKeyName(key: string): boolean {
+  return VALID_ENV_KEY_PATTERN.test(key);
+}
+
 export function getMinimalAllowedEnvKeys(
   platform: NodeJS.Platform = process.platform,
 ): readonly string[] {
@@ -97,9 +101,19 @@ export function buildSanitizedProcessEnv(options?: {
   const platform = options?.platform ?? process.platform;
   const sourceEnv = options?.sourceEnv ?? process.env;
   const caseInsensitive = platform === "win32";
+  const extraAllowedKeys = options?.extraAllowedKeys ?? [];
+  for (const key of extraAllowedKeys) {
+    if (!VALID_ENV_KEY_PATTERN.test(key)) {
+      return err({
+        code: "INVALID_ENV_OVERRIDE",
+        message: "Allowed environment key contains invalid characters.",
+      });
+    }
+  }
+
   const allowedKeys = [
     ...getMinimalAllowedEnvKeys(platform),
-    ...(options?.extraAllowedKeys ?? []),
+    ...extraAllowedKeys,
   ];
 
   const sanitized: Record<string, string> = {};
