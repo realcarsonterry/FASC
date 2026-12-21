@@ -253,6 +253,34 @@ function buildGoDependencyCapabilities(params: {
   };
 }
 
+function collectGoEnvCacheSources(env: Readonly<Record<string, string | undefined>>) {
+  const envOverrides: Record<string, string> = {};
+  const readonlyLookupRoots: string[] = [];
+  const lookupSources: DependencyLookupSource[] = [];
+  let hasModCache = false;
+  let hasBuildCache = false;
+
+  for (const key of GO_ALLOWED_ENV_KEYS) {
+    const value = env[key]?.trim();
+    if (value === undefined || value.length === 0) continue;
+    envOverrides[key] = value;
+    const readable = isReadableDirSafe(value);
+    const suffix = readable ? "" : " (unverified-path)";
+    if (key === "GOMODCACHE") {
+      readonlyLookupRoots.push(value);
+      hasModCache = hasModCache || readable;
+      lookupSources.push({ kind: "go_mod_cache", label: `env:${key}${suffix}`, readOnly: true });
+    } else if (key === "GOPATH") {
+      hasModCache = hasModCache || readable;
+      lookupSources.push({ kind: "go_mod_cache", label: `env:${key}${suffix}`, readOnly: true });
+    } else if (key === "GOCACHE") {
+      hasBuildCache = hasBuildCache || readable;
+      lookupSources.push({ kind: "go_build_cache", label: `env:${key}${suffix}`, readOnly: true });
+    }
+  }
+  return { envOverrides, readonlyLookupRoots, lookupSources, hasModCache, hasBuildCache };
+}
+
 export function createGoWorktreeDependencyProvider(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): WorktreeDependencyProviderPort {
@@ -280,47 +308,18 @@ export function createGoWorktreeDependencyProvider(
         });
       }
 
-      const envOverrides: Record<string, string> = {};
-      const readonlyLookupRoots: string[] = [];
-      const lookupSources: DependencyLookupSource[] = [];
-      let hasModCache = false;
-      let hasBuildCache = false;
-
-      for (const key of GO_ALLOWED_ENV_KEYS) {
-        const value = env[key]?.trim();
-        if (value !== undefined && value.length > 0) {
-          envOverrides[key] = value;
-          const readable = isReadableDirSafe(value);
-          if (key === "GOMODCACHE" || key === "GOPATH") {
-            readonlyLookupRoots.push(value);
-            hasModCache = hasModCache || readable;
-            lookupSources.push({
-              kind: "go_mod_cache",
-              label: `env:${key}${readable ? "" : " (unverified-path)"}`,
-              readOnly: true,
-            });
-          } else if (key === "GOCACHE") {
-            hasBuildCache = hasBuildCache || readable;
-            lookupSources.push({
-              kind: "go_build_cache",
-              label: `env:${key}${readable ? "" : " (unverified-path)"}`,
-              readOnly: true,
-            });
-          }
-        }
-      }
-
+      const collected = collectGoEnvCacheSources(env);
       return ok({
         strategy: input.strategy,
-        readonlyLookupRoots,
-        envOverrides,
+        readonlyLookupRoots: collected.readonlyLookupRoots,
+        envOverrides: collected.envOverrides,
         capabilities: buildGoDependencyCapabilities({
           strategy: input.strategy,
-          hasModCache,
-          hasBuildCache,
-          configuredKeys: Object.keys(envOverrides),
+          hasModCache: collected.hasModCache,
+          hasBuildCache: collected.hasBuildCache,
+          configuredKeys: Object.keys(collected.envOverrides),
         }),
-        lookupSources,
+        lookupSources: collected.lookupSources,
         limitations: [GO_READONLY_MODCACHE_LIMITATION],
       });
     },
