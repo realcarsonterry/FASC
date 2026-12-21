@@ -32,6 +32,7 @@ const DIST_PYTHON_WASM = path.join(
 );
 
 const tempDirs: string[] = [];
+const activeClients: Client[] = [];
 
 function makeTempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -39,11 +40,17 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  while (activeClients.length > 0) {
+    const client = activeClients.pop();
+    if (client !== undefined) {
+      await client.close().catch(() => undefined);
+    }
+  }
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
     }
   }
 });
@@ -317,14 +324,18 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
 
     // 5. Phase 5 write-time syntax verification accepts valid Python and rejects syntax errors
     const pyAdapter = createPythonLanguageAdapter();
-    const validCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
-      { file: "app.py" as never, content: "def ok() -> int:\n    return 1\n" },
-    ]);
-    expect(validCheck.ok).toBe(true);
-    const brokenCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
-      { file: "app.py" as never, content: "def broken(\n    return 1\n" },
-    ]);
-    expect(brokenCheck.ok).toBe(false);
+    try {
+      const validCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
+        { file: "app.py" as never, content: "def ok() -> int:\n    return 1\n" },
+      ]);
+      expect(validCheck.ok).toBe(true);
+      const brokenCheck = await pyAdapter.syntaxAndPatch.verifyWrittenSyntax([
+        { file: "app.py" as never, content: "def broken(\n    return 1\n" },
+      ]);
+      expect(brokenCheck.ok).toBe(false);
+    } finally {
+      await pyAdapter.dispose?.();
+    }
   });
 
   it("runs compiled dist/ CLI and MCP smoke tests against messy-python-monolith from an external cwd", async () => {
@@ -379,6 +390,7 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
       cwd: externalCwd,
     });
     const client = new Client({ name: "fasc-py-smoke", version: "1.0.0" });
+    activeClients.push(client);
     try {
       await client.connect(transport);
       const openTool = await client.callTool({

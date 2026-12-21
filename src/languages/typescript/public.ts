@@ -126,6 +126,9 @@ export function createTypeScriptLanguageAdapter(
       ],
       deadCode: createTsDeadCodeProvider(options?.deadCode),
     },
+    dispose(): void {
+      // Sessions created by openSession() own and dispose their individual ts-morph Projects.
+    },
   };
 }
 

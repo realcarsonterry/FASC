@@ -132,7 +132,9 @@ export interface GoLanguageAdapterOptions {
 export function createGoLanguageAdapter(
   options?: GoLanguageAdapterOptions,
 ): LanguageAdapter {
+  const ownsRuntime = options?.treeSitterRuntime === undefined;
   const runtime = options?.treeSitterRuntime ?? createTreeSitterRuntime();
+  let disposed = false;
   return {
     languageId: GO_LANGUAGE_ID,
     capabilities: GO_CAPABILITY_MATRIX,
@@ -150,6 +152,15 @@ export function createGoLanguageAdapter(
     tier1Extensions: {
       externalChecks: [createGoLintCheckProvider(options?.lint)],
       deadCode: createGoDeadCodeProvider(options?.deadCode),
+    },
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      if (ownsRuntime) {
+        runtime.dispose();
+      }
     },
   };
 }

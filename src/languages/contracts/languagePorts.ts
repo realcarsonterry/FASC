@@ -282,4 +282,9 @@ export interface LanguageAdapter {
   readonly worktreeDependency?: WorktreeDependencyProviderPort | null;
   readonly nativeTransform: NativeTransformProviderPort | null;
   readonly tier1Extensions?: LanguageTier1Extensions;
+  /**
+   * Optional idempotent disposal hook for adapter-owned runtime resources (for example a
+   * self-created Tree-sitter WASM runtime). Must never dispose externally injected runtimes.
+   */
+  dispose?(): Promise<void> | void;
 }

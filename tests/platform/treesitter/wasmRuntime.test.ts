@@ -96,4 +96,35 @@ describe("platform/treesitter WASM runtime and AST utils", () => {
       process.chdir(originalCwd);
     }
   });
+
+  it("tracks active trees and disposes runtime idempotently without double-freeing caller-disposed trees", async () => {
+    const runtime = createTreeSitterRuntime();
+    expect(runtime.isDisposed).toBe(false);
+
+    const parsed1 = await runtime.parseSource("python", "A = 1\n");
+    const parsed2 = await runtime.parseSource("python", "B = 2\n");
+    expect(parsed1.ok && parsed2.ok).toBe(true);
+    if (!parsed1.ok || !parsed2.ok) return;
+
+    // Caller disposes tree 1 explicitly; tree 2 remains open for runtime.dispose().
+    parsed1.value.dispose();
+    expect(parsed1.value.isDisposed).toBe(true);
+    expect(parsed2.value.isDisposed).toBe(false);
+
+    runtime.dispose();
+    expect(runtime.isDisposed).toBe(true);
+    expect(parsed2.value.isDisposed).toBe(true);
+
+    // Calling runtime.dispose() and tree.dispose() again must remain strictly idempotent.
+    expect(() => runtime.dispose()).not.toThrow();
+    expect(() => parsed1.value.dispose()).not.toThrow();
+    expect(() => parsed2.value.dispose()).not.toThrow();
+
+    // Post-dispose operations fail closed with RUNTIME_DISPOSED.
+    const afterDispose = await runtime.parseSource("python", "C = 3\n");
+    expect(afterDispose.ok).toBe(false);
+    if (!afterDispose.ok) {
+      expect(afterDispose.error.code).toBe("RUNTIME_DISPOSED");
+    }
+  });
 });

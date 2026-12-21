@@ -13,7 +13,8 @@ export type TreeSitterErrorCode =
   | "GRAMMAR_ASSET_NOT_FOUND"
   | "GRAMMAR_LOAD_FAILED"
   | "PARSE_FAILED"
-  | "TREE_DISPOSED";
+  | "TREE_DISPOSED"
+  | "RUNTIME_DISPOSED";
 
 export interface TreeSitterError {
   readonly code: TreeSitterErrorCode;
@@ -41,6 +42,7 @@ export interface TreeSitterRuntimeOptions {
 }
 
 export interface TreeSitterRuntime {
+  readonly isDisposed: boolean;
   ensureInitialized(): Promise<Result<void, TreeSitterError>>;
   resolveGrammarWasmPath(
     grammar: TreeSitterGrammarKey,
@@ -50,11 +52,14 @@ export interface TreeSitterRuntime {
     grammar: TreeSitterGrammarKey,
     sourceText: string,
   ): Promise<Result<ManagedSyntaxTree, TreeSitterError>>;
+  dispose(): void;
 }
 
 interface RuntimeState {
+  disposed: boolean;
   initPromise: Promise<Result<void, TreeSitterError>> | null;
   readonly languageCache: Map<TreeSitterGrammarKey, Promise<Result<Language, TreeSitterError>>>;
+  readonly activeTrees: Set<ManagedSyntaxTree>;
   readonly grammarPathOverrides:
     | Readonly<Partial<Record<TreeSitterGrammarKey, string>>>
     | undefined;
@@ -114,13 +119,14 @@ function createManagedSyntaxTree(
   sourceText: string,
   parser: Parser,
   tree: Tree,
+  onDispose: (managed: ManagedSyntaxTree) => void,
 ): ManagedSyntaxTree {
   let disposed = false;
   const ensureActive = (): void => {
     if (disposed) throw new Error("ManagedSyntaxTree has already been disposed.");
   };
 
-  return {
+  const managed: ManagedSyntaxTree = {
     grammar,
     sourceText,
     get rootNode(): SyntaxNode {
@@ -137,6 +143,7 @@ function createManagedSyntaxTree(
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      onDispose(managed);
       try {
         tree.delete();
       } finally {
@@ -144,9 +151,13 @@ function createManagedSyntaxTree(
       }
     },
   };
+  return managed;
 }
 
 async function ensureRuntimeInitialized(state: RuntimeState): Promise<Result<void, TreeSitterError>> {
+  if (state.disposed) {
+    return err(makeError("RUNTIME_DISPOSED", "Tree-sitter runtime has already been disposed."));
+  }
   if (state.initPromise !== null) return state.initPromise;
 
   state.initPromise = (async () => {
@@ -170,6 +181,9 @@ async function loadGrammarLanguage(
   state: RuntimeState,
   grammar: TreeSitterGrammarKey,
 ): Promise<Result<Language, TreeSitterError>> {
+  if (state.disposed) {
+    return err(makeError("RUNTIME_DISPOSED", "Tree-sitter runtime has already been disposed."));
+  }
   const cached = state.languageCache.get(grammar);
   if (cached !== undefined) return cached;
 
@@ -202,8 +216,14 @@ async function parseSourceWithRuntime(
   grammar: TreeSitterGrammarKey,
   sourceText: string,
 ): Promise<Result<ManagedSyntaxTree, TreeSitterError>> {
+  if (state.disposed) {
+    return err(makeError("RUNTIME_DISPOSED", "Tree-sitter runtime has already been disposed."));
+  }
   const languageResult = await loadGrammarLanguage(state, grammar);
   if (!languageResult.ok) return languageResult;
+  if (state.disposed) {
+    return err(makeError("RUNTIME_DISPOSED", "Tree-sitter runtime was disposed before parse started."));
+  }
 
   const parser = new Parser();
   try {
@@ -213,24 +233,52 @@ async function parseSourceWithRuntime(
       parser.delete();
       return err(makeError("PARSE_FAILED", `Tree-sitter returned null syntax tree for '${grammar}'.`));
     }
-    return ok(createManagedSyntaxTree(grammar, sourceText, parser, tree));
+    const managed = createManagedSyntaxTree(grammar, sourceText, parser, tree, (item) => {
+      state.activeTrees.delete(item);
+    });
+    state.activeTrees.add(managed);
+    return ok(managed);
   } catch (error: unknown) {
     parser.delete();
     return err(makeError("PARSE_FAILED", `Tree-sitter failed to parse '${grammar}' source: ${errorDetail(error)}`));
   }
 }
 
+function disposeRuntimeState(state: RuntimeState): void {
+  if (state.disposed) {
+    return;
+  }
+  state.disposed = true;
+  const remaining = [...state.activeTrees];
+  state.activeTrees.clear();
+  for (const tree of remaining) {
+    try {
+      tree.dispose();
+    } catch {
+      // Best-effort cleanup of remaining WASM syntax trees.
+    }
+  }
+  state.languageCache.clear();
+  state.initPromise = null;
+}
+
 export function createTreeSitterRuntime(options: TreeSitterRuntimeOptions = {}): TreeSitterRuntime {
   const state: RuntimeState = {
+    disposed: false,
     initPromise: null,
     languageCache: new Map(),
+    activeTrees: new Set(),
     grammarPathOverrides: options.grammarPathOverrides,
   };
 
   return {
+    get isDisposed(): boolean {
+      return state.disposed;
+    },
     ensureInitialized: () => ensureRuntimeInitialized(state),
     resolveGrammarWasmPath: (grammar) => resolveGrammarWasm(grammar, state.grammarPathOverrides),
     loadLanguage: (grammar) => loadGrammarLanguage(state, grammar),
     parseSource: (grammar, sourceText) => parseSourceWithRuntime(state, grammar, sourceText),
+    dispose: () => disposeRuntimeState(state),
   };
 }

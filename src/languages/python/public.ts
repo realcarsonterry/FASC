@@ -107,7 +107,9 @@ export interface PythonLanguageAdapterOptions {
 export function createPythonLanguageAdapter(
   options?: PythonLanguageAdapterOptions,
 ): LanguageAdapter {
+  const ownsRuntime = options?.treeSitterRuntime === undefined;
   const runtime = options?.treeSitterRuntime ?? createTreeSitterRuntime();
+  let disposed = false;
   return {
     languageId: PYTHON_LANGUAGE_ID,
     capabilities: PYTHON_CAPABILITY_MATRIX,
@@ -124,6 +126,15 @@ export function createPythonLanguageAdapter(
         createPythonRuffCheckProvider(options?.ruff),
         createPythonTachCheckProvider(options?.tach),
       ],
+    },
+    dispose(): void {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      if (ownsRuntime) {
+        runtime.dispose();
+      }
     },
   };
 }

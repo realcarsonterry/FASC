@@ -131,10 +131,13 @@ export async function startMcpStdioServer(
 
   return new Promise<number>((resolve, reject) => {
     let settled = false;
+    let shuttingDown = false;
 
     const cleanupListeners = (): void => {
       process.off("SIGINT", onSignal);
       process.off("SIGTERM", onSignal);
+      process.stdin.off("end", onStdinEnd);
+      process.stdin.off("close", onStdinClose);
     };
 
     const finish = (code: number): void => {
@@ -147,6 +150,10 @@ export async function startMcpStdioServer(
     };
 
     const triggerShutdown = (reason: string): void => {
+      if (shuttingDown) {
+        return;
+      }
+      shuttingDown = true;
       logger.info(`Shutting down MCP stdio server (${reason}).`);
       void handle.shutdown().finally(() => {
         finish(0);
@@ -155,6 +162,12 @@ export async function startMcpStdioServer(
 
     const onSignal = (signal: NodeJS.Signals): void => {
       triggerShutdown(`signal:${signal}`);
+    };
+    const onStdinEnd = (): void => {
+      triggerShutdown("stdin_end");
+    };
+    const onStdinClose = (): void => {
+      triggerShutdown("stdin_close");
     };
 
     transport.onclose = () => {
@@ -166,6 +179,8 @@ export async function startMcpStdioServer(
 
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
+    process.stdin.once("end", onStdinEnd);
+    process.stdin.once("close", onStdinClose);
 
     handle.connect(transport).then(
       () => {

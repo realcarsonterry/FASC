@@ -170,6 +170,36 @@ function schedulePostKillFallback(
   return timer;
 }
 
+interface ProcessMonitorState {
+  settled: boolean;
+  timedOut: boolean;
+  aborted: boolean;
+  killing: boolean;
+  killPromise: Promise<void> | null;
+  postKillTimer: NodeJS.Timeout | undefined;
+}
+
+function startChildTermination(
+  child: ChildProcess,
+  state: ProcessMonitorState,
+  reason: "timed_out" | "aborted",
+  onFallbackSettle: () => void,
+): void {
+  if (state.settled || state.killing) {
+    return;
+  }
+  state.killing = true;
+  state.timedOut = reason === "timed_out";
+  state.aborted = reason === "aborted";
+  state.killPromise = killProcessTree(child)
+    .catch(() => undefined)
+    .finally(() => {
+      if (!state.settled) {
+        state.postKillTimer = schedulePostKillFallback(child, onFallbackSettle);
+      }
+    });
+}
+
 function monitorChildProcess(
   child: ChildProcess,
   options: RunProcessOptions,
@@ -184,11 +214,14 @@ function monitorChildProcess(
   attachStreamReaders(child, stdoutCollector, stderrCollector);
 
   return new Promise((resolve) => {
-    let settled = false;
-    let timedOut = false;
-    let aborted = false;
-    let killing = false;
-    let postKillTimer: NodeJS.Timeout | undefined;
+    const state: ProcessMonitorState = {
+      settled: false,
+      timedOut: false,
+      aborted: false,
+      killing: false,
+      killPromise: null,
+      postKillTimer: undefined,
+    };
 
     const snapshot = (
       exitCode: number | null,
@@ -199,40 +232,28 @@ function monitorChildProcess(
         signal,
         stdoutCollector,
         stderrCollector,
-        timedOut,
-        aborted,
+        timedOut: state.timedOut,
+        aborted: state.aborted,
         durationMs: Date.now() - startedAt,
       });
 
     const settle = (result: Result<ProcessExecutionOutput, ProcessExecutionError>): void => {
-      if (settled) {
+      if (state.settled) {
         return;
       }
-      settled = true;
+      state.settled = true;
       if (timeoutTimer !== undefined) {
         clearTimeout(timeoutTimer);
       }
-      if (postKillTimer !== undefined) {
-        clearTimeout(postKillTimer);
+      if (state.postKillTimer !== undefined) {
+        clearTimeout(state.postKillTimer);
       }
       options.signal?.removeEventListener("abort", onAbort);
       resolve(result);
     };
 
     const triggerTermination = (reason: "timed_out" | "aborted"): void => {
-      if (settled || killing) {
-        return;
-      }
-      killing = true;
-      timedOut = reason === "timed_out";
-      aborted = reason === "aborted";
-      void killProcessTree(child).finally(() => {
-        if (!settled) {
-          postKillTimer = schedulePostKillFallback(child, () => {
-            settle(ok(snapshot(null, "SIGKILL")));
-          });
-        }
-      });
+      startChildTermination(child, state, reason, () => settle(ok(snapshot(null, "SIGKILL"))));
     };
 
     const onAbort = (): void => triggerTermination("aborted");
@@ -244,7 +265,14 @@ function monitorChildProcess(
     timeoutTimer?.unref();
 
     child.once("error", (error: unknown) => settle(err(createSpawnError(options.command, error))));
-    child.once("close", (exitCode, signal) => settle(ok(snapshot(exitCode, signal))));
+    child.once("close", (exitCode, signal) => {
+      const finalize = (): void => settle(ok(snapshot(exitCode, signal)));
+      if (state.killPromise !== null) {
+        void state.killPromise.finally(finalize);
+        return;
+      }
+      finalize();
+    });
   });
 }
 
