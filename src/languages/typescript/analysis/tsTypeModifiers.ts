@@ -2,7 +2,7 @@ import { ts } from "ts-morph";
 
 /**
  * Semantic class, member, and construct-signature modifier extraction for TypeScript
- * public API canonicalisation (R2v-04, R2v2-01).
+ * public API canonicalisation (R2v-04, R2v2-01, R2v3-01).
  *
  * Keeps modifier inspection focused in a single leaf module under
  * `src/languages/typescript/analysis/` so `tsTypeMemberCanonicalizer.ts` stays well
@@ -174,4 +174,26 @@ export function isAbstractConstructSignature(sig: ts.Signature, ownerType: ts.Ty
     return (ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Abstract) !== 0;
   }
   return false;
+}
+
+/**
+ * Returns `"private "` or `"protected "` when a class construct signature comes from a
+ * non-public `constructor` declaration, and `""` for both explicit `public constructor`
+ * and implicit/synthesised constructors so they canonicalise identically.
+ */
+export function getConstructSignatureVisibilityPrefix(
+  sig: ts.Signature,
+): "" | "private " | "protected " {
+  const decl = sig.getDeclaration();
+  if (decl === undefined || !ts.isConstructorDeclaration(decl)) {
+    return "";
+  }
+  const flags = ts.getCombinedModifierFlags(decl);
+  if ((flags & ts.ModifierFlags.Private) !== 0) {
+    return "private ";
+  }
+  if ((flags & ts.ModifierFlags.Protected) !== 0) {
+    return "protected ";
+  }
+  return "";
 }

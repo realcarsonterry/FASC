@@ -2,6 +2,7 @@ import { ts } from "ts-morph";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import {
   collectPropertyReadonlyMap,
+  getConstructSignatureVisibilityPrefix,
   getMemberVisibilityPrefix,
   isAbstractClassSymbol,
   isAbstractConstructSignature,
@@ -11,7 +12,7 @@ import {
 
 /**
  * Member, signature, and module-symbol canonicalisation helpers
- * for TypeScript public API comparison (R2v-01..R2v-04, R2v2-01).
+ * for TypeScript public API comparison (R2v-01..R2v-04, R2v2-01, R2v3-01).
  *
  * Extracted from `tsTypeCanonicalizer.ts` to keep each file focused and below the
  * 350-effective-line limit (B4) with a strictly one-way dependency.
@@ -205,6 +206,7 @@ function renderSignature(
   depth: number,
   renderType: RenderTypeFn,
   isAbstract = false,
+  visibility: "" | "private " | "protected " = "",
 ): string | null {
   const typeParams = renderTypeParameterList(ctx, sig.getTypeParameters() ?? [], depth, renderType);
   if (typeParams === null) return null;
@@ -219,7 +221,7 @@ function renderSignature(
   if (returnValue === null) return null;
   const abstractPrefix = isAbstract ? "abstract " : "";
   const prefix = typeParams.length > 0 ? `<${typeParams.join(", ")}>` : "";
-  return `${abstractPrefix}${prefix}(${params.join(", ")}) => ${returnValue}`;
+  return `${visibility}${abstractPrefix}${prefix}(${params.join(", ")}) => ${returnValue}`;
 }
 
 function renderSignatureList(
@@ -234,7 +236,9 @@ function renderSignatureList(
   for (const sig of signatures) {
     const isAbstract =
       constructOwnerType !== undefined && isAbstractConstructSignature(sig, constructOwnerType);
-    const value = renderSignature(ctx, sig, depth + 1, renderType, isAbstract);
+    const visibility =
+      constructOwnerType !== undefined ? getConstructSignatureVisibilityPrefix(sig) : "";
+    const value = renderSignature(ctx, sig, depth + 1, renderType, isAbstract, visibility);
     if (value === null) return null;
     rendered.push(value);
   }
