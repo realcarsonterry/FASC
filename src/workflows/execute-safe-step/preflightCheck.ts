@@ -4,6 +4,10 @@ import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import {
+  evaluateWorkspaceWriteBlockers,
+  inspectDependencyPreflight,
+} from "../shared/verificationPreflightPlan.js";
 import { inspectMainWorkspaceInSingleSession } from "./baselineCapture.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import type {
@@ -53,37 +57,18 @@ function validateWorkspaceRevision(
   workspace: WorkspaceDescriptor,
   input: ExecuteSafeRefactorStepInput,
 ): SafeRefactorFailureDetail | null {
-  if (
-    input.expectedRevision !== undefined &&
-    workspace.revision.value !== input.expectedRevision
-  ) {
-    return {
-      code: "REVISION_MISMATCH",
-      message: `Workspace revision '${workspace.revision.value}' does not match expected revision '${input.expectedRevision}'.`,
-    };
+  const blockers = evaluateWorkspaceWriteBlockers(workspace, {
+    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+    dryRun: input.dryRun === true,
+  });
+  const first = blockers[0];
+  if (first === undefined) {
+    return null;
   }
-  if (input.dryRun === true) return null;
-  if (workspace.revision.kind !== "git") {
-    return {
-      code: "GIT_REQUIRED_FOR_TRANSACTION",
-      message:
-        "Safe write transactions require a Git repository; use --dry-run to preview without Git.",
-    };
-  }
-  if (workspace.revision.gitScope !== "repo-root") {
-    return {
-      code: "SUBDIRECTORY_WORKSPACE_UNSUPPORTED",
-      message: "Safe write transactions require the target workspace to be the Git repository root.",
-    };
-  }
-  if (workspace.revision.dirty) {
-    return {
-      code: "DIRTY_WORKSPACE",
-      message:
-        "Workspace has uncommitted changes; commit or clean changes before starting a refactor transaction.",
-    };
-  }
-  return null;
+  return {
+    code: first.code as SafeRefactorFailureDetail["code"],
+    message: first.message,
+  };
 }
 
 async function inspectAndValidateWorkspace(
@@ -220,6 +205,29 @@ async function runMainWorkspaceInspection(
   );
 }
 
+async function checkDependencyStrategyPreflight(
+  ports: ExecuteSafeRefactorPorts,
+  input: ExecuteSafeRefactorStepInput,
+  projectUnit: ProjectUnitDescriptor,
+): Promise<SafeRefactorFailureDetail | null> {
+  if (input.dryRun === true || input.dependencyStrategy === undefined) {
+    return null;
+  }
+  const depCheck = await inspectDependencyPreflight({
+    ports,
+    targetPath: input.targetPath,
+    projectUnit,
+    dependencyStrategy: input.dependencyStrategy,
+  });
+  if (depCheck.available || depCheck.errorCode === undefined) {
+    return null;
+  }
+  return {
+    code: depCheck.errorCode as SafeRefactorFailureDetail["code"],
+    message: depCheck.errorMessage ?? "Worktree dependency strategy preflight failed.",
+  };
+}
+
 export async function runPreflightCheck(
   ports: ExecuteSafeRefactorPorts,
   changeAdapter: RefactoringChangeAdapter,
@@ -245,11 +253,14 @@ export async function runPreflightCheck(
     prepared.value.step.affectedFiles,
     validated.workspace.submodulePaths,
   );
-  if (submoduleViolation !== null) {
+  const preSessionBlocker =
+    submoduleViolation ??
+    (await checkDependencyStrategyPreflight(ports, input, validated.projectUnit));
+  if (preSessionBlocker !== null) {
     return buildBlockedPreflight(
       validated.workspace,
       prepared.value.step,
-      submoduleViolation,
+      preSessionBlocker,
       validated.contractLimitations,
     );
   }

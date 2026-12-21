@@ -2,18 +2,42 @@ import { z } from "zod";
 import {
   UNKNOWN_SEVERITIES,
   nonEmptyTrimmedString,
+  publicApiModeSchema,
+  validatePublicApiScopeFields,
   workspacePathTransformSchema,
 } from "./common.js";
+import {
+  dependencyStrategyStrictSchema,
+  dependencyStrategyWireSchema,
+} from "./refactorSchemas.js";
 
 export const openWorkspaceWireSchema = z.strictObject({
   workspacePath: z.string(),
+  projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
+  explainGates: z.boolean().optional(),
+  dependencyStrategy: dependencyStrategyWireSchema.optional(),
+  publicApiMode: publicApiModeSchema,
+  entryFiles: z.array(z.string()).optional(),
+  allowProjectTestExecution: z.boolean().optional(),
+  allowLocalToolchainExecution: z.boolean().optional(),
+  typecheckEngine: z.enum(["builtin", "local"]).optional(),
 });
 
-export const openWorkspaceArgsSchema = z.strictObject({
-  workspacePath: nonEmptyTrimmedString("workspacePath"),
-  tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
-});
+export const openWorkspaceArgsSchema = z
+  .strictObject({
+    workspacePath: nonEmptyTrimmedString("workspacePath"),
+    projectId: nonEmptyTrimmedString("projectId").optional(),
+    tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
+    explainGates: z.boolean().optional(),
+    dependencyStrategy: dependencyStrategyStrictSchema.optional(),
+    publicApiMode: publicApiModeSchema,
+    entryFiles: z.array(workspacePathTransformSchema).optional(),
+    allowProjectTestExecution: z.boolean().optional(),
+    allowLocalToolchainExecution: z.boolean().optional(),
+    typecheckEngine: z.enum(["builtin", "local"]).optional(),
+  })
+  .superRefine(validatePublicApiScopeFields);
 
 export const discoverWorkspaceWireSchema = z.strictObject({
   workspacePath: z.string(),

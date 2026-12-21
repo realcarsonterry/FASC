@@ -16,6 +16,7 @@ import { inspectWorkspace } from "../modules/workspace/public.js";
 import type { InspectWorkspaceInput } from "../modules/workspace/public.js";
 import { createGitClient } from "../platform/git-cli/gitClient.js";
 import { readFileFingerprintInsideBoundary } from "../platform/fs/atomicWrite.js";
+import { inspectStaticTestManifest } from "../platform/fs/staticTestManifestProbe.js";
 import { createWorkspaceBoundary } from "../platform/fs/workspaceBoundary.js";
 import type { FsBoundaryError } from "../platform/fs/workspaceBoundary.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
@@ -175,6 +176,19 @@ function createAnalysisContextFingerprintResolver(registry: LanguageRegistry) {
     registry.getAdapter(projectUnit.language)?.analysis.factContextFingerprint;
 }
 
+function createPreflightPlanBindings(
+  langAccessors: ReturnType<typeof createLanguagePortAccessors>,
+  openSession: ReturnType<typeof createRegistrySessionOpener>,
+) {
+  return {
+    getLanguageCapabilities: langAccessors.getLanguageCapabilities,
+    getVerificationProvider: langAccessors.getVerificationProvider,
+    getWorktreeDependencyProvider: langAccessors.getWorktreeDependencyProvider,
+    inspectStaticTestManifest,
+    openPublicApiCheckSession: openSession,
+  };
+}
+
 export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkflowPorts {
   const { registry, sandboxManager, evidenceStore, analysisSnapshotCache } = input;
   const adapters = registry.listAdapters();
@@ -202,6 +216,7 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     analyzePorts: {
       ...sharedReadPorts,
       ...cacheOpt,
+      ...createPreflightPlanBindings(langAccessors, openSession),
       listCapabilityMatrices: () => registry.listCapabilityMatrices(),
       discoverContracts: discoverWorkspaceContracts,
     },

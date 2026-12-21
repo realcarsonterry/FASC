@@ -24,6 +24,24 @@ export const workspaceCommandArgsSchema = z.object({
 
 export type WorkspaceCommandArgs = z.infer<typeof workspaceCommandArgsSchema>;
 
+const DOCTOR_DEPENDENCY_STRATEGIES = ["none", "node-path-readonly", "explicit-install"] as const;
+const DOCTOR_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn"] as const;
+
+export const doctorCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  explainGates: z.boolean().default(false),
+  dependencyStrategy: z.enum(DOCTOR_DEPENDENCY_STRATEGIES).optional(),
+  packageManager: z.enum(DOCTOR_PACKAGE_MANAGERS).optional(),
+  allowInstall: z.boolean().default(false),
+  allowOnlineInstall: z.boolean().default(false),
+  allowExec: z.boolean().default(false),
+  allowLocalToolchain: z.boolean().default(false),
+  typecheckEngine: z.enum(["builtin", "local"]).optional(),
+  publicApiMode: z.string().trim().min(1).optional(),
+  entryFiles: z.array(z.string().trim().min(1)).optional(),
+});
+
+export type DoctorCommandArgs = z.infer<typeof doctorCommandArgsSchema>;
+
 const sarifOptionSchema = z
   .array(z.string().trim().min(1, "SARIF path (--sarif) must be a non-empty string."))
   .max(20)

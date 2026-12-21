@@ -5,8 +5,8 @@ import type {
   DiscoverWorkspaceInput,
   DiscoverWorkspaceReport,
   DoctorWorkspaceInput,
+  DoctorWorkspaceReport,
   WorkflowError,
-  WorkspaceDoctorReport,
 } from "../../workflows/analyze-workspace/index.js";
 import type {
   AssessArchitectureInput,
@@ -66,7 +66,7 @@ export type McpToolErrorCode =
 export interface McpApplication {
   doctorWorkspace(
     input: DoctorWorkspaceInput,
-  ): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  ): Promise<Result<DoctorWorkspaceReport, WorkflowError>>;
   discoverWorkspace(
     input: DiscoverWorkspaceInput,
   ): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;

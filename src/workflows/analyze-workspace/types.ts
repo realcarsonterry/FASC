@@ -1,4 +1,5 @@
 import type {
+  ApiScopeRequest,
   LanguageCapabilityMatrix,
   ProjectUnitDescriptor,
 } from "../../languages/contracts/public.js";
@@ -11,8 +12,14 @@ import type {
   ContractDiscoveryReport,
   ContractErrorCode,
 } from "../../modules/contracts/public.js";
+import type { WorktreeDependencyStrategy } from "../../modules/sandbox/public.js";
+import type {
+  ExecutionAuthorization,
+  VerificationPolicy,
+} from "../../modules/verification/public.js";
 import type {
   WorkspaceDescriptor,
+  WorkspaceDoctorReport,
   WorkspaceErrorCode,
   WorkspaceHealthCheck,
   WorkspaceHealthStatus,
@@ -21,6 +28,8 @@ import type {
 import type { LanguageId, ProjectRootPath, ProjectUnitId } from "../../shared/languageId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
+import type { TypecheckEnginePreference } from "../shared/typecheckSourceSelector.js";
+import type { VerificationPreflightPlanReport } from "../shared/verificationPreflightPlan.js";
 
 export type WorkflowErrorCode =
   | WorkspaceErrorCode
@@ -37,7 +46,19 @@ export interface DoctorWorkspaceInput {
   readonly targetPath: string;
   readonly tsconfigPath?: string;
   readonly includeStackInventory?: boolean;
+  readonly explainGates?: boolean;
+  readonly projectId?: string;
+  readonly policy?: VerificationPolicy;
+  readonly dependencyStrategy?: WorktreeDependencyStrategy;
+  readonly publicApiScope?: ApiScopeRequest;
+  readonly publicApiEntryFiles?: readonly WorkspacePath[];
+  readonly typecheckEngine?: TypecheckEnginePreference;
+  readonly executionAuthorization?: ExecutionAuthorization;
 }
+
+export type DoctorWorkspaceReport = WorkspaceDoctorReport & {
+  readonly gatePlan?: VerificationPreflightPlanReport;
+};
 
 export interface DiscoverWorkspaceInput {
   readonly targetPath: string;

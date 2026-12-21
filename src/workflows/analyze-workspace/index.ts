@@ -14,8 +14,21 @@ export type {
   DiscoverWorkspaceInput,
   DiscoverWorkspaceReport,
   DoctorWorkspaceInput,
+  DoctorWorkspaceReport,
   ProjectUnitAnalysisEntry,
   WorkflowError,
   WorkflowErrorCode,
   WorkspaceAnalysisSummary,
 } from "./types.js";
+export type {
+  DependencyPreflightSummary,
+  GateExplanationItem,
+  GatePlanNecessity,
+  GatePlanReadiness,
+  PreflightBlockerItem,
+  ProjectVerificationPreflightPlan,
+  StaticTestClassificationStatus,
+  StaticTestClassificationSummary,
+  ToolchainPreflightSummary,
+  VerificationPreflightPlanReport,
+} from "../shared/verificationPreflightPlan.js";

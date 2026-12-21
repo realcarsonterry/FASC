@@ -1,12 +1,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { AnalyzeWorkspaceReport } from "../../../workflows/analyze-workspace/index.js";
+import type {
+  AnalyzeWorkspaceReport,
+  DoctorWorkspaceInput,
+} from "../../../workflows/analyze-workspace/index.js";
 import {
   formatToolError,
   formatToolSuccess,
   formatUnexpectedToolError,
   formatValidationError,
 } from "../responseFormatter.js";
+import { buildPublicApiScopeInput } from "../schemas/common.js";
 import {
   dependencySummaryArgsSchema,
   dependencySummaryWireSchema,
@@ -15,11 +19,48 @@ import {
   openWorkspaceArgsSchema,
   openWorkspaceWireSchema,
 } from "../schemas/index.js";
-import type { DependencySummaryArgs } from "../schemas/index.js";
+import type { DependencySummaryArgs, OpenWorkspaceArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
+import { buildMcpExecutionAuthorization } from "./mcpExecutionAuth.js";
 import { executeCachedRead } from "./readCacheHelper.js";
 
 const DEFAULT_TOP_HOTSPOTS_LIMIT = 20;
+
+function mapOpenWorkspaceDependencyStrategy(
+  raw: OpenWorkspaceArgs["dependencyStrategy"],
+): DoctorWorkspaceInput["dependencyStrategy"] {
+  if (raw === undefined) return undefined;
+  if (raw.kind === "none") return { kind: "none" };
+  if (raw.kind === "node-path-readonly") {
+    return raw.includeTypeRoots !== undefined
+      ? { kind: "node-path-readonly", includeTypeRoots: raw.includeTypeRoots }
+      : { kind: "node-path-readonly" };
+  }
+  return {
+    kind: "explicit-install",
+    packageManager: raw.packageManager as "npm" | "pnpm" | "yarn",
+    ...(raw.authorization !== undefined ? { authorization: raw.authorization } : {}),
+  };
+}
+
+function buildDoctorInputFromOpenWorkspace(args: OpenWorkspaceArgs): DoctorWorkspaceInput {
+  const dependencyStrategy = mapOpenWorkspaceDependencyStrategy(args.dependencyStrategy);
+  const executionAuthorization = buildMcpExecutionAuthorization({
+    allowProjectTests: args.allowProjectTestExecution === true,
+    allowLocalToolchain: args.allowLocalToolchainExecution === true,
+    toolName: "open_workspace",
+  });
+  return {
+    targetPath: args.workspacePath,
+    ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
+    ...(args.tsconfigPath !== undefined ? { tsconfigPath: args.tsconfigPath } : {}),
+    ...(args.explainGates === true ? { explainGates: true } : {}),
+    ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
+    ...buildPublicApiScopeInput(args),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
+  };
+}
 
 async function handleOpenWorkspace(
   ctx: McpToolContext,
@@ -36,10 +77,7 @@ async function handleOpenWorkspace(
   const lease = leaseResult.value;
 
   try {
-    const input =
-      parsed.data.tsconfigPath !== undefined
-        ? { targetPath: parsed.data.workspacePath, tsconfigPath: parsed.data.tsconfigPath }
-        : { targetPath: parsed.data.workspacePath };
+    const input = buildDoctorInputFromOpenWorkspace(parsed.data);
 
     const report = await ctx.app.doctorWorkspace(input);
     if (lease.signal.aborted) {
@@ -55,6 +93,7 @@ async function handleOpenWorkspace(
       status: report.value.status,
       checks: report.value.checks,
       ...(report.value.capabilities !== undefined ? { capabilities: report.value.capabilities } : {}),
+      ...(report.value.gatePlan !== undefined ? { gatePlan: report.value.gatePlan } : {}),
     });
   } catch (error: unknown) {
     return formatUnexpectedToolError(error, ctx.logger, "open_workspace");

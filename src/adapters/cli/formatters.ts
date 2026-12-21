@@ -1,10 +1,11 @@
 import type {
   AnalyzeWorkspaceReport,
   DiscoverWorkspaceReport,
-  WorkspaceDoctorReport,
+  DoctorWorkspaceReport,
 } from "../../workflows/analyze-workspace/index.js";
+import { appendDoctorGatePlanLines } from "./doctorGatePlanFormatter.js";
 
-function formatRevisionLine(report: WorkspaceDoctorReport["descriptor"]["revision"]): string {
+function formatRevisionLine(report: DoctorWorkspaceReport["descriptor"]["revision"]): string {
   if (report.kind === "git") {
     const dirtyTag = report.dirty ? "dirty" : "clean";
     return `git:${report.value.slice(0, 12)} (${report.gitScope}, ${dirtyTag})`;
@@ -12,7 +13,7 @@ function formatRevisionLine(report: WorkspaceDoctorReport["descriptor"]["revisio
   return `content-hash:${report.value} (degraded: ${report.degradedReason})`;
 }
 
-export function formatDoctorReportText(report: WorkspaceDoctorReport): string {
+export function formatDoctorReportText(report: DoctorWorkspaceReport): string {
   const lines: string[] = [
     `Workspace: ${report.descriptor.name} (${report.descriptor.workspaceId})`,
     `Status: ${report.status}`,
@@ -23,6 +24,10 @@ export function formatDoctorReportText(report: WorkspaceDoctorReport): string {
 
   for (const check of report.checks) {
     lines.push(`  [${check.status.toUpperCase()}] ${check.id}: ${check.message}`);
+  }
+
+  if (report.gatePlan !== undefined) {
+    appendDoctorGatePlanLines(report.gatePlan, lines);
   }
 
   return `${lines.join("\n")}\n`;

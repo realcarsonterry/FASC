@@ -5,6 +5,8 @@ import type {
   DoctorWorkspaceInput,
 } from "../../workflows/analyze-workspace/index.js";
 import type { PlanRefactorInput } from "../../workflows/plan-refactor/index.js";
+import { parsePublicApiScopeArgs } from "../contracts/public.js";
+import { buildExecutionAuthorizationFromFlags } from "./executionAuthHelper.js";
 import {
   formatAnalyzeReportText,
   formatDiscoverReportText,
@@ -12,11 +14,13 @@ import {
   formatJson,
 } from "./formatters.js";
 import { formatPlanReportText } from "./planFormatter.js";
+import { buildCliDependencyStrategy } from "./refactorArgs.js";
 import {
+  doctorCommandArgsSchema,
   planCommandArgsSchema,
   workspaceCommandArgsSchema,
 } from "./schemas.js";
-import type { PlanCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import type { DoctorCommandArgs, PlanCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { registerVerifyCommand } from "./verifyCommand.js";
@@ -40,19 +44,102 @@ function parseWorkspaceArgs(
   return parsed.data;
 }
 
+interface RawDoctorOptions {
+  readonly project?: string;
+  readonly tsconfig?: string;
+  readonly explainGates?: boolean;
+  readonly dependencyStrategy?: string;
+  readonly packageManager?: string;
+  readonly allowInstall?: boolean;
+  readonly allowOnlineInstall?: boolean;
+  readonly allowExec?: boolean;
+  readonly allowLocalToolchain?: boolean;
+  readonly typecheckEngine?: string;
+  readonly publicApiMode?: string;
+  readonly entryFiles?: readonly string[];
+  readonly json?: boolean;
+}
+
+function parseDoctorArgs(
+  rawWorkspace: unknown,
+  rawOptions: RawDoctorOptions,
+  io: CliIo,
+): DoctorCommandArgs | null {
+  const parsed = doctorCommandArgsSchema.safeParse({
+    workspace: rawWorkspace,
+    project: rawOptions.project,
+    tsconfig: rawOptions.tsconfig,
+    explainGates: Boolean(rawOptions.explainGates),
+    dependencyStrategy: rawOptions.dependencyStrategy,
+    packageManager: rawOptions.packageManager,
+    allowInstall: Boolean(rawOptions.allowInstall),
+    allowOnlineInstall: Boolean(rawOptions.allowOnlineInstall),
+    allowExec: Boolean(rawOptions.allowExec),
+    allowLocalToolchain: Boolean(rawOptions.allowLocalToolchain),
+    typecheckEngine: rawOptions.typecheckEngine,
+    publicApiMode: rawOptions.publicApiMode,
+    entryFiles: rawOptions.entryFiles,
+    json: Boolean(rawOptions.json),
+  });
+  if (!parsed.success) {
+    const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${issueMessage}\n`);
+    return null;
+  }
+  return parsed.data;
+}
+
+function buildDoctorInput(args: DoctorCommandArgs, io: CliIo): DoctorWorkspaceInput | null {
+  const scopeArgs = parsePublicApiScopeArgs({
+    ...(args.publicApiMode !== undefined ? { mode: args.publicApiMode } : {}),
+    ...(args.entryFiles !== undefined && args.entryFiles.length > 0
+      ? { entryFiles: args.entryFiles }
+      : {}),
+  });
+  if (!scopeArgs.ok) {
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${scopeArgs.message}\n`);
+    return null;
+  }
+  const authorization = buildExecutionAuthorizationFromFlags({
+    allowProjectTests: args.allowExec,
+    allowLocalToolchain: args.allowLocalToolchain,
+    grantedByPrefix: "cli",
+  });
+  const depStrategy =
+    args.dependencyStrategy !== undefined
+      ? buildCliDependencyStrategy({
+          dependencyStrategy: args.dependencyStrategy,
+          packageManager: args.packageManager,
+          allowInstall: args.allowInstall,
+          allowOnlineInstall: args.allowOnlineInstall,
+        })
+      : undefined;
+
+  return {
+    targetPath: args.workspace,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
+    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+    ...(args.explainGates ? { explainGates: true } : {}),
+    ...(depStrategy !== undefined ? { dependencyStrategy: depStrategy } : {}),
+    ...(scopeArgs.value.entryFiles !== undefined
+      ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
+      : {}),
+    ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...(authorization !== undefined ? { executionAuthorization: authorization } : {}),
+  };
+}
+
 async function handleDoctor(
   app: CliApplication,
   io: CliIo,
   rawWorkspace: string,
-  rawOptions: { readonly tsconfig?: string; readonly json?: boolean },
+  rawOptions: RawDoctorOptions,
 ): Promise<number> {
-  const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
+  const args = parseDoctorArgs(rawWorkspace, rawOptions, io);
   if (args === null) return EXIT_USAGE_ERROR;
-
-  const input: DoctorWorkspaceInput =
-    args.tsconfig !== undefined
-      ? { targetPath: args.workspace, tsconfigPath: args.tsconfig }
-      : { targetPath: args.workspace };
+  const input = buildDoctorInput(args, io);
+  if (input === null) return EXIT_USAGE_ERROR;
 
   const result = await app.doctorWorkspace(input);
   if (!result.ok) {
@@ -177,11 +264,26 @@ export function registerAnalysisCommands(
 ): void {
   program
     .command("doctor")
-    .description("Inspect workspace health, detected projects, stack inventory, and revision fingerprint.")
+    .description("Inspect workspace health, detected projects, stack inventory, revision fingerprint, and optional Tier 0 gate plan.")
     .argument("<workspace>", "Path to target workspace")
+    .option("--project <projectId>", "Explicit ProjectUnitId to target for --explain-gates")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
+    .option("--explain-gates", "Output Tier 0 read-only verification gate preflight plan without executing compilers, installs, or tests")
+    .option("--dependency-strategy <strategy>", "Worktree dependency strategy to preview with --explain-gates")
+    .option("--package-manager <pm>", "Package manager for explicit-install preview")
+    .option("--allow-install", "Preview authorized offline --ignore-scripts install in --explain-gates")
+    .option("--allow-online-install", "Preview online install in --explain-gates")
+    .option("--allow-exec", "Preview project_test_execution authorization in --explain-gates")
+    .option("--allow-local-toolchain", "Preview local_toolchain_execution authorization in --explain-gates")
+    .option("--typecheck-engine <engine>", "Preview builtin or local typecheck engine in --explain-gates")
+    .option("--public-api-mode <mode>", "Preview Public API protection scope in --explain-gates")
+    .option(
+      "--entry-files <path>",
+      "Preview explicit Public API entry files in --explain-gates",
+      (value: string, previous: readonly string[] | undefined) => [...(previous ?? []), value],
+    )
     .option("--json", "Output JSON report")
-    .action(async (workspace: string, options: { tsconfig?: string; json?: boolean }) => {
+    .action(async (workspace: string, options: RawDoctorOptions) => {
       setExitCode(await handleDoctor(app, io, workspace, options));
     });
 

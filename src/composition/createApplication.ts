@@ -16,8 +16,8 @@ import type {
   DiscoverWorkspaceInput,
   DiscoverWorkspaceReport,
   DoctorWorkspaceInput,
+  DoctorWorkspaceReport,
   WorkflowError,
-  WorkspaceDoctorReport,
 } from "../workflows/analyze-workspace/index.js";
 import { runAssessArchitecture } from "../workflows/assess-architecture/index.js";
 import type {
@@ -106,7 +106,7 @@ export interface CreateApplicationOptions {
 }
 
 export interface Application {
-  doctorWorkspace(input: DoctorWorkspaceInput): Promise<Result<WorkspaceDoctorReport, WorkflowError>>;
+  doctorWorkspace(input: DoctorWorkspaceInput): Promise<Result<DoctorWorkspaceReport, WorkflowError>>;
   discoverWorkspace(input: DiscoverWorkspaceInput): Promise<Result<DiscoverWorkspaceReport, WorkflowError>>;
   analyzeWorkspace(input: AnalyzeWorkspaceInput): Promise<Result<AnalyzeWorkspaceReport, WorkflowError>>;
   assessArchitecture(input: AssessArchitectureInput): Promise<Result<AssessArchitectureReport, AssessWorkflowError>>;

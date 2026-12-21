@@ -21,6 +21,7 @@ import type {
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
+import type { PreflightPlanPorts } from "../shared/verificationPreflightPlan.js";
 
 export interface OpenWorkspaceAnalysisSessionInput {
   readonly targetPath: string;
@@ -28,7 +29,7 @@ export interface OpenWorkspaceAnalysisSessionInput {
   readonly readonlyDependencyLookupRoots?: readonly string[];
 }
 
-export interface WorkspaceDoctorPort {
+export interface WorkspaceDoctorPort extends PreflightPlanPorts {
   inspectWorkspace(
     input: InspectWorkspaceInput,
   ): Promise<Result<WorkspaceDoctorReport, WorkspaceError>>;
