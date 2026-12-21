@@ -186,6 +186,7 @@ interface PublicApiGateShape {
 
 interface OutcomeShape {
   readonly status: string;
+  readonly evidenceId?: string;
   readonly reason?: { readonly code: string; readonly message: string };
   readonly gateReport?: { readonly gates: readonly PublicApiGateShape[] } | null;
 }
@@ -557,10 +558,353 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
         });
         expect(crossProject.isError).toBe(true);
         expect(extractText(crossProject)).toContain("Cross-project entry files are rejected");
+
+        // Clients may never forge a frozenScope over MCP (strictObject rejects unknown keys).
+        const forgedScope = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: {
+            ...baseArgs,
+            frozenScope: {
+              projectId: "typescript:a",
+              mode: "auto",
+              logicalEntries: ["."],
+              entryFiles: ["a/src/index.ts"],
+              buildConditionFingerprint: "forged",
+            },
+          },
+        });
+        expect(forgedScope.isError).toBe(true);
       });
+
+      // CLI also rejects forged --frozen-scope flags with zero writes.
+      const patchFile = writeDeepDeletePatch(fixture, "a/src/deep/beta.ts");
+      const cliForged = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--frozen-scope", "forged",
+        "--json",
+      ]);
+      expect(cliForged.exitCode).not.toBe(0);
       expectRepoUntouched(fixture);
     } finally {
       await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("B1 end-to-end: partial re-export discloses uncovered siblings on CLI/MCP/sanitized evidence and blocks protected or all-exports deletion", async () => {
+    const createPaymentFixture = (): Fixture => {
+      const outer = makeTempDir("fasc-b1-payment-");
+      const repoDir = path.join(outer, "repo");
+      const patchDir = path.join(outer, "patches");
+      fs.mkdirSync(patchDir, { recursive: true });
+      writeProjectFiles(repoDir, "", {
+        "package.json": JSON.stringify(
+          {
+            name: "payment-b1",
+            version: "1.0.0",
+            private: true,
+            type: "module",
+            scripts: { test: "node --test tests/smoke.test.mjs" },
+          },
+          null,
+          2,
+        ),
+        "src/payment.ts": [
+          "const PRIVATE_PAYMENT_SECRET_TOKEN = 'never-leak-into-evidence';",
+          "export function pay(cents: number): number { return cents + PRIVATE_PAYMENT_SECRET_TOKEN.length; }",
+          "export function refund(cents: number): number { return cents; }",
+          "export function cancel(id: string): boolean { return id.length > 0; }",
+          "",
+        ].join("\n"),
+        "src/index.ts": "export { pay } from './payment.ts';\n",
+        "tests/smoke.test.mjs": 'import { test } from "node:test";\ntest("smoke", () => {});\n',
+      });
+      initRepo(repoDir);
+      const app = createApplication({
+        storageMode: "file",
+        stateRoot: path.join(outer, "state"),
+        sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      });
+      return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+    };
+
+    const deleteRefundContent = [
+      "const PRIVATE_PAYMENT_SECRET_TOKEN = 'never-leak-into-evidence';",
+      "export function pay(cents: number): number { return cents + PRIVATE_PAYMENT_SECRET_TOKEN.length; }",
+      "export function cancel(id: string): boolean { return id.length > 0; }",
+      "",
+    ].join("\n");
+
+    // (a) MCP default auto commits deleting uncovered `refund`, discloses `refund` & `cancel`, and sanitizes persisted Evidence.
+    const autoFixture = createPaymentFixture();
+    try {
+      const existing = fs.readFileSync(path.join(autoFixture.repoDir, "src/payment.ts"), "utf8");
+      await withMcpClient(autoFixture.app, async (client) => {
+        const res = await client.callTool({
+          name: "apply_verified_patch",
+          arguments: {
+            workspacePath: autoFixture.repoDir,
+            allowProjectTestExecution: true,
+            testExecutionReason: "B1 smoke test",
+            operations: [
+              {
+                kind: "replace_full",
+                path: "src/payment.ts",
+                expectedBeforeFingerprint: computeContentFingerprint(existing),
+                content: deleteRefundContent,
+              },
+            ],
+          },
+        });
+        expect(res.isError, extractText(res)).not.toBe(true);
+        const outcome = JSON.parse(extractText(res)) as OutcomeShape;
+        expect(outcome.status).toBe("committed");
+        const gate = publicApiGate(outcome);
+        expect(gate.status).toBe("passed");
+        expect([...(gate.details.uncoveredExports ?? [])].sort()).toEqual([
+          "src/payment.ts::cancel",
+          "src/payment.ts::refund",
+        ]);
+        expect(gate.warnings.join("\n")).toContain("did NOT verify their removal");
+        expect(gate.warnings.join("\n")).toContain("src/payment.ts::refund");
+
+        const evidenceId = outcome.evidenceId;
+        expect(evidenceId).toBeDefined();
+        if (evidenceId !== undefined) {
+          const evRes = await client.callTool({
+            name: "get_evidence",
+            arguments: { evidenceId },
+          });
+          expect(evRes.isError, extractText(evRes)).not.toBe(true);
+          const evText = extractText(evRes);
+          expect(evText).toContain("src/payment.ts::refund");
+          expect(evText).toContain("src/payment.ts::cancel");
+          expect(evText).not.toContain("PRIVATE_PAYMENT_SECRET_TOKEN");
+          expect(evText).not.toContain(autoFixture.repoDir);
+          expect(evText).not.toContain(autoFixture.repoDir.replaceAll("\\", "/"));
+        }
+      });
+    } finally {
+      await autoFixture.app.dispose();
+    }
+
+    // (b) CLI all-exports blocks deleting uncovered `refund`.
+    const strictFixture = createPaymentFixture();
+    try {
+      const existing = fs.readFileSync(path.join(strictFixture.repoDir, "src/payment.ts"), "utf8");
+      const patchFile = path.join(strictFixture.patchDir, "delete-refund.json");
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/payment.ts",
+              expectedBeforeFingerprint: computeContentFingerprint(existing),
+              content: deleteRefundContent,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      const run = await runCliCapture(strictFixture.app, [
+        "refactor", "patch", strictFixture.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "all-exports",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(removedKeys(gate)).toEqual(["src/payment.ts::refund"]);
+      expectRepoUntouched(strictFixture);
+    } finally {
+      await strictFixture.app.dispose();
+    }
+
+    // (c) CLI default auto blocks deleting protected `pay`.
+    const protectedFixture = createPaymentFixture();
+    try {
+      const existingPay = fs.readFileSync(path.join(protectedFixture.repoDir, "src/payment.ts"), "utf8");
+      const existingIdx = fs.readFileSync(path.join(protectedFixture.repoDir, "src/index.ts"), "utf8");
+      const patchFile = path.join(protectedFixture.patchDir, "delete-pay.json");
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/payment.ts",
+              expectedBeforeFingerprint: computeContentFingerprint(existingPay),
+              content: "export function refund(cents: number): number { return cents; }\nexport function cancel(id: string): boolean { return id.length > 0; }\n",
+            },
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: computeContentFingerprint(existingIdx),
+              content: "export {};\n",
+            },
+          ],
+        }),
+        "utf8",
+      );
+      const run = await runCliCapture(protectedFixture.app, [
+        "refactor", "patch", protectedFixture.repoDir,
+        "--patch-file", patchFile,
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(removedKeys(gate)).toEqual(["src/index.ts::pay"]);
+      expectRepoUntouched(protectedFixture);
+    } finally {
+      await protectedFixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("B3 end-to-end: package-exports and all-exports both block alias deletion; all-exports also protects original module on move", async () => {
+    const writeAliasShrinkPatch = (fixture: Fixture): string => {
+      const existing = fs.readFileSync(path.join(fixture.repoDir, "package.json"), "utf8");
+      const pkg = JSON.parse(existing) as Record<string, unknown>;
+      const patchFile = path.join(fixture.patchDir, "alias-shrink.json");
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "package.json",
+              expectedBeforeFingerprint: computeContentFingerprint(existing),
+              content: `${JSON.stringify({ ...pkg, exports: { ".": "./src/index.ts" } })}\n`,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      return patchFile;
+    };
+
+    // (a) Deleting `./alias` rolls back under BOTH package-exports and all-exports.
+    for (const mode of ["package-exports", "all-exports"] as const) {
+      const fixture = createFixtureFrom(ALIAS_FIXTURE_REL);
+      try {
+        const patchFile = writeAliasShrinkPatch(fixture);
+        const run = await runCliCapture(fixture.app, [
+          "refactor", "patch", fixture.repoDir,
+          "--patch-file", patchFile,
+          "--public-api-mode", mode,
+          "--json",
+        ]);
+        expect(run.exitCode, `mode=${mode}\n${run.stderr}`).toBe(1);
+        const outcome = JSON.parse(run.stdout) as OutcomeShape;
+        expect(outcome.status).toBe("rolled_back");
+        const gate = publicApiGate(outcome);
+        expect(gate.status).toBe("failed");
+        expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+        expect(gate.warnings.join("\n")).toContain("may not delete a baseline entry");
+        expectRepoUntouched(fixture);
+      } finally {
+        await fixture.app.dispose();
+      }
+    }
+
+    // (b) Moving declaration behind unchanged keys while emptying src/index.ts:
+    //     - package-exports commits;
+    //     - all-exports rolls back because original module src/index.ts lost `alpha`.
+    const writeMovePatch = (fixture: Fixture, indexContent: string): string => {
+      const pkgExisting = fs.readFileSync(path.join(fixture.repoDir, "package.json"), "utf8");
+      const pkg = JSON.parse(pkgExisting) as Record<string, unknown>;
+      const idxExisting = fs.readFileSync(path.join(fixture.repoDir, "src/index.ts"), "utf8");
+      const patchFile = path.join(fixture.patchDir, "move.json");
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            { kind: "create", path: "src/moved.ts", content: "export function alpha(): number { return 1; }\n" },
+            {
+              kind: "replace_full",
+              path: "package.json",
+              expectedBeforeFingerprint: computeContentFingerprint(pkgExisting),
+              content: `${JSON.stringify({ ...pkg, exports: { ".": "./src/moved.ts", "./alias": "./src/moved.ts" } })}\n`,
+            },
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: computeContentFingerprint(idxExisting),
+              content: indexContent,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      return patchFile;
+    };
+
+    const pkgMoveFixture = createFixtureFrom(ALIAS_FIXTURE_REL);
+    try {
+      const patchFile = writeMovePatch(pkgMoveFixture, "export {};\n");
+      const run = await runCliCapture(pkgMoveFixture.app, [
+        "refactor", "patch", pkgMoveFixture.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "package-exports",
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(0);
+      expect((JSON.parse(run.stdout) as OutcomeShape).status).toBe("committed");
+    } finally {
+      await pkgMoveFixture.app.dispose();
+    }
+
+    const strictMoveBlocked = createFixtureFrom(ALIAS_FIXTURE_REL);
+    try {
+      const patchFile = writeMovePatch(strictMoveBlocked, "export {};\n");
+      const run = await runCliCapture(strictMoveBlocked.app, [
+        "refactor", "patch", strictMoveBlocked.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "all-exports",
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(removedKeys(gate)).toEqual(["src/index.ts::alpha"]);
+      expectRepoUntouched(strictMoveBlocked);
+    } finally {
+      await strictMoveBlocked.app.dispose();
+    }
+
+    // (c) Moving declaration while keeping src/index.ts re-exporting `alpha` satisfies strict all-exports and commits.
+    const strictMoveReExport = createFixtureFrom(ALIAS_FIXTURE_REL);
+    try {
+      const patchFile = writeMovePatch(strictMoveReExport, "export { alpha } from './moved.ts';\n");
+      const run = await runCliCapture(strictMoveReExport.app, [
+        "refactor", "patch", strictMoveReExport.repoDir,
+        "--patch-file", patchFile,
+        "--public-api-mode", "all-exports",
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(0);
+      expect((JSON.parse(run.stdout) as OutcomeShape).status).toBe("committed");
+    } finally {
+      await strictMoveReExport.app.dispose();
     }
   }, 180_000);
 });
