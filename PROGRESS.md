@@ -40,12 +40,49 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| Batch B 返修 | R2-01 测试接管 + B1～B4 根因修复 + R2 未测项补齐 | 待 R2v 复验 | 387 模块 0 架构违规、ESLint/typecheck/build 全 0；B1～B3 全部先复现后修根因并补 fail-to-pass（TS 身份升至 `ts-identity-1.2` + `factContextFingerprint` 缓存失效）；补齐不可读/非法 `package.json`、Python 冻结入口删除（顺修删除最后入口误判 `inconclusive`）及三语言合成混合仓 Public API E2E；`test:coverage` 106 文件 495 passed \| 1 skipped（全局 84.69% S / 71.94% B / 93.17% F / 86.50% L）；默认并发 `npm test` 仍复现既有 B5/A-05 两例 Windows 宿主超时/EPERM（原始退出码 1 如实记录，单跑 10/10 通过） |
 | M29 | 打通 API 保护范围和应用型项目预检（任务 05：切片 29.1 / 29.5 全链路 / 30.1 入口解释） | 已完成 | 386 模块 0 架构违规、105 文件 481 passed \| 1 skipped（首跑 2 例 A-05 宿主超时/EPERM，按协议 `--maxWorkers=4` 复跑全绿）、覆盖率全局 84.51% 语句 / 86.34% 行；五模式保护范围 + 冻结逻辑范围 + 必需门禁预检零写入阻断；D-01 `ts-deep-export-delete` 按 M29 决策表重述并提升（A-06 待 R2 裁决）+ 新增 `all-exports` 阻断伴生用例、D-04 `ts-missing-entry` 提升；D-14 归属修正为任务 10 |
 | M28.4 | 让 API 比较认逻辑身份，保持跨语言隔离（任务 04：切片 29.2 / 29.4 / 29.5） | 已完成 | 379 模块 0 架构违规、104 文件 463 passed \| 1 skipped、覆盖率全局 86.39% 行 / 93.02% 函数；`PublicExportIdentity` 三元组 + `identityVersion` + `scopeFingerprint` + `comparisonSignature` 进入语言契约（快照 `schemaVersion` 1.0 → 2.0）；比较器在建索引前 fail-closed 拒绝重复身份 / 不确定签名 / schema·身份版本·作用域·工具链不可比；TS 比较值改由 `ts.Type` 图推导（零文本切分排序、预算耗尽返回显式不确定原因）；D-02 `ts-union-reorder` 提升为 `promoted` |
 | M28.3 | 先统一 Go 的有效构建文件集合（任务 03：切片 29.3 / 32.6） | 已完成 | 373 模块 0 架构违规、101 文件 446 passed \| 1 skipped、覆盖率全局 86.26% 行 / 92.95% 函数；Go 语言包新增 `runtime/buildConstraints.ts` / `buildConditions.ts` / `buildTagExpression.ts` 作为「文件是否参与构建」唯一真相源，包索引 / 依赖图 / 符号 / 引用 / Public API 快照 / 缓存键全部复用同一份选择结果；缓存键纳入规范化构建条件 + 选择规则版本；未决参与保守阻断写事务；D-03 `go-same-package-move` 与 D-13 `go-build-tag` 提升为 `promoted` |
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## Batch B 补验与返修（R2-01 测试接管 + B1～B4 + R2 未测项补齐）
+
+> 起始提交 `b11f9e2`（R2-01 主修复）。接管工作树中已核验的两条 R2-01 CLI 测试（blob `2deee254e292e52b9f5fa063fcb6db7a7897e66a`），在不重做 01～05、不覆盖 `b11f9e2` 的前提下，先在未改 `src/` 状态下逐项复现 B1～B3，再实施根因修复、B4 语义收敛与 R2 未测项补齐；顺手修复 `R1v2-02`（下文 `## R1 返修记录` 中重复的 `### 回退方法` 标题）。
+
+### B1～B3 复现结论与根因修复
+
+1. **B1（05 / R2v · D-01，复现成立 → 已修根因）**：
+   - **修复前可观察失败**：`payment.ts` 导出 `pay`、`refund`、`cancel`，`index.ts` 仅再导出 `pay`；`tsPublicApiCollector.ts` 原按文件级 `declaringFiles` / `coveredFiles` 判定覆盖，导致 `src/payment.ts` 整文件被视作已覆盖，`coverage.uncoveredExports` 返回 `undefined`（未披露 `refund`/`cancel`），删除 `refund` 时 `auto` 静默放行；且多个逻辑键共享同一文件时 `protectedCount` 直接取 `exports.length`，会大于或虚增逼近 `discoveredCount`。
+   - **修复后结果**：`src/languages/typescript/analysis/tsPublicApiCollector.ts` 改为按实际导出符号绑定（沿别名链追踪 `coveredSymbols` + `coveredBindings` + `export * as ns` 模块集合）精确判定覆盖，并按去重入口绑定数计算 `protectedCount`；`src/modules/verification/gates/publicApiGate.ts` 的 `candidateExportKeys` 同时纳入 `reExportSource` 绑定避免提升至入口时误报删除；`src/workflows/evidence/verificationSanitizer.ts` 补齐 `public_api` 的 `coverage.limitations` 与 `incomparableDetail` 脱敏。覆盖部分再导出、别名再导出、全量再导出、多键覆盖率及 CLI/MCP/脱敏证据端到端验证。
+2. **B2（04 / R2v · D-02，复现成立 → 已修根因）**：
+   - **修复前可观察失败**：`tsTypeCanonicalizer.ts` 将 `[string, number]` 与 `readonly [string, number]` 均规范为 `'[string, number]'`；忽略 `TupleType.elementFlags` 导致 `[string, number?]` 与 `[string, number | undefined]`、`[string, ...number[]]` 与 `[string, number]` 均静默判等；且 `checker.isArrayType()` 在 TS 6 中对 `readonly string[]` 也返回 `true`，导致 `readonly string[]` 与 `string[]` 均规范为 `'(string)[]'`。
+   - **修复后结果**：`tsTypeCanonicalizer.ts` 新增 `renderTuple` 编码 `target.readonly` 与逐元素 `ts.ElementFlags`（Required / Optional / Rest / Variadic，未知/不完整标志 fail-closed 返回 indeterminate），并在 `isArrayType` 之前识别标准 `ReadonlyArray` 编码为 `readonly (T)[]`；保持顺序敏感与节点/深度预算。TS 身份版本由 `ts-identity-1.1` 升级为 `ts-identity-1.2`，`tsAnalysisSession.ts` 暴露 `factContextFingerprint: TS_PUBLIC_API_IDENTITY_VERSION` 使缓存键自动失效；已补 `IDENTITY_VERSION_MISMATCH` 拒比、缓存指纹变化与 `portContract.test.ts` 回归。
+3. **B3（04/05 / R2v · D-01，复现成立 → 已修根因）**：
+   - **修复前可观察失败**：`all-exports` 完全跳过 `package.json` `exports` 且在冻结重解析中豁免缺失检查，`logicalEntries` 仅含 `['./src']`，删除 `./alias` 时严格模式反比 `auto` 漏放；真实包键 `./src` 与文件推导子路径 `./src` 共用同字串命名空间，删除 `exports` 后被 `src/index.ts` 回退掩盖；`packageExportsResolver.ts` 对缺 `default` 的条件导出（如 `{ development: "./src/index.ts" }`）、含 `null` 分支及非对象根 JSON 未 fail-closed。
+   - **修复后结果**：新增 `src/languages/typescript/runtime/tsLogicalScope.ts`（同时满足 B4：`entryResolution.ts` 由 346 降至 252 有效行），文件推导子路径统一加 `module:` 前缀与真实包键（`.`/`./...`）严格不相交；`all-exports` 同时保护所有非测试源模块与基线声明的可判定公开键，冻结重解析强制保留基线包键且对源模块删除仍通过 diff 阻断；`packageExportsResolver.ts` 对缺 `default`、`null` 排除、多分支回退数组、非对象根 JSON 统一 fail-closed 输出 `PUBLIC_API_SCOPE_INDETERMINATE`（`auto` / `package-exports` / `all-exports` 一致拒绝，不冒充已验，并经 `API_SCOPE_EXPLICIT_ENTRIES_HINT` 仅提议真实可用的显式入口）；已补 `auto`/`package-exports`/`all-exports` 写事务回滚与搬迁正反测试及 CLI/MCP 客户端 `frozenScope` 禁伪造测试。
+4. **R2 未测项补齐（含实测发现并修复的 Python 缺陷）**：
+   - 新增不可读（目录 EISDIR）、非法 JSON、非对象 JSON `package.json` 测试（`packageExportsResolver.ts` 覆盖率 69.33% → 80.59% Stmts）。
+   - 新增 Python 冻结入口删除正反测试与三语言（TS + Python + Go）合成混合仓 Public API E2E（`tests/e2e/triLanguagePublicApi.e2e.test.ts`）。实测发现 `src/languages/python/verification/pythonApiScope.ts` 的 `resolveFrozenDefaultEntries` 在候选删除最后一个基线入口时直接返回 `PUBLIC_API_ENTRY_NOT_FOUND`（`inconclusive`）而非检查缺失基线入口返回 `PUBLIC_API_SCOPE_ENTRY_REMOVED`（`failed` / `BREAKING_PUBLIC_API_CHANGE`），已修根因并验证转绿（`pythonApiScope.ts` 覆盖率 77.08% → 91.30% Stmts）。
+
+### 门禁验证记录（最终候选实测）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (387 modules, 2432 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems（全部修改生产文件 ≤ 325 有效行、函数 ≤ 70、复杂度 ≤ 15） |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出（先于测试执行） |
+| `npm test`（默认并发） | 1 | `Test Files 2 failed \| 104 passed (106)` / `Tests 2 failed \| 493 passed \| 1 skipped (496)`，165.01s；两例失败均为既有 B5/A-05 Windows 高并发子进程超时/EPERM（`tests/cli/cli.e2e.test.ts:106` 15s 超时；`tests/languages/python/pythonAnalysis.integration.test.ts:330` 30s 超时 + `afterEach` `EPERM`）；隔离单跑该两文件 `2 passed (2) / 10 passed (10)`（31.13s，退出码 0），**未用受限并发覆盖默认失败结论** |
+| `npm run test:coverage` | 0 | `Test Files 106 passed (106)` / `Tests 495 passed \| 1 skipped (496)`，467.45s；全局 Statements 84.69% / Branches 71.94% / Functions 93.17% / Lines 86.50%，10 核心目录门槛全绿 |
+
+### 回退方法
+
+按提交逆序 `git revert` 本次 Batch B 分片提交即可无损回退；无新增长生命周期资源或后台进程；未触碰 `tests/regression/baseline/*.json` 或未跟踪文档。
 
 ---
 
@@ -383,7 +420,7 @@
 
 **R1v-05 · P3 · 本文件 R1-06 段**：行号由 `patchOperations.ts:65` / `:91` 订正为实测的 `:70`（定义）/ `:96`（内部组合）。
 
-### 回退方法
+#### R1v 复验返修回退方法
 
 `git revert <本轮返修提交>`。本轮不触碰任何用户仓库、不写目标仓缓存、不改客户端配置；`tests/regression/baseline/*.json` 与 `tests/regression/manifest.json` 零改动。
 
