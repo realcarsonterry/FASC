@@ -40,6 +40,7 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M30.06 | 把依赖、编译器和验证计划接到同一预检（任务 06：切片 30.1 / 30.2 / 30.3，D-06 / D-07） | 已完成 | 406 模块 0 架构违规、ESLint/typecheck/build 全 0；新增 3 份聚焦测试文件（+14 项正负单测/集成/CLI+MCP E2E），覆盖三项依赖能力、pnpm/monorepo/受信内 vs 越界 Windows Junction（模拟 realpath/lstat，沙箱无 OS Junction 写权限单列待验）、Go 缓存、TS5107 存量 diff 与 `tsconfig.json` 配置指针、`TOOLCHAIN_INCOMPARABLE`、独立 `local_toolchain_execution` 0-spawn 拦截与授权本地 `tsc`、统一 Tier 0 `doctor --explain-gates` + MCP `open_workspace(explainGates)` + `preflightCheck` 单源复用；`npm run test:coverage` 109 文件 525 passed \| 1 skipped（退出码 0，481.58s；全局 84.78% S / 71.89% B / 93.48% F / 86.57% L，10 核心目录门槛全绿）；默认并发 `npm test` 108/109 文件 524 passed \| 1 skipped（1 例既有 B5 Windows `pythonAnalysis.integration.test.ts:330` 30s 超时/EPERM，单跑 10/10 通过） |
 | R2v4 定向返修 | R2v4 新检出 2 项 P2 问题定向返修（`R2v4-01`、`R2v4-02` + `ts-identity-1.6`） | 待复验 | 391 模块 0 架构违规、ESLint/typecheck/build 全 0；2 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增单源 `tsExportTypeOnly.ts` 统一判定别名链与有界防环 `export type *` 星号重导出可达性，接入顶层入口与命名空间成员；`describeTypeCategoryExport` 对顶层纯值符号 type-only 导出保值输出 `type-only-value` 且对无值无类型/未解析别名 fail-closed 绝不坍缩为 `"any"`；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.6` + `factContextFingerprint` 缓存失效）；全部新建/修改生产文件 ≤ 305 有效行；默认并发 `npm test` 106 文件 511 passed \| 1 skipped（退出码 0，153.57s）；`test:coverage` 106 文件 511 passed \| 1 skipped（退出码 0，402.85s；全局 84.67% S / 72.08% B / 93.25% F / 86.50% L，10 核心目录门槛全绿） |
 | R2v3 定向返修 | R2v3 新检出 3 项问题定向返修（`R2v3-01` P1、`R2v3-02` P2、`R2v3-03` P2 + `ts-identity-1.5`） | 已完成（由 R2v4 定向返修收口） | 390 模块 0 架构违规、ESLint/typecheck/build 全 0；3 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增 `getConstructSignatureVisibilityPrefix` 编码构造器 `private`/`protected` 并保持显式/隐式 `public` 等价；`describePublicExport` 复用 `isExportAliasTypeOnly` 统一沿整条别名链判定 `export *` barrel 与 `import type; export` 并移除重复的 `isExportedAsTypeOnly`；`renderTypeOnlyValueFallback` 统一保留 `type-only-value` 契约以保护 `export type * as ns` 下游 `typeof` 并与 `coveredNamespaceModules` 声明一致；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.5` + `factContextFingerprint` 缓存失效）；全部修改生产文件 ≤ 267 有效行；默认并发 `npm test` 106 文件 508 passed \| 1 skipped（退出码 0，145.98s）；`test:coverage` 106 文件 508 passed \| 1 skipped（退出码 0，393.74s；全局 84.70% S / 72.08% B / 93.22% F / 86.55% L，10 核心目录门槛全绿；首跑仅出现 1 次无关 Windows `projectTestGate.test.ts` `afterEach` `fs.rmSync` EPERM，复跑全绿） |
 | R2v2 定向返修 | R2v2 新检出 2 项问题定向返修（`R2v2-01` P1、`R2v2-02` P2 + `ts-identity-1.4`） | 已完成（由 R2v3 定向返修收口） | 390 模块 0 架构违规、ESLint/typecheck/build 全 0；2 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增聚焦子模块 `tsTypeModifiers.ts` 保持全文件 ≤ 296 有效行，规范编码 `private`/`protected` 与显式/隐式 `public` 等价及类/成员/构造签名 `abstract`；补齐 `export type * as ns` 的 `category: "type"`/`type-namespace` 与命名空间内 `export type { ... }` / `export { type ... }` 别名值空间剥离；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.4` + `factContextFingerprint` 缓存失效）；默认并发 `npm test` 106 文件 504 passed \| 1 skipped（退出码 0，145.90s）；`test:coverage` 106 文件 504 passed \| 1 skipped（退出码 0，381.54s；全局 84.61% S / 71.96% B / 93.22% F / 86.45% L，10 核心目录门槛全绿） |
@@ -51,6 +52,42 @@
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M30.06 任务 06：把依赖、编译器和验证计划接到同一预检（30.1 / 30.2 / 30.3，D-06 / D-07）
+
+> 起始提交 `606e2dd`。围绕 D-06（Worktree 依赖策略边界与三项能力）与 D-07（内置 TS / 授权本地编译器、基线可比性与诊断透明化），将依赖策略、工具链来源、测试清单与写阻断判定统一接入 Tier 0 只读预检计划。零新增跨业务模块依赖，MCP 工具总数保持 16 个不变，未启用 `--explain-gates` 时旧 JSON 键集向后兼容。
+
+### 三个切片交付摘要
+
+1. **切片 30.2（Worktree 依赖解析与策略边界 — D-06）**：
+   - 新增纯 FS 底座 `src/platform/fs/nodeDependencyLookup.ts`，供 `modules/sandbox/worktreeDependencyResolver.ts` 与 `languages/typescript/verification/tsWorktreeDependency.ts` 共享同一套查找与边界校验逻辑（支持项目根/仓根/带标记祖先 monorepo 提升、pnpm `.pnpm` 布局、受信仓根内 Windows Junction/symlink 放行与越界 Junction fail-closed `DEPENDENCY_RESOLUTION_UNAVAILABLE`，禁止任意兄弟目录搜索或共享可写 `node_modules`）。
+   - `WorktreeDependencyContext` 与 TS/Python/Go `WorktreeDependencyProviderPort` 分别报告三项能力（`staticResolution` / `runtimeResolution` / `isolatedRecovery`）、脱敏 `lookupSources` 与 `limitations`；`readonlyDependencyFsHost.ts` 支持跨多受信查找根解析 pnpm workspace symlink；`candidateRunner.ts` 尊重 `installCommand.cwdRelative` 并在隔离 worktree 目录内执行授权安装，未授权 0 spawn。
+2. **切片 30.3（内置 TS 静态检查 + 授权本地编译器 + 可比性与诊断透明化 — D-07）**：
+   - `ExecutionAuthorizationScope` 新增独立 `"local_toolchain_execution"` 与可选 `additionalScopes`（纯守卫 `isLocalToolchainAuthorized`），与 `project_test_execution` / `executable_config_execution` 严格隔离；CLI 与 MCP 新增独立 `--allow-local-toolchain` / `--typecheck-engine <builtin|local>` 及 `allowLocalToolchainExecution` / `typecheckEngine`，未授权路径断言 0 spawn。
+   - 新增 `src/languages/typescript/verification/{tsLocalCompiler,tsLocalDiagnosticsParser}.ts` 与 `src/workflows/shared/typecheckSourceSelector.ts`：默认保留 Tier 0 内置 TS 静态检查，显式授权后经受控子进程执行目标项目本地 `node_modules/typescript/bin/tsc` 并保证基线与候选同源。
+   - `UnifiedDiagnosticsSnapshot` 新增 `comparability?: DiagnosticsComparabilityContext`；`typeCheckDiff.ts` 与 `typeCheckGate.ts` 在比较前核对语言、来源、分析器、版本、配置指纹与依赖条件，失配即 fail-closed 返回 `inconclusive` + `TOOLCHAIN_INCOMPARABLE`。
+   - 绝不静默忽略 `TS5107`：写事务同版本存量 `TS5107` 走既有存量 diff（`BASELINE_ERRORS_DISCLOSED`），配置级无位置错误明确指向 `tsconfig.json`（`position: null`，绝不伪造行号）；CLI 文本（`typecheckFormatHelper.ts`）与 MCP / 脱敏证据透明展示 `toolchainSource`、`analyzerName@version`、诊断码与位置。
+3. **切片 30.1（统一只读预检与验证计划）**：
+   - 新增唯一只读 Tier 0 验证计划生成器 `src/workflows/shared/{verificationPreflightTypes,verificationPreflightGates,verificationPreflightProbes,verificationPreflightPlan}.ts` 与纯 FS 测试清单探针 `src/platform/fs/staticTestManifestProbe.ts`，由 CLI `fasc doctor --explain-gates`、MCP `open_workspace(explainGates: true)` 与 `workflows/execute-safe-step/preflightCheck.ts` 单源复用。
+   - 逐道门禁报告必要性、就绪态、检测依据、缺失项、授权缺口、不可验证项、可调用建议参数与是否阻断写事务；检测到测试脚本时标为 `requires_selection` 绝不猜测网络/服务行为；静态预检全程 0 spawn。顺带按 B4 拆出 `src/adapters/cli/verifyCommand.ts` 与 `doctorGatePlanFormatter.ts` 保持所有生产文件符合 ESLint 硬上限。
+
+### 门禁验证记录（最终候选实测）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (406 modules, 2566 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems（全部新建与修改生产文件 ≤ 350 有效行、函数 ≤ 70、复杂度 ≤ 15） |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出（先于测试执行） |
+| `npm test`（默认并发） | 1（既有 B5 Windows 超时 1 例） | `Test Files 1 failed \| 108 passed (109)` / `Tests 1 failed \| 524 passed \| 1 skipped (526)`，160.42s；唯一失败为既有 B5 Windows `tests/languages/python/pythonAnalysis.integration.test.ts:330`（30s 超时 + `afterEach` EPERM，单跑 2 文件 10/10 通过） |
+| `npm run test:coverage` | 0 | `Test Files 109 passed (109)` / `Tests 525 passed \| 1 skipped (526)`，481.58s；全局 Statements 84.78% (15380/18139) / Branches 71.89% (10498/14602) / Functions 93.48% (2740/2931) / Lines 86.57% (14699/16979)，10 核心目录门槛全绿 |
+
+### 外部/平台待验与回退方法
+
+- **平台待验**：当前 Windows 沙箱进程禁止 `FSCTL_SET_REPARSE_POINT`（`fs.symlinkSync(..., "junction")` 返回 `EPERM`），故 `tests/modules/sandbox/worktreeDependencyBoundary.test.ts` 通过 `fs.realpathSync.native` + `fs.lstatSync` 精确覆盖了受信内/越界 Junction 与 pnpm workspace symlink 路径，真实 OS Junction/Linux/macOS symlink 实测单列平台待验。
+- **回退方法**：按提交逆序 `git revert` 任务 06 的 30.2 / 30.3 / 30.1 / fix / docs 分片提交即可无损回退；无新增后台守护进程或全局状态；未触碰 7 份未跟踪 Markdown 文档。
 
 ---
 
