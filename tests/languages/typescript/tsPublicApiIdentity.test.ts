@@ -63,7 +63,7 @@ async function captureIndexSnapshot(indexSource: string): Promise<UnifiedPublicA
     const snapshot = await opened.value.capturePublicApi();
     expect(snapshot.ok, JSON.stringify(snapshot)).toBe(true);
     if (!snapshot.ok) throw new Error("unreachable");
-    expect(snapshot.value.identityVersion).toBe("ts-identity-1.4");
+    expect(snapshot.value.identityVersion).toBe("ts-identity-1.5");
     return snapshot.value;
   } finally {
     await opened.value.dispose();
@@ -305,8 +305,8 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       ]);
     }
 
-    // Legacy ts-identity-1.1..1.3 snapshots must be refused against ts-identity-1.4 (IDENTITY_VERSION_MISMATCH).
-    for (const legacyVersion of ["ts-identity-1.1", "ts-identity-1.2", "ts-identity-1.3"] as const) {
+    // Legacy ts-identity-1.1..1.4 snapshots must be refused against ts-identity-1.5 (IDENTITY_VERSION_MISMATCH).
+    for (const legacyVersion of ["ts-identity-1.1", "ts-identity-1.2", "ts-identity-1.3", "ts-identity-1.4"] as const) {
       const legacySnapshot: UnifiedPublicApiSnapshot = {
         ...baseline,
         identityVersion: legacyVersion,
@@ -316,9 +316,9 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       expect(versionDiff.incomparableReason, legacyVersion).toBe("IDENTITY_VERSION_MISMATCH");
     }
 
-    // TS static analysis provider exposes ts-identity-1.4 as factContextFingerprint so cache keys invalidate.
+    // TS static analysis provider exposes ts-identity-1.5 as factContextFingerprint so cache keys invalidate.
     const adapter = createTypeScriptLanguageAdapter();
-    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.4");
+    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.5");
     const detected = await adapter.detector.detectProjects({
       workspaceRootAbs: writeIndexProject("export const x = 1;\n"),
     });
@@ -327,6 +327,7 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     const oldFp11 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.1");
     const oldFp12 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.2");
     const oldFp13 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.3");
+    const oldFp14 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.4");
     const newFp = computeProjectUnitConfigFingerprint(
       detected.value[0],
       adapter.analysis.factContextFingerprint,
@@ -334,6 +335,7 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     expect(newFp).not.toBe(oldFp11);
     expect(newFp).not.toBe(oldFp12);
     expect(newFp).not.toBe(oldFp13);
+    expect(newFp).not.toBe(oldFp14);
   });
 
   it("structurally expands classes, generic classes, generic interfaces, and generic type aliases while guarding cycles (R2v-01)", async () => {
@@ -781,6 +783,229 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       if (aliasGate.details.kind === "public_api") {
         expect(aliasGate.details.changed.map((e) => e.name)).toEqual(["modNs"]);
       }
+    }
+  });
+
+  it("encodes constructor visibility (public/protected/private) including inheritance and subclass overrides (R2v3-01)", async () => {
+    const implicitCtor = await captureIndexExports(
+      "export class Box { value = 1; constructor(v: number) { this.value = v; } }\n",
+    );
+    const explicitPublicCtor = await captureIndexExports(
+      "export class Box { value = 1; public constructor(v: number) { this.value = v; } }\n",
+    );
+    expect(comparisonOf(explicitPublicCtor, "Box")).not.toBeNull();
+    expect(comparisonOf(explicitPublicCtor, "Box")).toBe(comparisonOf(implicitCtor, "Box"));
+
+    const protectedCtor = await captureIndexExports(
+      "export class Box { value = 1; protected constructor(v: number) { this.value = v; } }\n",
+    );
+    const privateCtor = await captureIndexExports(
+      "export class Box { value = 1; private constructor(v: number) { this.value = v; } }\n",
+    );
+    expect(comparisonOf(protectedCtor, "Box")).not.toBe(comparisonOf(explicitPublicCtor, "Box"));
+    expect(comparisonOf(privateCtor, "Box")).not.toBe(comparisonOf(explicitPublicCtor, "Box"));
+    expect(comparisonOf(privateCtor, "Box")).not.toBe(comparisonOf(protectedCtor, "Box"));
+
+    // Subclass inheriting a protected constructor vs overriding with a public constructor.
+    const inheritedProtected = await captureIndexExports(
+      [
+        "export class Base { protected constructor(public readonly v: number) {} }",
+        "export class Sub extends Base {}",
+        "",
+      ].join("\n"),
+    );
+    const overriddenPublic = await captureIndexExports(
+      [
+        "export class Base { protected constructor(public readonly v: number) {} }",
+        "export class Sub extends Base { public constructor(v: number) { super(v); } }",
+        "",
+      ].join("\n"),
+    );
+    const inheritedPublic = await captureIndexExports(
+      [
+        "export class Base { public constructor(public readonly v: number) {} }",
+        "export class Sub extends Base {}",
+        "",
+      ].join("\n"),
+    );
+    expect(comparisonOf(inheritedProtected, "Sub")).not.toBe(comparisonOf(overriddenPublic, "Sub"));
+    expect(comparisonOf(inheritedProtected, "Sub")).not.toBe(comparisonOf(inheritedPublic, "Sub"));
+  });
+
+  it("detects type-only alias chains across `export *` barrels and `import type; export` at top-level entries (R2v3-02)", async () => {
+    const captureMultiFile = async (files: Readonly<Record<string, string>>): Promise<UnifiedPublicApiSnapshot> => {
+      const root = makeTempDir("fasc-ts-r2v3-alias-");
+      fs.mkdirSync(path.join(root, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            allowImportingTsExtensions: true,
+            strict: true,
+            noEmit: true,
+          },
+          include: ["src/**/*.ts"],
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(path.join(root, "package.json"), '{"name":"ts-r2v3-alias","type":"module"}', "utf8");
+      for (const [rel, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(root, rel), content, "utf8");
+      }
+      const adapter = createTypeScriptLanguageAdapter();
+      const detected = await adapter.detector.detectProjects({ workspaceRootAbs: root });
+      expect(detected.ok).toBe(true);
+      if (!detected.ok || detected.value[0] === undefined) throw new Error("detect failed");
+      const opened = await adapter.analysis.openSession({
+        workspaceRootAbs: root,
+        projectUnit: detected.value[0],
+      });
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) throw new Error("open failed");
+      try {
+        const snap = await opened.value.capturePublicApi();
+        expect(snap.ok).toBe(true);
+        if (!snap.ok) throw new Error("capture failed");
+        return snap.value;
+      } finally {
+        await opened.value.dispose();
+      }
+    };
+
+    const commonFiles = {
+      "src/mod.ts": "export class Widget { id = 1; }\nexport function compute(x: number): number { return x * 2; }\n",
+      "src/cls.ts": "export class MyClass { value = 1; }\nexport class DirectClass { flag = true; }\n",
+    };
+
+    const baseSnap = await captureMultiFile({
+      ...commonFiles,
+      "src/barrel.ts": [
+        'export * as mod from "./mod.ts";',
+        'export { MyClass } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/index.ts": [
+        'export * from "./barrel.ts";',
+        'import { DirectClass, MyClass as LocalClass } from "./cls.ts";',
+        "export { DirectClass, LocalClass };",
+        "",
+      ].join("\n"),
+    });
+
+    const mutatedSnap = await captureMultiFile({
+      ...commonFiles,
+      "src/barrel.ts": [
+        'export type * as mod from "./mod.ts";',
+        'export type { MyClass } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/index.ts": [
+        'export * from "./barrel.ts";',
+        'import type { DirectClass, MyClass as LocalClass } from "./cls.ts";',
+        "export { DirectClass, LocalClass };",
+        "",
+      ].join("\n"),
+    });
+
+    expect(mutatedSnap.exports.find((e) => e.name === "mod")?.category).toBe("type");
+    expect(mutatedSnap.exports.find((e) => e.name === "MyClass")?.category).toBe("type");
+    expect(mutatedSnap.exports.find((e) => e.name === "DirectClass")?.category).toBe("type");
+    expect(mutatedSnap.exports.find((e) => e.name === "LocalClass")?.category).toBe("type");
+
+    const gate = await runPublicApiGate({
+      provider: {
+        captureBaseline: () => Promise.resolve(ok(baseSnap)),
+        captureCandidate: () => Promise.resolve(ok(mutatedSnap)),
+      },
+      policy: { failOnAddedExports: false },
+    });
+    expect(gate.status).toBe("failed");
+    expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+    if (gate.details.kind === "public_api") {
+      expect(gate.details.changed.map((e) => e.name).sort()).toEqual([
+        "DirectClass",
+        "LocalClass",
+        "MyClass",
+        "mod",
+      ]);
+    }
+  });
+
+  it("preserves value-member type contracts inside `export type * as mod` so deleting value exports is detected (R2v3-03)", async () => {
+    const captureMultiFile = async (files: Readonly<Record<string, string>>): Promise<UnifiedPublicApiSnapshot> => {
+      const root = makeTempDir("fasc-ts-r2v3-typens-");
+      fs.mkdirSync(path.join(root, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            allowImportingTsExtensions: true,
+            strict: true,
+            noEmit: true,
+          },
+          include: ["src/**/*.ts"],
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(path.join(root, "package.json"), '{"name":"ts-r2v3-typens","type":"module"}', "utf8");
+      for (const [rel, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(root, rel), content, "utf8");
+      }
+      const adapter = createTypeScriptLanguageAdapter();
+      const detected = await adapter.detector.detectProjects({ workspaceRootAbs: root });
+      expect(detected.ok).toBe(true);
+      if (!detected.ok || detected.value[0] === undefined) throw new Error("detect failed");
+      const opened = await adapter.analysis.openSession({
+        workspaceRootAbs: root,
+        projectUnit: detected.value[0],
+      });
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) throw new Error("open failed");
+      try {
+        const snap = await opened.value.capturePublicApi();
+        expect(snap.ok).toBe(true);
+        if (!snap.ok) throw new Error("capture failed");
+        return snap.value;
+      } finally {
+        await opened.value.dispose();
+      }
+    };
+
+    const baseSnap = await captureMultiFile({
+      "src/mod.ts": [
+        "export interface Config { timeout: number; }",
+        "export function compute(x: number): number { return x * 2; }",
+        "",
+      ].join("\n"),
+      "src/index.ts": 'export type * as mod from "./mod.ts";\n',
+    });
+
+    const removedComputeSnap = await captureMultiFile({
+      "src/mod.ts": "export interface Config { timeout: number; }\n",
+      "src/index.ts": 'export type * as mod from "./mod.ts";\n',
+    });
+
+    const baseMod = baseSnap.exports.find((e) => e.name === "mod");
+    expect(baseMod?.category).toBe("type");
+    expect(baseMod?.comparisonSignature).toContain("type-only-value compute:");
+
+    const gate = await runPublicApiGate({
+      provider: {
+        captureBaseline: () => Promise.resolve(ok(baseSnap)),
+        captureCandidate: () => Promise.resolve(ok(removedComputeSnap)),
+      },
+      policy: { failOnAddedExports: false },
+    });
+    expect(gate.status).toBe("failed");
+    expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+    if (gate.details.kind === "public_api") {
+      expect(gate.details.changed.map((e) => e.name)).toEqual(["mod"]);
     }
   });
 });

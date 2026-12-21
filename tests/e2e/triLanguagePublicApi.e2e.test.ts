@@ -260,7 +260,7 @@ describe("Three-language synthetic mixed repo Public API verification (R2)", () 
       expect(tsBase.ok && pyBase.ok && goBase.ok).toBe(true);
       if (!tsBase.ok || !pyBase.ok || !goBase.ok) return;
 
-      expect(tsBase.value.identityVersion).toBe("ts-identity-1.4");
+      expect(tsBase.value.identityVersion).toBe("ts-identity-1.5");
       expect(pyBase.value.identityVersion).toBe("py-identity-1.0");
       expect(goBase.value.identityVersion).toBe("go-identity-1.0");
       expect(tsBase.value.coverage.uncoveredExports).toEqual(["web-ts/src/payment.ts::refund"]);

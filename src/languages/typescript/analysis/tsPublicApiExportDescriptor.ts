@@ -12,6 +12,7 @@ import {
   canonicalizeTsType,
 } from "./tsTypeCanonicalizer.js";
 import type { CanonicalizeTsTypeOptions } from "./tsTypeCanonicalizer.js";
+import { isExportAliasTypeOnly } from "./tsNamespaceCanonicalizer.js";
 
 const TYPE_FORMAT_FLAGS =
   ts.TypeFormatFlags.NoTruncation |
@@ -26,22 +27,6 @@ export interface DescribedExport {
   readonly comparisonSignature: string | null;
   readonly comparisonIndeterminateReason: string | null;
   readonly reExportSource: UnifiedPublicApiReExportSource | null;
-}
-
-function isExportedAsTypeOnly(entryFile: SourceFile, exportName: string): boolean {
-  for (const exportDecl of entryFile.getExportDeclarations()) {
-    const nsExport = exportDecl.getNamespaceExport();
-    if (nsExport !== undefined && nsExport.getName() === exportName) {
-      return exportDecl.isTypeOnly();
-    }
-    for (const specifier of exportDecl.getNamedExports()) {
-      const exportedName = specifier.getAliasNode()?.getText() ?? specifier.getName();
-      if (exportedName === exportName) {
-        return exportDecl.isTypeOnly() || specifier.isTypeOnly();
-      }
-    }
-  }
-  return false;
 }
 
 function findExplicitReExportDeclaration(
@@ -103,11 +88,11 @@ function resolveReExportSource(
 }
 
 function classifyExportCategory(
-  entryFile: SourceFile,
-  exportName: string,
+  checker: ts.TypeChecker,
+  exportSymbol: MorphSymbol,
   resolvedSymbol: MorphSymbol,
 ): UnifiedPublicExportCategory {
-  if (isExportedAsTypeOnly(entryFile, exportName)) {
+  if (isExportAliasTypeOnly(checker, exportSymbol.compilerSymbol)) {
     return "type";
   }
   const flags = resolvedSymbol.getFlags();
@@ -257,12 +242,13 @@ export function describePublicExport(
   entryPath: WorkspacePath,
   entryFile: SourceFile,
   exportName: string,
+  exportSymbol: MorphSymbol,
   resolvedSymbol: MorphSymbol,
 ): DescribedExport {
   const checker = managedProject.getTypeChecker().compilerObject;
   const tsSymbol = resolvedSymbol.compilerSymbol;
   const firstDecl = resolvedSymbol.getDeclarations()[0]?.compilerNode ?? entryFile.compilerNode;
-  const category = classifyExportCategory(entryFile, exportName, resolvedSymbol);
+  const category = classifyExportCategory(checker, exportSymbol, resolvedSymbol);
   const canonicalOptions = createCanonicalOptions(managedProject);
 
   let pair: TypePair;

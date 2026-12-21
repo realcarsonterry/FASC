@@ -43,8 +43,12 @@ export { resolveTsPublicSubpath };
  *   explicit `public` equivalent to implicit), class/member/construct-signature `abstract`
  *   modifiers, `export type * as ns` (`type-namespace` / category `type`), and type-only alias
  *   exports inside namespace modules.
+ * - 1.5 (R2v3): canonicalizer encodes class constructor visibility (`private`/`protected`,
+ *   keeping explicit `public` equivalent to implicit), unifies top-level and namespace
+ *   type-only alias chain detection (`export *` barrels and `import type; export`), and
+ *   retains `type-only-value` contracts for value exports inside `export type * as ns`.
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.4";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.5";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
@@ -124,6 +128,7 @@ function captureEntryExports(
       entry.workspacePath,
       entry.sourceFile,
       name,
+      exportSymbol,
       resolvedSymbol,
     );
     const identity: PublicExportIdentity = { projectId, scopeId, qualifiedName: name };

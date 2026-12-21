@@ -1183,4 +1183,150 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
       await nsFixture.app.dispose();
     }
   }, 180_000);
+
+  it("rolls back constructor visibility narrowing and barrel/import type-only alias chains in real Git worktree transactions (R2v3-01, R2v3-02)", async () => {
+    const createR2v3Fixture = (): Fixture => {
+      const outer = makeTempDir("fasc-r2v3-e2e-");
+      const repoDir = path.join(outer, "repo");
+      const patchDir = path.join(outer, "patches");
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(patchDir, { recursive: true });
+      writeProjectFiles(repoDir, "", {
+        "package.json": JSON.stringify({
+          name: "r2v3-pkg",
+          version: "1.0.0",
+          private: true,
+          type: "module",
+          scripts: { test: "node --test tests/smoke.test.mjs" },
+        }),
+        "src/mod.ts": "export class Widget { id = 1; }\nexport function compute(x: number): number { return x; }\n",
+        "src/cls.ts": "export class MyClass { value = 1; }\n",
+        "src/barrel.ts": [
+          'export * as mod from "./mod.ts";',
+          'export { MyClass } from "./cls.ts";',
+          "",
+        ].join("\n"),
+        "src/index.ts": [
+          "export class Service {",
+          "  public constructor(public readonly id: string) {}",
+          "}",
+          'export * from "./barrel.ts";',
+          'import { MyClass as LocalClass } from "./cls.ts";',
+          "export { LocalClass };",
+          "",
+        ].join("\n"),
+        "tests/smoke.test.mjs": 'import { test } from "node:test";\ntest("smoke", () => {});\n',
+      });
+      initRepo(repoDir);
+      const app = createApplication({
+        storageMode: "file",
+        stateRoot: path.join(outer, "state"),
+        sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      });
+      return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+    };
+
+    const runReplaceAndAssertRollback = async (
+      relPath: string,
+      newContent: string,
+      patchName: string,
+    ): Promise<void> => {
+      const fixture = createR2v3Fixture();
+      try {
+        const existing = fs.readFileSync(path.join(fixture.repoDir, relPath), "utf8");
+        const patchFile = path.join(fixture.patchDir, `${patchName}.json`);
+        fs.writeFileSync(
+          patchFile,
+          JSON.stringify({
+            mode: "refactor",
+            intent: "general_refactor",
+            operations: [
+              {
+                kind: "replace_full",
+                path: relPath,
+                expectedBeforeFingerprint: computeContentFingerprint(existing),
+                content: newContent,
+              },
+            ],
+          }),
+          "utf8",
+        );
+        const run = await runCliCapture(fixture.app, [
+          "refactor", "patch", fixture.repoDir,
+          "--patch-file", patchFile,
+          "--allow-exec",
+          "--json",
+        ]);
+        expect(run.exitCode, `${patchName}:\n${run.stderr}\n${run.stdout}`).toBe(1);
+        const outcome = JSON.parse(run.stdout) as OutcomeShape;
+        expect(outcome.status, patchName).toBe("rolled_back");
+        expect(publicApiGate(outcome).reasonCode, patchName).toBe("BREAKING_PUBLIC_API_CHANGE");
+        expectRepoUntouched(fixture);
+      } finally {
+        await fixture.app.dispose();
+      }
+    };
+
+    // (a) R2v3-01: `public constructor` -> `protected constructor` and `private constructor` MUST roll back.
+    await runReplaceAndAssertRollback(
+      "src/index.ts",
+      [
+        "export class Service {",
+        "  protected constructor(public readonly id: string) {}",
+        "}",
+        'export * from "./barrel.ts";',
+        'import { MyClass as LocalClass } from "./cls.ts";',
+        "export { LocalClass };",
+        "",
+      ].join("\n"),
+      "narrow-ctor-protected",
+    );
+    await runReplaceAndAssertRollback(
+      "src/index.ts",
+      [
+        "export class Service {",
+        "  private constructor(public readonly id: string) {}",
+        "}",
+        'export * from "./barrel.ts";',
+        'import { MyClass as LocalClass } from "./cls.ts";',
+        "export { LocalClass };",
+        "",
+      ].join("\n"),
+      "narrow-ctor-private",
+    );
+
+    // (b) R2v3-02: `export * from "./barrel.ts"` forwarding `export type * as mod` / `export type { MyClass }`,
+    // and `import type { MyClass as LocalClass }; export { LocalClass };` MUST roll back.
+    await runReplaceAndAssertRollback(
+      "src/barrel.ts",
+      [
+        'export type * as mod from "./mod.ts";',
+        'export { MyClass } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "barrel-type-ns",
+    );
+    await runReplaceAndAssertRollback(
+      "src/barrel.ts",
+      [
+        'export * as mod from "./mod.ts";',
+        'export type { MyClass } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "barrel-type-class",
+    );
+    await runReplaceAndAssertRollback(
+      "src/index.ts",
+      [
+        "export class Service {",
+        "  public constructor(public readonly id: string) {}",
+        "}",
+        'export * from "./barrel.ts";',
+        'import type { MyClass as LocalClass } from "./cls.ts";',
+        "export { LocalClass };",
+        "",
+      ].join("\n"),
+      "import-type-reexport",
+    );
+  }, 240_000);
 });

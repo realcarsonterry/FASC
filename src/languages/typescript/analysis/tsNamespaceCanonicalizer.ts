@@ -89,7 +89,7 @@ function isTypeOnlyAliasDeclaration(decl: ts.Declaration): boolean {
   return false;
 }
 
-function isExportAliasTypeOnly(checker: ts.TypeChecker, exportSymbol: ts.Symbol): boolean {
+export function isExportAliasTypeOnly(checker: ts.TypeChecker, exportSymbol: ts.Symbol): boolean {
   let current: ts.Symbol | undefined = exportSymbol;
   const seen = new Set<ts.Symbol>();
   for (let hop = 0; hop < MAX_ALIAS_HOPS && current !== undefined && !seen.has(current); hop += 1) {
@@ -134,11 +134,7 @@ function renderTypeOnlyValueFallback(
   location: ts.Node,
   depth: number,
   renderType: RenderTypeFn,
-  namespaceTypeOnly: boolean,
 ): string | null {
-  if (namespaceTypeOnly) {
-    return "";
-  }
   if ((resolved.flags & ts.SymbolFlags.Value) !== 0) {
     const valSig = renderType(ctx, ctx.checker.getTypeOfSymbolAtLocation(resolved, location), depth + 1);
     return valSig === null ? null : `type-only-value ${exportName}: ${valSig};`;
@@ -154,20 +150,11 @@ function renderResolvedNamespaceSymbol(
   depth: number,
   renderType: RenderTypeFn,
   memberTypeOnly: boolean,
-  namespaceTypeOnly: boolean,
 ): string | null {
   const hasValue = !memberTypeOnly && (resolved.flags & ts.SymbolFlags.Value) !== 0;
   const hasType = (resolved.flags & ts.SymbolFlags.Type) !== 0;
   if (memberTypeOnly && !hasType) {
-    return renderTypeOnlyValueFallback(
-      ctx,
-      exportName,
-      resolved,
-      location,
-      depth,
-      renderType,
-      namespaceTypeOnly,
-    );
+    return renderTypeOnlyValueFallback(ctx, exportName, resolved, location, depth, renderType);
   }
 
   const valSig = hasValue
@@ -217,15 +204,15 @@ function renderNamespaceMember(
     depth,
     renderType,
     memberTypeOnly,
-    namespaceTypeOnly,
   );
 }
 
 /**
  * Canonicalises a `ValueModule` / `NamespaceModule` export by traversing BOTH its value
  * exports and its type-only exports (`interface`, `type`, generic aliases) deterministically.
- * When `typeOnly` is true (`export type * as ns`), emits `type-namespace` and exposes only
- * type-space representations so runtime-value stripping is always detected.
+ * When `typeOnly` is true (`export type * as ns`), emits `type-namespace` and encodes
+ * value-only members as `type-only-value` so runtime-value stripping and downstream
+ * `typeof ns.<value>` contract removals are both detected.
  */
 export function renderModuleNamespace(
   ctx: CanonicalContext,
@@ -255,9 +242,7 @@ export function renderModuleNamespace(
     for (const exp of exports) {
       const rendered = renderNamespaceMember(ctx, exp, fallbackLocation, depth, renderType, typeOnly);
       if (rendered === null) return null;
-      if (rendered.length > 0) {
-        members.push(rendered);
-      }
+      members.push(rendered);
     }
     const keyword = typeOnly ? "type-namespace" : "namespace";
     return `${keyword} ${label} { ${members.join(" ")} }`;
