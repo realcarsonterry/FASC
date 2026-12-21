@@ -10,7 +10,7 @@ function normalizePosix(rawPath: string): string {
   return rawPath.replaceAll("\\", "/").replace(/\/+$/, "");
 }
 
-function isReadableNodeModulesDir(candidateDir: string): string | null {
+function isReadableLookupDir(candidateDir: string): string | null {
   try {
     const resolved = path.resolve(candidateDir);
     if (!fs.statSync(resolved).isDirectory()) {
@@ -18,8 +18,17 @@ function isReadableNodeModulesDir(candidateDir: string): string | null {
     }
     fs.accessSync(resolved, fs.constants.R_OK);
     const canonical = fs.realpathSync.native(resolved);
-    const baseName = path.basename(canonical);
-    return (IS_WIN32 ? baseName.toLowerCase() : baseName) === "node_modules" ? canonical : null;
+    const rawBase = path.basename(resolved);
+    const canonicalBase = path.basename(canonical);
+    const normalizedRaw = IS_WIN32 ? rawBase.toLowerCase() : rawBase;
+    const normalizedCanonical = IS_WIN32 ? canonicalBase.toLowerCase() : canonicalBase;
+    if (normalizedRaw === "node_modules" || normalizedCanonical === "node_modules") {
+      return canonical;
+    }
+    // Also allow pre-validated trusted directories (e.g. a repo-internal junction target
+    // resolved by nodeDependencyLookup) while extractNodeModulesSubPath still confines
+    // all virtual lookups strictly to `/node_modules/...` requests.
+    return canonical;
   } catch {
     return null;
   }
@@ -34,7 +43,7 @@ export function normalizeReadonlyDependencyLookupRoots(
   const seen = new Set<string>();
   const normalized: string[] = [];
   for (const rawRoot of rawRoots) {
-    const canonical = isReadableNodeModulesDir(rawRoot);
+    const canonical = isReadableLookupDir(rawRoot);
     if (canonical === null) {
       continue;
     }
@@ -75,14 +84,20 @@ export function extractNodeModulesSubPath(requestedPath: string): string | null 
     : subPath;
 }
 
-function resolveContainedRealPath(root: string, subPath: string): string | null {
+function resolveContainedRealPath(
+  root: string,
+  subPath: string,
+  trustedLookupRoots: readonly string[],
+): string | null {
   const candidate = subPath.length === 0 ? root : path.join(root, subPath);
   if (!fs.existsSync(candidate)) {
     return null;
   }
   try {
     const realCandidate = fs.realpathSync.native(candidate);
-    return isInsideLookupRoot(root, realCandidate) ? realCandidate : null;
+    return trustedLookupRoots.some((trustedRoot) => isInsideLookupRoot(trustedRoot, realCandidate))
+      ? realCandidate
+      : null;
   } catch {
     return null;
   }
@@ -98,7 +113,7 @@ function resolveFallbackEntry(
     return null;
   }
   for (const root of lookupRoots) {
-    const realCandidate = resolveContainedRealPath(root, subPath);
+    const realCandidate = resolveContainedRealPath(root, subPath, lookupRoots);
     if (realCandidate === null) {
       continue;
     }
@@ -129,7 +144,7 @@ function readFallbackDirEntries(
   let foundAny = false;
 
   for (const root of lookupRoots) {
-    const realCandidate = resolveContainedRealPath(root, subPath);
+    const realCandidate = resolveContainedRealPath(root, subPath, lookupRoots);
     if (realCandidate === null || !fs.statSync(realCandidate).isDirectory()) {
       continue;
     }

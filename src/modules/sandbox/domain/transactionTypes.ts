@@ -1,4 +1,8 @@
-import type { ProjectEcosystemKind } from "../../../languages/contracts/public.js";
+import type {
+  DependencyLookupSource,
+  ProjectEcosystemKind,
+  WorktreeDependencyCapabilities,
+} from "../../../languages/contracts/public.js";
 import type { ProjectRootPath } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
@@ -122,6 +126,8 @@ export interface WorktreeDependencyContext {
   readonly tsTypeRoots: readonly string[];
   readonly readonlyDependencyLookupRoots: readonly string[];
   readonly installCommand: DependencyInstallCommand | null;
+  readonly capabilities?: WorktreeDependencyCapabilities;
+  readonly lookupSources?: readonly DependencyLookupSource[];
   readonly limitations: readonly string[];
 }
 

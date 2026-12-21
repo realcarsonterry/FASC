@@ -23,6 +23,7 @@ import type {
   NpmCommandSpec,
   TypeScriptVerificationSupportOptions,
 } from "./verification/tsVerificationSupport.js";
+import { createTypeScriptWorktreeDependencyProvider } from "./verification/tsWorktreeDependency.js";
 
 export const TYPESCRIPT_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
   languageId: TYPESCRIPT_LANGUAGE_ID,
@@ -115,7 +116,7 @@ export function createTypeScriptLanguageAdapter(
     analysis: createTypeScriptStaticAnalysisProvider(),
     syntaxAndPatch: createTypeScriptPatchSupport(),
     verification: createTypeScriptVerificationSupport(options?.verification),
-    worktreeDependency: null,
+    worktreeDependency: createTypeScriptWorktreeDependencyProvider(),
     nativeTransform: createTypeScriptNativeTransformProvider(),
     tier1Extensions: {
       externalChecks: [
@@ -137,6 +138,7 @@ export {
   createTypeScriptProjectDetector,
   createTypeScriptStaticAnalysisProvider,
   createTypeScriptVerificationSupport,
+  createTypeScriptWorktreeDependencyProvider,
 };
 export type {
   NpmCommandSpec,

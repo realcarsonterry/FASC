@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { VerificationReport } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
@@ -27,6 +28,13 @@ export type CandidateExecutionResult =
       readonly failure: SafeRefactorFailureDetail;
     };
 
+function resolveInstallCwd(worktreePath: string, cwdRelative: string | undefined): string {
+  if (cwdRelative === undefined || cwdRelative === "." || cwdRelative.includes("..")) {
+    return worktreePath;
+  }
+  return path.resolve(worktreePath, cwdRelative);
+}
+
 async function runWorktreeDependencyInstall(
   ports: ExecuteSafeRefactorPorts,
   input: RunCandidateInput,
@@ -44,7 +52,7 @@ async function runWorktreeDependencyInstall(
   const runResult = await ports.processRunner.run({
     command: installCommand.command,
     args: installCommand.args,
-    cwd: input.transaction.worktreePath,
+    cwd: resolveInstallCwd(input.transaction.worktreePath, installCommand.cwdRelative),
     timeoutMs: input.dependencyInstallTimeoutMs ?? DEFAULT_DEPENDENCY_INSTALL_TIMEOUT_MS,
     maxStdoutBytes: DEFAULT_INSTALL_MAX_OUTPUT_BYTES,
     maxStderrBytes: DEFAULT_INSTALL_MAX_OUTPUT_BYTES,

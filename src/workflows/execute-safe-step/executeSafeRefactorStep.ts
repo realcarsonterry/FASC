@@ -188,8 +188,17 @@ async function beginAndRunTransaction(
   const langDepProvider = ports.getWorktreeDependencyProvider?.(preflight.projectUnit.language) ?? null;
   let languageDependencyContext: WorktreeDependencyContextSummary | undefined;
   if (langDepProvider !== null) {
+    const requestedKind = txResult.value.dependencyContext.strategyKind;
+    const mappedStrategy =
+      preflight.projectUnit.ecosystem === "node"
+        ? requestedKind === "node-path-readonly"
+          ? "readonly-fallback"
+          : requestedKind
+        : meta.input.dependencyStrategy?.kind === "none"
+          ? "none"
+          : "readonly-fallback";
     const resolvedLangDep = await langDepProvider.resolveDependencyContext({
-      strategy: "readonly-fallback",
+      strategy: mappedStrategy,
       canonicalRepoRootAbs: meta.input.targetPath,
       projectUnit: preflight.projectUnit,
     });

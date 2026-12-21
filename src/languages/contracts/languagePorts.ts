@@ -184,6 +184,40 @@ export interface VerificationProviderPort {
 
 export type WorktreeDependencyStrategyMode = "none" | "readonly-fallback" | "explicit-install";
 
+export type DependencyCapabilityStatus =
+  | "available"
+  | "partial"
+  | "unavailable"
+  | "requires_authorization";
+
+export interface DependencyCapabilityEntry {
+  readonly status: DependencyCapabilityStatus;
+  readonly detail: string;
+}
+
+export interface WorktreeDependencyCapabilities {
+  readonly staticResolution: DependencyCapabilityEntry;
+  readonly runtimeResolution: DependencyCapabilityEntry;
+  readonly isolatedRecovery: DependencyCapabilityEntry;
+}
+
+export type DependencyLookupSourceKind =
+  | "project_node_modules"
+  | "repo_node_modules"
+  | "ancestor_monorepo_node_modules"
+  | "pnpm_hoisted_store"
+  | "python_venv"
+  | "go_mod_cache"
+  | "go_build_cache"
+  | "worktree_isolated_install";
+
+export interface DependencyLookupSource {
+  readonly kind: DependencyLookupSourceKind;
+  readonly label: string;
+  readonly readOnly: boolean;
+  readonly viaLink?: boolean;
+}
+
 export interface ResolveWorktreeDependencyInput {
   readonly strategy: WorktreeDependencyStrategyMode;
   readonly canonicalRepoRootAbs: string;
@@ -200,6 +234,8 @@ export interface WorktreeDependencyContextSummary {
     readonly display: string;
     readonly cwdAbs: string;
   };
+  readonly capabilities?: WorktreeDependencyCapabilities;
+  readonly lookupSources?: readonly DependencyLookupSource[];
   readonly limitations: readonly string[];
 }
 

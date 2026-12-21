@@ -169,6 +169,10 @@ export type {
 export type {
   CaptureUnifiedPublicApiInput,
   CollectTypeDiagnosticsInput,
+  DependencyCapabilityEntry,
+  DependencyCapabilityStatus,
+  DependencyLookupSource,
+  DependencyLookupSourceKind,
   ExtractSliceFactsInput,
   FindRawReferencesInput,
   LanguageAdapter,
@@ -187,6 +191,7 @@ export type {
   SyntaxAndPatchSupportPort,
   ToolchainProbeItem,
   VerificationProviderPort,
+  WorktreeDependencyCapabilities,
   WorktreeDependencyContextSummary,
   WorktreeDependencyProviderPort,
   WorktreeDependencyStrategyMode,

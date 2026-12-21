@@ -1,9 +1,11 @@
+import fs from "node:fs";
 import { resolveProjectRoot } from "../../../platform/fs/projectRootResolver.js";
 import { createWorkspaceBoundary } from "../../../platform/fs/workspaceBoundary.js";
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type {
   CollectTypeDiagnosticsInput,
+  DependencyLookupSource,
   LanguagePortError,
   ProbeToolchainInput,
   ProjectTestCommandResolution,
@@ -13,6 +15,7 @@ import type {
   RuntimeToolchainAvailability,
   UnifiedDiagnosticsSnapshot,
   VerificationProviderPort,
+  WorktreeDependencyCapabilities,
   WorktreeDependencyContextSummary,
   WorktreeDependencyProviderPort,
 } from "../../contracts/public.js";
@@ -198,6 +201,58 @@ export function createGoVerificationSupport(
   };
 }
 
+function isReadableDirSafe(dirPath: string): boolean {
+  try {
+    if (!fs.statSync(dirPath).isDirectory()) {
+      return false;
+    }
+    fs.accessSync(dirPath, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildGoDependencyCapabilities(params: {
+  readonly strategy: ResolveWorktreeDependencyInput["strategy"];
+  readonly hasModCache: boolean;
+  readonly hasBuildCache: boolean;
+  readonly configuredKeys: readonly string[];
+}): WorktreeDependencyCapabilities {
+  if (params.strategy === "none") {
+    return {
+      staticResolution: {
+        status: "partial",
+        detail: "Tier 0 Go static analysis parses repository files without external module caches; 'go vet' requires host Go caches.",
+      },
+      runtimeResolution: {
+        status: "unavailable",
+        detail: "Strategy 'none' does not forward GOMODCACHE/GOCACHE/GOPATH into worktree commands.",
+      },
+      isolatedRecovery: {
+        status: "unavailable",
+        detail: "Isolated Go module download is disabled by default (-mod=readonly); no automatic network fetch occurs.",
+      },
+    };
+  }
+  const cacheSummary =
+    params.configuredKeys.length > 0 ? params.configuredKeys.join(", ") : "default host Go cache";
+  return {
+    staticResolution: {
+      status: params.hasModCache || params.configuredKeys.length > 0 ? "available" : "partial",
+      detail: `Go static/vet checks inherit readonly cache environment (${cacheSummary}) without mutating the repository.`,
+    },
+    runtimeResolution: {
+      status: params.hasModCache || params.hasBuildCache ? "available" : "partial",
+      detail: `Go test execution forwards readonly ${cacheSummary} with '-mod=readonly' (offline modules must already exist in cache).`,
+    },
+    isolatedRecovery: {
+      status: "unavailable",
+      detail: "Automatic 'go mod download' is not executed by fasc; pre-populate GOMODCACHE before running transactions.",
+    },
+  };
+}
+
 export function createGoWorktreeDependencyProvider(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): WorktreeDependencyProviderPort {
@@ -207,21 +262,65 @@ export function createGoWorktreeDependencyProvider(
     async resolveDependencyContext(
       input: ResolveWorktreeDependencyInput,
     ): Promise<Result<WorktreeDependencyContextSummary, LanguagePortError>> {
+      if (input.strategy === "none") {
+        return ok({
+          strategy: "none",
+          readonlyLookupRoots: [],
+          envOverrides: {},
+          capabilities: buildGoDependencyCapabilities({
+            strategy: "none",
+            hasModCache: false,
+            hasBuildCache: false,
+            configuredKeys: [],
+          }),
+          lookupSources: [],
+          limitations: [
+            "Strategy 'none' does not forward host Go cache environment variables into the worktree.",
+          ],
+        });
+      }
+
       const envOverrides: Record<string, string> = {};
       const readonlyLookupRoots: string[] = [];
+      const lookupSources: DependencyLookupSource[] = [];
+      let hasModCache = false;
+      let hasBuildCache = false;
+
       for (const key of GO_ALLOWED_ENV_KEYS) {
         const value = env[key]?.trim();
         if (value !== undefined && value.length > 0) {
           envOverrides[key] = value;
-          if (key === "GOMODCACHE") {
+          const readable = isReadableDirSafe(value);
+          if (key === "GOMODCACHE" || key === "GOPATH") {
             readonlyLookupRoots.push(value);
+            hasModCache = hasModCache || readable;
+            lookupSources.push({
+              kind: "go_mod_cache",
+              label: `env:${key}${readable ? "" : " (unverified-path)"}`,
+              readOnly: true,
+            });
+          } else if (key === "GOCACHE") {
+            hasBuildCache = hasBuildCache || readable;
+            lookupSources.push({
+              kind: "go_build_cache",
+              label: `env:${key}${readable ? "" : " (unverified-path)"}`,
+              readOnly: true,
+            });
           }
         }
       }
+
       return ok({
         strategy: input.strategy,
         readonlyLookupRoots,
         envOverrides,
+        capabilities: buildGoDependencyCapabilities({
+          strategy: input.strategy,
+          hasModCache,
+          hasBuildCache,
+          configuredKeys: Object.keys(envOverrides),
+        }),
+        lookupSources,
         limitations: [GO_READONLY_MODCACHE_LIMITATION],
       });
     },

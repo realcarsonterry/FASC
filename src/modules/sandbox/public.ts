@@ -51,3 +51,4 @@ export { createInMemoryRepoWriteLock } from "./repoWriteLock.js";
 export { createSandboxManager } from "./sandboxManager.js";
 export type { SandboxManager } from "./sandboxManager.js";
 export type { SandboxTransaction } from "./sandboxTransaction.js";
+export { resolveWorktreeDependencyContext } from "./worktreeDependencyResolver.js";
