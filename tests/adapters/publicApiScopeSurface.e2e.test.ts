@@ -23,6 +23,7 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../..");
 const DEEP_FIXTURE_REL = "fixtures/regression/ts-deep-export-delete/project";
 const DEEP_EXPORT_NAMES = ["src/deep/beta.ts::beta", "src/deep/beta.ts::gamma"];
+const ALIAS_FIXTURE_REL = "fixtures/regression/ts-alias-subpath-delete/project";
 
 const tempDirs: string[] = [];
 
@@ -398,6 +399,106 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
         expect([...(gate.details.uncoveredExports ?? [])].sort()).toEqual(DEEP_EXPORT_NAMES);
         expect(gate.warnings.join("\n")).toContain("NOT covered by this gate");
       });
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI default auto blocks deleting an alias exports subpath that shares a file with a surviving key (R2-01)", async () => {
+    const fixture = createFixtureFrom(ALIAS_FIXTURE_REL);
+    try {
+      const pkgPath = path.join(fixture.repoDir, "package.json");
+      const existing = fs.readFileSync(pkgPath, "utf8");
+      const pkg = JSON.parse(existing) as Record<string, unknown>;
+      const shrunk = { ...pkg, exports: { ".": "./src/index.ts" } };
+      const patchFile = path.join(fixture.patchDir, "alias-shrink.json");
+      fs.writeFileSync(
+        patchFile,
+        `${JSON.stringify(
+          {
+            mode: "refactor",
+            intent: "general_refactor",
+            operations: [
+              {
+                kind: "replace_full",
+                path: "package.json",
+                expectedBeforeFingerprint: computeContentFingerprint(existing),
+                content: `${JSON.stringify(shrunk)}\n`,
+              },
+            ],
+          },
+          null,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      const gate = publicApiGate(outcome);
+      expect(gate.status).toBe("failed");
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expect(gate.warnings.join("\n")).toContain("may not delete a baseline entry");
+      expectRepoUntouched(fixture);
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 180_000);
+
+  it("CLI commits a declaration move behind unchanged alias exports keys with stable identities (R2-01 control)", async () => {
+    const fixture = createFixtureFrom(ALIAS_FIXTURE_REL);
+    try {
+      const pkgPath = path.join(fixture.repoDir, "package.json");
+      const existing = fs.readFileSync(pkgPath, "utf8");
+      const pkg = JSON.parse(existing) as Record<string, unknown>;
+      const moved = { ...pkg, exports: { ".": "./src/moved.ts", "./alias": "./src/moved.ts" } };
+      const indexPath = path.join(fixture.repoDir, "src/index.ts");
+      const indexExisting = fs.readFileSync(indexPath, "utf8");
+      const patchFile = path.join(fixture.patchDir, "alias-move.json");
+      fs.writeFileSync(
+        patchFile,
+        `${JSON.stringify(
+          {
+            mode: "refactor",
+            intent: "general_refactor",
+            operations: [
+              { kind: "create", path: "src/moved.ts", content: "export function alpha(): number { return 1; }\n" },
+              {
+                kind: "replace_full",
+                path: "package.json",
+                expectedBeforeFingerprint: computeContentFingerprint(existing),
+                content: `${JSON.stringify(moved)}\n`,
+              },
+              {
+                kind: "replace_full",
+                path: "src/index.ts",
+                expectedBeforeFingerprint: computeContentFingerprint(indexExisting),
+                content: "export {};\n",
+              },
+            ],
+          },
+          null,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      const run = await runCliCapture(fixture.app, [
+        "refactor", "patch", fixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(0);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("committed");
+      const gate = publicApiGate(outcome);
+      expect(gate.status).toBe("passed");
+      expect(gate.reasonCode).toBe("PASSED");
     } finally {
       await fixture.app.dispose();
     }
