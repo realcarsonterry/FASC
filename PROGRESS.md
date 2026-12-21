@@ -40,6 +40,7 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M30.08 | 证明服务测试确实命中候选版本（任务 08：切片 30.4 / 30.5 / 29.5 替代验证复验，D-05） | 已完成 | 424 模块 0 架构违规、ESLint/typecheck/build 全 0；先固定旧服务 200 / 候选 500 假通过反例（基线 `f302466` 复现 `status: "committed"`）；按用途独立细分 `candidate_build_execution`/`managed_service_execution`/`worktree_dependency_install`（原 `project_test_execution` 0 隐含授权、未授权 0 spawn）与白名单 `--pass-env`/`passEnv`（Windows 大小写归一冲突校验，值绝不入报告/Evidence）；新增 `managedProcess.ts` / `loopbackWitnessProxy.ts` / `candidateFingerprint.ts` 与 `CandidateServiceLease` + `VerificationProvenance` + `TEST_TARGET_UNVERIFIED` / `CANDIDATE_DRIFT` 闭环（含未跟踪候选文件指纹、实例身份就绪核验、回环见证代理防忽略 `BASE` 假通过、测试前后源码漂移检测与幂等回收）；CLI/MCP 真实入口打通 `application` 模式替代验证（通过时提交且 `public_api` 保持 `skipped`，未指定/未授权/未验证/失败一律阻断或回滚，MCP 保持 16 工具）；默认并发 `npm test` 114 文件 551 passed \| 1 skipped（退出码 0，152.08s）；`test:coverage` 114 文件 551 passed \| 1 skipped（退出码 0，485.75s；全局 84.62% S / 72.04% B / 93.10% F / 86.39% L，10 核心目录门槛全绿） |
 | M30.07 | 验证跨进程互斥与异常恢复（任务 07：切片 30.6 / 34.5 故障注入 + B5 + R2-02，D-21 / U-02） | 已完成 | 407 模块 0 架构违规、ESLint/typecheck/build 全 0；写锁协调根与 `FASC_STATE_DIR` 分离并锚定规范 `git-common-dir`（不同 `FASC_STATE_DIR`/路径别名/关联 Worktree 互斥，异仓并行，不可用协调根 fail-closed `LOCK_COORDINATION_UNAVAILABLE`）；每把锁携带唯一 `lockToken`（无 `O_CREAT` `open("r+")` 校验心跳与释放，被接管旧进程零误覆盖/零误删，`unknown_owner` 绝不自动删除）；新增 2 份跨进程竞争与故障注入集成套件（SIGKILL 接管/延迟心跳/AbortSignal 取消/子进程超时/磁盘写失败/提交前 HEAD 漂移/提交后清理失败保真 `committed_with_cleanup_warning`）；R2-02 单所有权 `TreeSitterRuntime.dispose()`/`LanguageAdapter.dispose?()` 接入 `Application.dispose()`；B5 根治 `runProcess` 未等 `killProcessTree` 结束即 resolve、MCP stdio 未监听 `stdin` EOF 优雅关闭与 CLI 静态急加载 `adapters/mcp`；默认并发 `npm test` 111 文件 536 passed \| 1 skipped（退出码 0，154.68s，0 超时/0 EPERM）；`test:coverage` 111 文件 536 passed \| 1 skipped（退出码 0，443.25s；全局 84.87% S / 72.06% B / 93.54% F / 86.64% L，10 核心目录门槛全绿） |
 | M30.06 | 把依赖、编译器和验证计划接到同一预检（任务 06：切片 30.1 / 30.2 / 30.3，D-06 / D-07） | 已完成 | 406 模块 0 架构违规、ESLint/typecheck/build 全 0；新增 3 份聚焦测试文件（+14 项正负单测/集成/CLI+MCP E2E），覆盖三项依赖能力、pnpm/monorepo/受信内 vs 越界 Windows Junction（模拟 realpath/lstat，沙箱无 OS Junction 写权限单列待验）、Go 缓存、TS5107 存量 diff 与 `tsconfig.json` 配置指针、`TOOLCHAIN_INCOMPARABLE`、独立 `local_toolchain_execution` 0-spawn 拦截与授权本地 `tsc`、统一 Tier 0 `doctor --explain-gates` + MCP `open_workspace(explainGates)` + `preflightCheck` 单源复用；`npm run test:coverage` 109 文件 525 passed \| 1 skipped（退出码 0，481.58s；全局 84.78% S / 71.89% B / 93.48% F / 86.57% L，10 核心目录门槛全绿）；默认并发 `npm test` 108/109 文件 524 passed \| 1 skipped（1 例既有 B5 Windows `pythonAnalysis.integration.test.ts:330` 30s 超时/EPERM，单跑 10/10 通过） |
 | R2v4 定向返修 | R2v4 新检出 2 项 P2 问题定向返修（`R2v4-01`、`R2v4-02` + `ts-identity-1.6`） | 待复验 | 391 模块 0 架构违规、ESLint/typecheck/build 全 0；2 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增单源 `tsExportTypeOnly.ts` 统一判定别名链与有界防环 `export type *` 星号重导出可达性，接入顶层入口与命名空间成员；`describeTypeCategoryExport` 对顶层纯值符号 type-only 导出保值输出 `type-only-value` 且对无值无类型/未解析别名 fail-closed 绝不坍缩为 `"any"`；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.6` + `factContextFingerprint` 缓存失效）；全部新建/修改生产文件 ≤ 305 有效行；默认并发 `npm test` 106 文件 511 passed \| 1 skipped（退出码 0，153.57s）；`test:coverage` 106 文件 511 passed \| 1 skipped（退出码 0，402.85s；全局 84.67% S / 72.08% B / 93.25% F / 86.50% L，10 核心目录门槛全绿） |
@@ -53,6 +54,44 @@
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M30.08 任务 08：证明服务测试确实命中候选版本（30.4 / 30.5 / 29.5，D-05）
+
+> 起始提交 `f302466`。围绕 D-05（环境变量剥离与“旧主仓服务返回 200 假通过”结构漏洞）与 M29 移交的 `application` 模式替代验证证据绑定，交付按用途细分授权、白名单环境变量透传、长生命周期托管候选服务与回环见证命中证明、源码漂移检测及 CLI/MCP 全链路闭环。零新增跨业务模块依赖，MCP 保持 16 工具不变，未修改 `vitest.config.ts` / 覆盖率阈值 / 7 份未跟踪 Markdown 文档。
+
+### 三个切片交付摘要
+
+1. **切片 1（30.4 — 按用途细分授权与环境变量白名单透传）**：
+   - 修前基线 `f302466` 复现证实：主仓旧服务监听回环端口返回 200 OK、候选补丁将服务改为返回 500 时，`executeSafeRefactorStep` 运行 `node tests/smoke.mjs` 命中旧服务退出 0 并错误提交（`status: "committed"`, `projectTests: "passed"`）。
+   - `ExecutionAuthorizationScope` 新增独立 `"candidate_build_execution"`、`"managed_service_execution"` 与 `"worktree_dependency_install"`，由 `aggregateDecision.ts` 纯守卫严格隔离；原 `"project_test_execution"` 不隐含任何新增权限，未授权路径 0 spawn 拦截。
+   - `src/platform/process/envSanitizer.ts` 保持纯技术过滤并严格校验 `extraAllowedKeys` 键名语法；`src/modules/verification/domain/testTargetPolicy.ts` 统一判定保留键（`PORT`/`HOST`/`BASE`/`BASE_URL`/`FASC_*` 及 profile 声明键）并在 Windows 上大小写归一防冲突；`src/adapters/contracts/testExecutionArgs.ts` 作为 CLI（`--pass-env`、`--test-target`、`--service-profile-id`/`--service-profile-file`、`--allow-build`/`--allow-managed-service`、`--alternative-verification`）与 MCP（`passEnv`、`testTarget`、`serviceProfile`、`allowCandidateBuildExecution`、`allowManagedServiceExecution`、`alternativeVerification`）唯一入口契约真相源（严禁 shell 字符串与 `KEY=VALUE` 注入）。
+   - 环境变量值绝不入报告或 Evidence：`passedEnvKeys` 仅记录键名，`projectTestProvenance.ts` 与 `workflows/evidence/{pathRedactor,verificationSanitizer}.ts` 对透传宿主值执行定向脱敏（`<redacted-env-value>`）。
+2. **切片 2（30.5 — 长生命周期托管进程、回环见证代理与 `VerificationProvenance`）**：
+   - 新增纯技术原语 `src/platform/process/{managedProcess,loopbackWitnessProxy}.ts` 与 `src/platform/fs/candidateFingerprint.ts`；`modules/verification/public.ts` 公开 `TestTarget`、`VerificationProvenance`、`ManagedServiceProfile` 及 `TEST_TARGET_UNVERIFIED` / `CANDIDATE_DRIFT` 错误码。
+   - `composition/{createCandidateServicePort,managedServiceProfileLoader,candidateFingerprintBindings}.ts` 装配 `startCandidateService(plan, signal)`，由 `workflows/shared/candidateServiceCoordinator.ts` 与 `workflows/execute-safe-step/candidateRunner.ts` 持有 `CandidateServiceLease { instanceId, stop() }` 并在 `finally` 幂等停止回收（早于 `commit`/`rollback`，停止异常记入 `cleanupDiagnostics` 阶段 `"candidate_service_stop"` 不覆盖主错误或真实事务结果）。
+   - 候选命中真证明：计算含未跟踪候选文件的 `candidateFingerprint` → 在 Worktree 内按需构建并分配独立 `127.0.0.1` 回环端口（指定端口被占用时 fail-closed `PORT_IN_USE`）→ 注入 `FASC_INSTANCE_ID` 与 `FASC_CANDIDATE_FINGERPRINT` → 就绪探测严格核验返回身份（拒绝普通 HTTP 200 伪就绪）→ 回环见证代理核验测试进程真实向托管实例发出了请求（拒绝测试忽略 `BASE` 退出 0 假通过）→ 测试前后受保护源码漂移核对（改写即 `CANDIDATE_DRIFT` 回滚）；`external-service` 无可信证明一律 fail-closed 返回 `TEST_TARGET_UNVERIFIED`。
+3. **切片 3（29.5 替代验证复验 + 完整反例矩阵）**：
+   - `workflows/execute-safe-step/applicationVerificationPolicy.ts` 与 `modules/verification/domain/testTargetPolicy.ts` 打通 `application` 模式替代验证：独立 `verify` 中 `public_api` 保持 `skipped`（`PUBLIC_API_APPLICATION_MODE`）；写事务仅在策略允许且显式绑定并授权 `alternativeVerification: "project_tests"` 时进入事务，且仅在 `project_tests` 通过且 `targetBinding` 为 `"local"` 或 `"verified"` 时才允许提交（`public_api` 始终保持 `skipped` 绝不改成 `passed`）；未指定/未授权/目标 `unverified`/测试失败一律阻断或回滚。
+   - 新增 3 份聚焦测试套件（`testTargetAndPassEnv.unit.test.ts`、`managedServiceVerification.integration.test.ts`、`applicationAlternativeVerification.e2e.test.ts`），在真实回环服务、临时 Git 仓与真实 CLI/MCP 入口上实测全部 11 项正反例。
+
+### 门禁验证记录（最终候选实测）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (424 modules, 2675 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems（全部新建与修改生产文件 ≤ 350 有效行、函数 ≤ 70、复杂度 ≤ 15） |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出（先于测试执行） |
+| `npm test`（默认并发，未改动配置） | 0 | `Test Files 114 passed (114)` / `Tests 551 passed \| 1 skipped (552)`，152.08s（0 超时、0 EPERM；1 skipped 为既有 M27 场景 4 缺外部 linter 诚实跳过） |
+| `npm run test:coverage` | 0 | `Test Files 114 passed (114)` / `Tests 551 passed \| 1 skipped (552)`，485.75s；全局 Statements 84.62% (16359/19331) / Branches 72.04% (11364/15774) / Functions 93.10% (2930/3147) / Lines 86.39% (15660/18127)，10 核心目录门槛全绿 |
+
+### 风险边界与回退方法
+
+- **安全与证明边界**：托管服务与子进程不构成 OS 级安全沙箱；`self-contained` 目标假定测试直接覆盖本地工作树代码（写入 `limitations`）；`external-service` 无可信候选绑定证明时保守阻断，绝不静默回退到任意现有服务。
+- **平台边界**：本轮全部 11 项反例与正例均在 Windows 宿主实测通过（含 Windows 大小写归一冲突校验与 `C:\Program Files\nodejs\node.exe` 可执行路径处理）；Linux/macOS POSIX 进程组终止分支保留既有覆盖，跨 OS 实机验证单列平台待验。
+- **回退方法**：按提交逆序 `git revert` 任务 08 的 auth/pass-env、managed-service/provenance、application-alt/CLI-MCP、tests 与 docs 分片提交即可无损回退；未触碰 7 份未跟踪 Markdown 文档。
 
 ---
 

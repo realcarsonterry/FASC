@@ -10,8 +10,8 @@
 src/
 ├── shared/                 # 极小值对象（WorkspacePath, SymbolId, LanguageId, ProjectUnitId, Result），零外部依赖
 ├── platform/               # 纯技术底座（无业务规则，可被多模块 adapter 复用）
-│   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、双路径坐标系、原子写入
-│   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单、CLI 探活原语）
+│   ├── fs/                 # 路径边界校验、防穿越/防符号链接逃逸、双路径坐标系、原子写入、候选工作树内容指纹与漂移比对
+│   ├── process/            # 受控 spawn（shell:false、超时杀进程树、输出截断、env白名单、CLI 探活、长生命周期托管进程与回环见证代理原语）
 │   ├── git-cli/            # 纯 git 命令封装（含只读有界 git log 演化采样；不含事务状态机与业务策略）
 │   ├── config/             # 客户端配置文件读写与备份
 │   ├── storage/            # OS 状态根目录、无共享索引原子持久化、持久化分析快照缓存（<stateRoot>/cache/<repoHash>/）与跨进程文件写锁
@@ -249,7 +249,7 @@ flowchart LR
 - **入口解析唯一所有权（TS）**：`src/languages/typescript/runtime/{entryResolution,tsLogicalScope,packageExportsResolver}.ts` 是 TS Public API 入口解析与逻辑命名空间（真实 `package.json` `exports` 键 `.`/`./...` vs 文件推导 `module:` 前缀）的唯一实现，供 `analysis/tsPublicApiCollector.ts` 与 `transforms/renamePublicApiCheck.ts` 共用：四个 index 候选（含 `.tsx` / `.mts` / `.cts`）、显式入口、可静态确认的 `package.json` 包子路径；`all-exports` 同时保护所有非测试源模块与基线声明的可判定公开键；不可确定的条件（含缺 `default`、`null` 排除、多分支回退数组、多文件目标）/ 通配符（含 subpath 键通配符 `*` 与目标值通配符 `*`）/ dist 映射 / 不可读或非法 `package.json` 在 `auto` / `package-exports` / `all-exports` 下均输出 `PUBLIC_API_SCOPE_INDETERMINATE` 并要求显式入口。Go / Python 的范围生产者分别为 `languages/go/verification/goApiScope.ts` 与 `languages/python/verification/pythonApiScope.ts`。
 - **快照 3.0**：`UnifiedPublicApiSnapshot` 新增 `scope: ResolvedApiScope` 与 `coverage: ApiCoverage`；候选捕获必须在基线冻结逻辑范围内重解析——删除基线入口 / 缩小范围（含 `all-exports` 删除基线声明的包键、或删除 Python 最后一个基线模块）返回 `PUBLIC_API_SCOPE_ENTRY_REMOVED`（门禁判 `BREAKING_PUBLIC_API_CHANGE` 失败），包内新增源文件保持可比较。`all-exports` 的深层源模块删除以 diff 中的 removed 导出呈现并阻断。
 - **入口契约共享**：`src/adapters/contracts/publicApiScopeArgs.ts`（经 `adapters/contracts/public.ts` 导出 `PUBLIC_API_SCOPE_MODES` / `parsePublicApiScopeArgs` / `validatePublicApiScopeCombination` 等）是 CLI `--public-api-mode` / `--entry-files` 与 MCP `publicApiMode` / `entryFiles`（`adapters/mcp/schemas/common.ts` 直接复用，零双轨硬编码）的唯一参数真相源；空数组、越界、跨项目、模式冲突在入口即拒绝（零写入）。
-- **预检阻断与披露**：必需 Public API 门禁而保护范围不可解析时，`workflows/execute-safe-step/{preflightCheck,baselineCapture}.ts` 在**任何工作树写入之前**返回 `blocked`（`PUBLIC_API_ENTRY_NOT_FOUND` / `BUILD_CONTEXT_UNRESOLVED` / `PUBLIC_API_APPLICATION_MODE` 等）；独立 `verify` 则诚实 `skipped` 并点名缺口、可用参数与写事务影响。`application` 模式只有在策略允许**且**已绑定已通过的替代验证证据后才可进入事务——该绑定属任务 08，在此之前依赖该门禁的事务一律保持阻断。`modules/verification/gates/publicApiScopeDisclosure.ts` 是纯披露计算（模块内部文件，无新增跨模块依赖箭头）：默认 `auto` 对入口外导出按名披露 `uncoveredExports`，绝不把窄范围放行伪装成全覆盖。
+- **预检阻断与披露**：必需 Public API 门禁而保护范围不可解析时，`workflows/execute-safe-step/{preflightCheck,baselineCapture}.ts` 在**任何工作树写入之前**返回 `blocked`（`PUBLIC_API_ENTRY_NOT_FOUND` / `BUILD_CONTEXT_UNRESOLVED` / `PUBLIC_API_APPLICATION_MODE` 等）；独立 `verify` 则诚实 `skipped` 并点名缺口、可用参数与写事务影响。`application` 模式在写事务中**仅在策略允许且显式绑定并授权替代验证（`--alternative-verification project_tests` / `alternativeVerification: "project_tests"`）**时才可进入事务，且仅在 `project_tests` 通过且 `provenance.targetBinding` 为 `"local"` 或 `"verified"` 时才允许提交（`public_api` 门禁自身始终保持 `skipped` + `PUBLIC_API_APPLICATION_MODE`，绝不改成 `passed`；详见 §3.7）。`modules/verification/gates/publicApiScopeDisclosure.ts` 是纯披露计算（模块内部文件，无新增跨模块依赖箭头）：默认 `auto` 对入口外导出按名披露 `uncoveredExports`，绝不把窄范围放行伪装成全覆盖。
 
 ### 3.5 统一只读预检、依赖边界与授权本地编译器（M30 任务 06 / 切片 30.1～30.3）
 
@@ -268,6 +268,20 @@ flowchart LR
 - **所有权令牌、防误删与 fail-closed**：`src/platform/storage/{lockFileIo,fileRepoWriteLock,lockRecordClassifier}.ts` 为每条新锁写入唯一 `lockToken`；心跳续期改用无 `O_CREAT` 的 `open("r+")` 校验 `(txId, pid, lockToken)` 后原地更新，失去所有权即刻停表，杜绝被合法接管后的旧进程覆盖或释放新持有者锁；损坏/未识别锁分类为 `unknown_owner` 且**绝不自动删除**；协调根不可用时通过 `LOCK_COORDINATION_UNAVAILABLE` fail-closed 拒写。与旧版本并存时无法跨版本互斥，须停写升级；所有文档与提示明确隔离目录与子进程**不构成 OS 级安全沙箱**。
 - **单所有权适配器与 Tree-sitter 释放（R2-02）**：`src/platform/treesitter/wasmRuntime.ts` 追踪活跃 `ManagedSyntaxTree` 并提供幂等 `dispose()`（释放后操作 fail-closed 返回 `RUNTIME_DISPOSED`，绝不重复释放已释放树）；`LanguageAdapter` 新增可选 `dispose?()`，裸 Python/Go 适配器仅释放自有 runtime、不触碰外部注入 runtime；`composition/createLanguageAdapters.ts` 的 `buildManagedLanguageRegistry()` 为默认 Python/Go 适配器共享单一 `TreeSitterRuntime` 并接入 `Application.dispose()` 统一幂等释放。
 - **子进程树与 MCP stdio 退出确定性（B5）**：`src/platform/process/runProcess.ts` 在超时/取消路径等待在途 `killProcessTree` 完成后再 resolve，避免 Windows 孙进程尚未释放临时目录句柄即触发 `EPERM`；`src/adapters/mcp/server.ts` 监听 `process.stdin` 的 `end`/`close` 触发优雅 `shutdown()` 与 `Application.dispose()`；`src/composition/cliEntry.ts` 按需加载 `adapters/mcp` 以降低非 MCP 命令启动开销。
+
+### 3.7 候选服务命中证明、按用途授权、环境白名单与 `application` 替代验证（M30 任务 08 / 切片 30.4、30.5、29.5，D-05）
+
+- **按用途细分授权与环境白名单透传（30.4）**：
+  - `ExecutionAuthorizationScope` 新增独立 `"candidate_build_execution"`、`"managed_service_execution"` 与 `"worktree_dependency_install"`，由纯守卫 `isCandidateBuildAuthorized` / `isManagedServiceAuthorized` / `isDependencyInstallAuthorized` 强制隔离；原 `"project_test_execution"` 不隐含任何新增权限，未授权路径 0 spawn 拦截。
+  - `src/platform/process/envSanitizer.ts` 保持纯技术过滤并严格校验 `extraAllowedKeys` 键名语法（拒绝 `KEY=VALUE` / 空白 / shell 元字符），禁止全量继承宿主环境。
+  - `src/modules/verification/domain/testTargetPolicy.ts` 拥有唯一保留键与透传策略：`validatePassEnvKeys` 在 Windows 上经大小写归一拦截 `PORT`/`HOST`/`BASE`/`BASE_URL`/`FASC_*` 及 profile 声明的自定义端口/地址键冲突；`src/adapters/contracts/testExecutionArgs.ts` 作为 CLI（`--pass-env`、`--test-target`、`--service-profile-id`/`--service-profile-file`、`--allow-build`/`--allow-managed-service`、`--alternative-verification`）与 MCP（`passEnv`、`testTarget`、`serviceProfile`、`allowCandidateBuildExecution`、`allowManagedServiceExecution`、`alternativeVerification`，保持 16 工具不变）的唯一入口契约真相源，严禁接受任意 shell 字符串。
+  - 环境变量**值**绝不写入报告或 Evidence：`ProjectTestEnvironmentFingerprint.passedEnvKeys` 仅记录键名，`projectTestProvenance.ts` 与 `workflows/evidence/{pathRedactor,verificationSanitizer}.ts` 对透传宿主环境值做定向脱敏（`<redacted-env-value>`）。
+- **长生命周期托管进程、回环见证代理与候选命中真证明（30.5 / D-05）**：
+  - `src/platform/process/managedProcess.ts` 提供纯技术长生命周期原语（`shell: false`、有界输出、`AbortSignal`、`waitUntil` 与等待 `killProcessTree` 完成的幂等 `stop()`）；`src/platform/process/loopbackWitnessProxy.ts` 提供 `127.0.0.1` 回环端口分配（指定端口被占用时 fail-closed `PORT_IN_USE`，绝不误连旧服务）、回环 HTTP 探测与回环见证反向代理；`src/platform/fs/candidateFingerprint.ts` 计算包含未跟踪候选文件的确定性工作树内容指纹与测试前后受保护源码漂移比对。
+  - `src/modules/verification/public.ts` 公开 `TestTarget`、`VerificationProvenance`、`ManagedServiceProfile` 及错误码 `TEST_TARGET_UNVERIFIED` / `CANDIDATE_DRIFT`，报告与 Evidence 增量携带脱敏 `provenance`。
+  - 工作流 `workflows/shared/candidateServiceCoordinator.ts` + `workflows/execute-safe-step/candidateRunner.ts` 持有 `CandidateServiceLease { instanceId, stop() }`（由 `composition/createCandidateServicePort.ts` 装配 `startCandidateService`）：按序完成候选构建 → 独立回环端口启动并注入 `FASC_INSTANCE_ID`/`FASC_CANDIDATE_FINGERPRINT` → 就绪探测严格核验返回实例身份（拒绝普通 HTTP 200 伪就绪）→ 回环见证代理核验测试进程真实向候选实例发出了请求（拒绝测试忽略 `BASE` 退出 0 的假通过）→ 测试前后受保护源码漂移检查（触发即 `CANDIDATE_DRIFT` 回滚）→ `finally` 幂等停止服务与代理（早于 `tx.commit()`/`tx.rollback()`，且停止异常记入 `cleanupDiagnostics` 阶段 `"candidate_service_stop"` 不覆盖原始错误或真实事务结果）。`external-service` 无可信候选证明时一律 fail-closed 返回 `TEST_TARGET_UNVERIFIED`，绝不回退到任意现有服务。
+- **`application` 模式替代验证证据绑定（29.5）**：
+  - `workflows/execute-safe-step/applicationVerificationPolicy.ts` 与 `modules/verification/domain/testTargetPolicy.ts`（`evaluateApplicationAlternativeVerification`）共同强制：独立 `verify` 中 `public_api` 保持 `skipped`（`PUBLIC_API_APPLICATION_MODE`）；写事务中仅在策略允许且显式绑定并授权 `alternativeVerification: "project_tests"` 时才允许进入事务，且仅在 `project_tests` 通过且 `provenance.targetBinding` 为 `"local"` 或 `"verified"` 时才允许提交，同时 `public_api` 门禁自身始终保持 `skipped` + `PUBLIC_API_APPLICATION_MODE` 绝不改成 `passed`；未指定、未授权、目标 `unverified` 或测试失败一律预检阻断或回滚。
 
 ---
 
