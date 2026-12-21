@@ -27,9 +27,12 @@ export type {
 export {
   DEFAULT_LOCK_HEARTBEAT_INTERVAL_MS,
   DEFAULT_LOCK_HEARTBEAT_TTL_MS,
+  LockCoordinationUnavailableError,
   classifyLockRecord,
   createFileRepoWriteLock,
   defaultIsPidAlive,
+  isLockRecordOwnedBy,
+  isSameLockRecord,
 } from "./fileRepoWriteLock.js";
 export type {
   FileLockInspection,
@@ -40,14 +43,20 @@ export type {
   FileRepoWriteLockOptions,
 } from "./fileRepoWriteLock.js";
 export {
+  LOCK_COORDINATION_DIR_ENV_VAR,
   STATE_DIR_ENV_VAR,
   computeRepoHash,
   resolveCacheRootDir,
   resolveEvidenceRootDir,
+  resolveLockCoordinationRoot,
   resolveLocksRootDir,
   resolveRepoCacheDir,
   resolveRepoEvidenceDir,
   resolveRepoLockFilePath,
   resolveStateRoot,
 } from "./stateDirectory.js";
-export type { ResolveStateRootOptions, StateDirectoryEnvironment } from "./stateDirectory.js";
+export type {
+  ResolveLockCoordinationRootOptions,
+  ResolveStateRootOptions,
+  StateDirectoryEnvironment,
+} from "./stateDirectory.js";

@@ -27,8 +27,12 @@ import {
   resolveManagedTempRoot,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
-import { resolveCanonicalRepoRoot, verifyMainRepoReadyForBegin } from "./repoPreflight.js";
-import { createInMemoryRepoWriteLock, safeReleaseLock } from "./repoWriteLock.js";
+import { resolveCanonicalRepoIdentity, verifyMainRepoReadyForBegin } from "./repoPreflight.js";
+import {
+  acquireRepoWriteLock,
+  createInMemoryRepoWriteLock,
+  safeReleaseLock,
+} from "./repoWriteLock.js";
 import { inventoryStaleResourcesImpl } from "./sandboxInventory.js";
 import { recoverStaleResourcesImpl } from "./sandboxMaintenanceOps.js";
 import { revertCommittedShaImpl } from "./sandboxRevertOps.js";
@@ -63,11 +67,16 @@ async function beginTransactionImpl(
     return strategyPlan;
   }
 
-  const repoRootResult = await resolveCanonicalRepoRoot(gitClient, input.workspacePath, input.signal);
-  if (!repoRootResult.ok) {
-    return repoRootResult;
+  const repoIdentityResult = await resolveCanonicalRepoIdentity(
+    gitClient,
+    input.workspacePath,
+    input.signal,
+  );
+  if (!repoIdentityResult.ok) {
+    return repoIdentityResult;
   }
-  const canonicalRepoRoot = repoRootResult.value;
+  const canonicalRepoRoot = repoIdentityResult.value.topLevelDir;
+  const canonicalLockIdentity = repoIdentityResult.value.gitCommonDir;
 
   const dependencyResult = resolveWorktreeDependencyContext(strategyPlan.value, canonicalRepoRoot);
   if (!dependencyResult.ok) {
@@ -81,13 +90,11 @@ async function beginTransactionImpl(
   const canonicalManagedRoot = managedRootResult.value;
 
   const transactionId = generateTransactionId();
-  const lockHandle = lockPort.tryAcquire(canonicalRepoRoot, transactionId);
-  if (lockHandle === null) {
-    return err({
-      code: "REPO_WRITE_LOCKED",
-      message: "Another sandbox write transaction is already active for this repository.",
-    });
+  const lockResult = acquireRepoWriteLock(lockPort, canonicalLockIdentity, transactionId);
+  if (!lockResult.ok) {
+    return lockResult;
   }
+  const lockHandle = lockResult.value;
 
   let transferredOwnership = false;
   try {

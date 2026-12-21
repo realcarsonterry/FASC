@@ -87,7 +87,7 @@ import type {
   VerifyWorkspaceInput,
   VerifyWorkspaceReport,
 } from "../workflows/verify-workspace/index.js";
-import { buildLanguageRegistry } from "./createLanguageAdapters.js";
+import { buildManagedLanguageRegistry } from "./createLanguageAdapters.js";
 import { createStorageBackends } from "./createStorageBackends.js";
 import type { ApplicationStorageMode } from "./createStorageBackends.js";
 import { createWorkflowPorts } from "./createWorkflowPorts.js";
@@ -97,6 +97,7 @@ export type { ApplicationStorageMode } from "./createStorageBackends.js";
 export interface CreateApplicationOptions {
   readonly storageMode?: ApplicationStorageMode;
   readonly stateRoot?: string;
+  readonly lockCoordinationRoot?: string;
   readonly storageEnvironment?: StateDirectoryEnvironment;
   readonly maxEvidenceEntries?: number;
   readonly sandboxOptions?: SandboxManagerOptions;
@@ -149,11 +150,11 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
   const { evidenceStore, repoWriteLock, analysisSnapshotCache } = createStorageBackends(options);
   const sandboxManager = createSandboxManager({ ...options?.sandboxOptions, repoWriteLock });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
-  const registry = buildLanguageRegistry(
+  const managedRegistry = buildManagedLanguageRegistry(
     options?.languageAdapters !== undefined ? { languageAdapters: options.languageAdapters } : undefined,
   );
   const ports = createWorkflowPorts({
-    registry,
+    registry: managedRegistry.registry,
     sandboxManager,
     evidenceStore,
     analysisSnapshotCache,
@@ -161,7 +162,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
   let disposePromise: Promise<void> | null = null;
   const dispose = (): Promise<void> => {
     if (disposePromise === null) {
-      disposePromise = Promise.resolve();
+      disposePromise = managedRegistry.dispose();
     }
     return disposePromise;
   };

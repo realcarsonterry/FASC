@@ -14,7 +14,8 @@ import {
   isPathInsideManagedTempRoot,
   resolveManagedTempRoot,
 } from "./managedTempRoot.js";
-import { resolveCanonicalRepoRoot } from "./repoPreflight.js";
+import { resolveCanonicalRepoIdentity } from "./repoPreflight.js";
+import { inspectRepoWriteLock } from "./repoWriteLock.js";
 
 export async function inventoryStaleResourcesImpl(
   gitClient: GitClient,
@@ -22,11 +23,12 @@ export async function inventoryStaleResourcesImpl(
   managedTempRootOption: string | undefined,
   workspacePath: string,
 ): Promise<Result<StaleSandboxInventory, SandboxError>> {
-  const repoRootResult = await resolveCanonicalRepoRoot(gitClient, workspacePath);
-  if (!repoRootResult.ok) {
-    return repoRootResult;
+  const repoIdentityResult = await resolveCanonicalRepoIdentity(gitClient, workspacePath);
+  if (!repoIdentityResult.ok) {
+    return repoIdentityResult;
   }
-  const canonicalRepoRoot = repoRootResult.value;
+  const canonicalRepoRoot = repoIdentityResult.value.topLevelDir;
+  const canonicalLockIdentity = repoIdentityResult.value.gitCommonDir;
   const managedRootResult = resolveManagedTempRoot(managedTempRootOption);
   if (!managedRootResult.ok) {
     return managedRootResult;
@@ -45,7 +47,11 @@ export async function inventoryStaleResourcesImpl(
     return err({ code: "GIT_OPERATION_FAILED", message: branchesResult.error.message });
   }
 
-  const lockStatus = lockPort.inspect(canonicalRepoRoot);
+  const lockStatusResult = inspectRepoWriteLock(lockPort, canonicalLockIdentity);
+  if (!lockStatusResult.ok) {
+    return lockStatusResult;
+  }
+  const lockStatus = lockStatusResult.value;
   const activeOwner = lockStatus.status === "active" ? (lockStatus.ownerId ?? null) : null;
   const managedWorktrees: StaleWorktreeEntry[] = [];
 

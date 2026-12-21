@@ -7,6 +7,7 @@ import {
   createFileAtomicRecordStore,
   createFileRepoWriteLock,
   createInMemoryAnalysisSnapshotCache,
+  resolveLockCoordinationRoot,
   resolveStateRoot,
 } from "../platform/storage/index.js";
 import type { StateDirectoryEnvironment } from "../platform/storage/index.js";
@@ -35,6 +36,7 @@ export type ApplicationStorageMode = "file" | "memory";
 export interface StorageBackendOptions {
   readonly storageMode?: ApplicationStorageMode;
   readonly stateRoot?: string;
+  readonly lockCoordinationRoot?: string;
   readonly storageEnvironment?: StateDirectoryEnvironment;
   readonly maxEvidenceEntries?: number;
   readonly maxAnalysisCacheEntries?: number;
@@ -92,6 +94,20 @@ function resolveAppStateRoot(opts: StorageBackendOptions): string {
   return resolveStateRoot(rootOptions);
 }
 
+function resolveAppLockCoordinationRoot(opts: StorageBackendOptions): string {
+  const rootOptions: {
+    coordinationRoot?: string;
+    environment?: StateDirectoryEnvironment;
+  } = {};
+  if (opts.lockCoordinationRoot !== undefined) {
+    rootOptions.coordinationRoot = opts.lockCoordinationRoot;
+  }
+  if (opts.storageEnvironment !== undefined) {
+    rootOptions.environment = opts.storageEnvironment;
+  }
+  return resolveLockCoordinationRoot(rootOptions);
+}
+
 function createSnapshotCacheAdapter(
   cache: ReturnType<typeof createFileAnalysisSnapshotCache<CachedProjectAnalysisSnapshot>>,
 ): AnalysisSnapshotCachePort {
@@ -121,6 +137,7 @@ export function createStorageBackends(options?: StorageBackendOptions): {
   }
 
   const stateRoot = resolveAppStateRoot(opts);
+  const coordinationRoot = resolveAppLockCoordinationRoot(opts);
   const maxEntries =
     opts.maxEvidenceEntries ??
     opts.evidenceStoreOptions?.maxEntries ??
@@ -128,7 +145,7 @@ export function createStorageBackends(options?: StorageBackendOptions): {
 
   return {
     evidenceStore: createFileEvidenceStoreAdapter(stateRoot, maxEntries),
-    repoWriteLock: customLock ?? createFileRepoWriteLock({ stateRoot }),
+    repoWriteLock: customLock ?? createFileRepoWriteLock({ coordinationRoot }),
     analysisSnapshotCache: createSnapshotCacheAdapter(
       createFileAnalysisSnapshotCache<CachedProjectAnalysisSnapshot>({
         stateRoot,

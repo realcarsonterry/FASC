@@ -148,6 +148,7 @@ export type NonDirtySandboxErrorCode =
   | "NOT_A_GIT_REPOSITORY"
   | "DETACHED_HEAD_UNSUPPORTED"
   | "REPO_WRITE_LOCKED"
+  | "LOCK_COORDINATION_UNAVAILABLE"
   | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "DEPENDENCY_RESOLUTION_UNAVAILABLE"
   | "INVALID_STAGED_PATHS"
@@ -202,19 +203,22 @@ export type CommitOutcome =
       readonly state: Extract<SandboxTransactionState, { readonly status: "merge_conflict" }>;
     };
 
-export type RepoWriteLockStatus = "unlocked" | "active" | "stale_dead_pid";
+export type RepoWriteLockStatus = "unlocked" | "active" | "stale_dead_pid" | "unknown_owner";
 
 export interface RepoWriteLockInspection {
   readonly status: RepoWriteLockStatus;
   readonly ownerId?: string;
   readonly pid?: number;
+  readonly lockToken?: string;
   readonly startedAt?: string;
   readonly heartbeatAt?: string;
+  readonly detail?: string;
 }
 
 export interface RepoWriteLockHandle {
   readonly lockKey: string;
   readonly ownerId: string;
+  readonly lockToken?: string;
   release(): Promise<void> | void;
 }
 

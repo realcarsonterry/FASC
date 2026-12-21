@@ -18,8 +18,13 @@ import {
   resolveManagedTempRoot,
   safeRemoveManagedWorktreeDir,
 } from "./managedTempRoot.js";
-import { resolveCanonicalRepoRoot } from "./repoPreflight.js";
-import { safeReleaseLock } from "./repoWriteLock.js";
+import { resolveCanonicalRepoIdentity } from "./repoPreflight.js";
+import {
+  acquireRepoWriteLock,
+  forceReleaseStaleRepoLock,
+  inspectRepoWriteLock,
+  safeReleaseLock,
+} from "./repoWriteLock.js";
 
 function buildManualCommands(
   worktreeHints: readonly string[],
@@ -125,6 +130,7 @@ async function applyRecoveryUnderLock(params: {
 
 interface RecoverySnapshot {
   readonly canonicalRepoRoot: string;
+  readonly canonicalLockIdentity: string;
   readonly canonicalManagedRoot: string;
   readonly lockStatusBefore: RepoWriteLockInspection;
   readonly eligibleWorktrees: readonly GitWorktreeRecord[];
@@ -138,21 +144,37 @@ async function collectRecoverySnapshot(
   managedTempRootOption: string | undefined,
   input: RecoverSandboxInput,
 ): Promise<Result<RecoverySnapshot, SandboxError>> {
-  const repoRootResult = await resolveCanonicalRepoRoot(gitClient, input.workspacePath, input.signal);
-  if (!repoRootResult.ok) {
-    return repoRootResult;
+  const repoIdentityResult = await resolveCanonicalRepoIdentity(
+    gitClient,
+    input.workspacePath,
+    input.signal,
+  );
+  if (!repoIdentityResult.ok) {
+    return repoIdentityResult;
   }
   const managedRootResult = resolveManagedTempRoot(managedTempRootOption);
   if (!managedRootResult.ok) {
     return managedRootResult;
   }
-  const canonicalRepoRoot = repoRootResult.value;
+  const canonicalRepoRoot = repoIdentityResult.value.topLevelDir;
+  const canonicalLockIdentity = repoIdentityResult.value.gitCommonDir;
   const canonicalManagedRoot = managedRootResult.value;
-  const lockStatusBefore = lockPort.inspect(canonicalRepoRoot);
+  const lockStatusResult = inspectRepoWriteLock(lockPort, canonicalLockIdentity);
+  if (!lockStatusResult.ok) {
+    return lockStatusResult;
+  }
+  const lockStatusBefore = lockStatusResult.value;
   if (lockStatusBefore.status === "active") {
     return err({
       code: "REPO_WRITE_LOCKED",
       message: "An active sandbox write lock is currently held; refusing to recover resources.",
+    });
+  }
+  if (lockStatusBefore.status === "unknown_owner") {
+    return err({
+      code: "REPO_WRITE_LOCKED",
+      message:
+        "A write lock with unknown owner or unrecognized format is present and will not be automatically deleted; inspect it manually before recovering.",
     });
   }
 
@@ -170,12 +192,34 @@ async function collectRecoverySnapshot(
   );
   return ok({
     canonicalRepoRoot,
+    canonicalLockIdentity,
     canonicalManagedRoot,
     lockStatusBefore,
     eligibleWorktrees,
     managedBranches: branchesResult.value.filter(isManagedSandboxBranch),
     skippedUnmanagedCount,
   });
+}
+
+function buildDryRunRecoveryReport(
+  snap: RecoverySnapshot,
+  plannedWorktrees: readonly string[],
+  plannedStaleLockRelease: boolean,
+): SandboxRecoveryReport {
+  return {
+    dryRun: true,
+    lockStatusBefore: snap.lockStatusBefore,
+    plannedWorktrees,
+    plannedBranches: snap.managedBranches,
+    plannedStaleLockRelease,
+    removedWorktrees: [],
+    deletedBranches: [],
+    staleLockReleased: false,
+    prunedWorktrees: false,
+    skippedUnmanagedCount: snap.skippedUnmanagedCount,
+    warnings: [],
+    suggestedManualCommands: buildManualCommands(plannedWorktrees, snap.managedBranches),
+  };
 }
 
 export async function recoverStaleResourcesImpl(
@@ -199,33 +243,27 @@ export async function recoverStaleResourcesImpl(
   const plannedStaleLockRelease = snap.lockStatusBefore.status === "stale_dead_pid";
 
   if (dryRun) {
-    return ok({
-      dryRun: true,
-      lockStatusBefore: snap.lockStatusBefore,
-      plannedWorktrees,
-      plannedBranches: snap.managedBranches,
-      plannedStaleLockRelease,
-      removedWorktrees: [],
-      deletedBranches: [],
-      staleLockReleased: false,
-      prunedWorktrees: false,
-      skippedUnmanagedCount: snap.skippedUnmanagedCount,
-      warnings: [],
-      suggestedManualCommands: buildManualCommands(plannedWorktrees, snap.managedBranches),
-    });
+    return ok(buildDryRunRecoveryReport(snap, plannedWorktrees, plannedStaleLockRelease));
   }
 
-  const staleLockReleased = plannedStaleLockRelease
-    ? await lockPort.forceReleaseStale(snap.canonicalRepoRoot)
-    : false;
-
-  const lockHandle = lockPort.tryAcquire(snap.canonicalRepoRoot, `recover_${generateTransactionId()}`);
-  if (lockHandle === null) {
-    return err({
-      code: "REPO_WRITE_LOCKED",
-      message: "Another sandbox write transaction acquired the lock concurrently.",
-    });
+  let staleLockReleased = false;
+  if (plannedStaleLockRelease) {
+    const releasedRes = await forceReleaseStaleRepoLock(lockPort, snap.canonicalLockIdentity);
+    if (!releasedRes.ok) {
+      return releasedRes;
+    }
+    staleLockReleased = releasedRes.value;
   }
+
+  const lockResult = acquireRepoWriteLock(
+    lockPort,
+    snap.canonicalLockIdentity,
+    `recover_${generateTransactionId()}`,
+  );
+  if (!lockResult.ok) {
+    return lockResult;
+  }
+  const lockHandle = lockResult.value;
 
   try {
     const applied = await applyRecoveryUnderLock({

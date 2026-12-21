@@ -21,11 +21,16 @@ export function canonicalizePath(targetPath: string): string {
   }
 }
 
-export async function resolveCanonicalRepoRoot(
+export interface CanonicalRepoIdentity {
+  readonly topLevelDir: string;
+  readonly gitCommonDir: string;
+}
+
+export async function resolveCanonicalRepoIdentity(
   gitClient: GitClient,
   workspacePath: string,
   signal?: AbortSignal,
-): Promise<Result<string, SandboxError>> {
+): Promise<Result<CanonicalRepoIdentity, SandboxError>> {
   const boundaryResult = createWorkspaceBoundary(workspacePath);
   if (!boundaryResult.ok) {
     return err({ code: "INVALID_WORKSPACE", message: boundaryResult.error.message });
@@ -34,7 +39,19 @@ export async function resolveCanonicalRepoRoot(
   if (!repoRootResult.ok) {
     return err(mapRepoLookupError(repoRootResult.error));
   }
-  return ok(canonicalizePath(repoRootResult.value.topLevelDir));
+  return ok({
+    topLevelDir: canonicalizePath(repoRootResult.value.topLevelDir),
+    gitCommonDir: canonicalizePath(repoRootResult.value.gitCommonDir),
+  });
+}
+
+export async function resolveCanonicalRepoRoot(
+  gitClient: GitClient,
+  workspacePath: string,
+  signal?: AbortSignal,
+): Promise<Result<string, SandboxError>> {
+  const identityResult = await resolveCanonicalRepoIdentity(gitClient, workspacePath, signal);
+  return identityResult.ok ? ok(identityResult.value.topLevelDir) : identityResult;
 }
 
 export async function verifyMainRepoReadyForBegin(

@@ -255,8 +255,9 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
 
   it("blocks active cross-process lock, detects SIGKILL stale_dead_pid, and triple-verified recover preserves user branches & unmanaged worktrees", async () => {
     const { outer, repoDir, managedTempRoot, stateRoot } = createTempRepo("refact-m15-recover-");
-    const canonicalRepo = fs.realpathSync.native(repoDir);
-    const lockPath = resolveRepoLockFilePath(stateRoot, canonicalRepo);
+    const canonicalGitCommonDir = fs.realpathSync.native(path.join(repoDir, ".git"));
+    const lockCoordinationRoot = path.join(outer, "lock-coordination");
+    const lockPath = resolveRepoLockFilePath(lockCoordinationRoot, canonicalGitCommonDir);
 
     // Create a user-owned branch + unmanaged external worktree that MUST NEVER be touched.
     const unmanagedWorktreeDir = path.join(outer, "user-unmanaged-wt");
@@ -295,7 +296,11 @@ describe("M15 cross-restart persistence, self-healing recovery, and safe rollbac
       child.once("exit", (code) => reject(new Error(`Lock holder exited early: ${code}`)));
     });
 
-    const app = createApplication({ stateRoot, sandboxOptions: { managedTempRoot } });
+    const app = createApplication({
+      stateRoot,
+      lockCoordinationRoot,
+      sandboxOptions: { managedTempRoot },
+    });
     try {
       const activeStatus = await app.sandboxStatus({ workspacePath: repoDir });
       expect(activeStatus.ok).toBe(true);

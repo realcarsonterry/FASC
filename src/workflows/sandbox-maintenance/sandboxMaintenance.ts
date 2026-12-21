@@ -35,6 +35,7 @@ export function mapSandboxMaintenanceError(
     case "DIRTY_WORKSPACE":
     case "DIRTY_SUBMODULE":
     case "REPO_WRITE_LOCKED":
+    case "LOCK_COORDINATION_UNAVAILABLE":
     case "COMMIT_NOT_IN_HISTORY":
     case "REVERT_CONFLICT":
       return { code: error.code, message };

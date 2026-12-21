@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 export const STATE_DIR_ENV_VAR = "FASC_STATE_DIR";
+export const LOCK_COORDINATION_DIR_ENV_VAR = "FASC_LOCK_COORDINATION_DIR";
 const APP_STATE_SUBDIR = "fasc";
 const EVIDENCE_SUBDIR = "evidence";
 const LOCKS_SUBDIR = "locks";
@@ -16,6 +18,11 @@ export interface StateDirectoryEnvironment {
 
 export interface ResolveStateRootOptions {
   readonly stateRoot?: string;
+  readonly environment?: StateDirectoryEnvironment;
+}
+
+export interface ResolveLockCoordinationRootOptions {
+  readonly coordinationRoot?: string;
   readonly environment?: StateDirectoryEnvironment;
 }
 
@@ -67,12 +74,46 @@ export function resolveStateRoot(options?: ResolveStateRootOptions): string {
   return resolveOsDefaultStateRoot(platform, env, home);
 }
 
+export function resolveLockCoordinationRoot(
+  options?: ResolveLockCoordinationRootOptions,
+): string {
+  const explicit = options?.coordinationRoot?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return path.resolve(explicit);
+  }
+
+  const environment = options?.environment;
+  const env = environment?.env ?? process.env;
+  const envOverride = getTrimmedEnv(env, LOCK_COORDINATION_DIR_ENV_VAR);
+  if (envOverride !== null) {
+    return path.resolve(envOverride);
+  }
+
+  const platform = environment?.platform ?? process.platform;
+  const home = (environment?.homedir ?? os.homedir)();
+  return resolveOsDefaultStateRoot(platform, env, home);
+}
+
+function canonicalizeRepoIdentityKey(
+  canonicalRepoRoot: string,
+  platform: NodeJS.Platform,
+): string {
+  let normalized = path.resolve(canonicalRepoRoot);
+  if (platform === process.platform) {
+    try {
+      normalized = fs.realpathSync.native(normalized);
+    } catch {
+      // Non-existent path in unit tests or offline hash calculation: keep path.resolve result.
+    }
+  }
+  return platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
 export function computeRepoHash(
   canonicalRepoRoot: string,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const normalized = path.resolve(canonicalRepoRoot);
-  const key = platform === "win32" ? normalized.toLowerCase() : normalized;
+  const key = canonicalizeRepoIdentityKey(canonicalRepoRoot, platform);
   return crypto.createHash("sha256").update(key, "utf8").digest("hex").slice(0, 16);
 }
 

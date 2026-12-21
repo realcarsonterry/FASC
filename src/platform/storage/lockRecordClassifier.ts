@@ -3,11 +3,12 @@ import { getFsErrorCode } from "../fs/retryFs.js";
 export const DEFAULT_LOCK_HEARTBEAT_INTERVAL_MS = 5_000;
 export const DEFAULT_LOCK_HEARTBEAT_TTL_MS = 30_000;
 
-export type FileLockStatus = "unlocked" | "active" | "stale_dead_pid";
+export type FileLockStatus = "unlocked" | "active" | "stale_dead_pid" | "unknown_owner";
 
 export interface FileLockRecord {
   readonly pid: number;
   readonly txId: string;
+  readonly lockToken?: string;
   readonly startedAt: string;
   readonly heartbeatAt: string;
 }
@@ -16,8 +17,10 @@ export interface FileLockInspection {
   readonly status: FileLockStatus;
   readonly ownerId?: string;
   readonly pid?: number;
+  readonly lockToken?: string;
   readonly startedAt?: string;
   readonly heartbeatAt?: string;
+  readonly detail?: string;
 }
 
 export function defaultIsPidAlive(pid: number): boolean {
@@ -59,6 +62,9 @@ export function isValidLockRecord(raw: unknown): raw is FileLockRecord {
     return false;
   }
   const obj = raw as Record<string, unknown>;
+  const hasValidToken =
+    obj["lockToken"] === undefined ||
+    (typeof obj["lockToken"] === "string" && obj["lockToken"].length > 0);
   return (
     typeof obj["pid"] === "number" &&
     Number.isInteger(obj["pid"]) &&
@@ -66,6 +72,26 @@ export function isValidLockRecord(raw: unknown): raw is FileLockRecord {
     typeof obj["txId"] === "string" &&
     obj["txId"].length > 0 &&
     typeof obj["startedAt"] === "string" &&
-    typeof obj["heartbeatAt"] === "string"
+    typeof obj["heartbeatAt"] === "string" &&
+    hasValidToken
+  );
+}
+
+export function isLockRecordOwnedBy(
+  record: FileLockRecord,
+  ownerId: string,
+  pid: number,
+  lockToken: string,
+): boolean {
+  return record.txId === ownerId && record.pid === pid && record.lockToken === lockToken;
+}
+
+export function isSameLockRecord(left: FileLockRecord, right: FileLockRecord): boolean {
+  return (
+    left.pid === right.pid &&
+    left.txId === right.txId &&
+    left.lockToken === right.lockToken &&
+    left.startedAt === right.startedAt &&
+    left.heartbeatAt === right.heartbeatAt
   );
 }

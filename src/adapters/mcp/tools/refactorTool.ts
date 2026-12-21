@@ -111,6 +111,9 @@ function formatRefactorOutcome(outcome: SafeRefactorOutcome): CallToolResult {
   ) {
     return formatToolSuccess(outcome);
   }
+  if (outcome.status === "blocked" && outcome.reason.code === "REPO_WRITE_LOCKED") {
+    return formatToolError("WORKSPACE_BUSY", outcome.reason.message);
+  }
   return formatToolJsonError(outcome);
 }
 

@@ -26,7 +26,9 @@ function resolveTscBin(): string {
  */
 export default function globalSetup(): () => void {
   const tempStateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-vitest-state-"));
+  const tempLockDir = fs.mkdtempSync(path.join(os.tmpdir(), "fasc-vitest-locks-"));
   process.env["FASC_STATE_DIR"] = tempStateDir;
+  process.env["FASC_LOCK_COORDINATION_DIR"] = tempLockDir;
 
   execFileSync(process.execPath, [resolveTscBin(), "-p", "tsconfig.build.json"], {
     cwd: REPO_ROOT,
@@ -38,6 +40,7 @@ export default function globalSetup(): () => void {
   });
 
   return () => {
-    fs.rmSync(tempStateDir, { recursive: true, force: true });
+    fs.rmSync(tempStateDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    fs.rmSync(tempLockDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   };
 }

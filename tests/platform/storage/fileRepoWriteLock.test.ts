@@ -4,9 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  LOCK_COORDINATION_DIR_ENV_VAR,
+  LockCoordinationUnavailableError,
+  STATE_DIR_ENV_VAR,
   classifyLockRecord,
   createFileRepoWriteLock,
   defaultIsPidAlive,
+  resolveLockCoordinationRoot,
   resolveRepoLockFilePath,
 } from "../../../src/platform/storage/index.js";
 
@@ -130,5 +134,96 @@ describe("FileRepoWriteLock & classifyLockRecord", () => {
     const acquiredAfterRecovery = lock.tryAcquire(repoRoot, "t_recovered");
     expect(acquiredAfterRecovery).not.toBeNull();
     await acquiredAfterRecovery?.release();
+  });
+
+  it("separates coordination lock root from FASC_STATE_DIR and fails closed on unusable roots", () => {
+    const osDefault = resolveLockCoordinationRoot({
+      environment: {
+        platform: "linux",
+        env: { [STATE_DIR_ENV_VAR]: "/session/state/a", XDG_STATE_HOME: "/xdg/root" },
+        homedir: () => "/home/alice",
+      },
+    });
+    const osDefaultOtherState = resolveLockCoordinationRoot({
+      environment: {
+        platform: "linux",
+        env: { [STATE_DIR_ENV_VAR]: "/session/state/b", XDG_STATE_HOME: "/xdg/root" },
+        homedir: () => "/home/alice",
+      },
+    });
+    expect(osDefault).toBe(path.resolve("/xdg/root/fasc"));
+    expect(osDefaultOtherState).toBe(osDefault);
+
+    const explicitCoordEnv = resolveLockCoordinationRoot({
+      environment: {
+        platform: "win32",
+        env: {
+          [STATE_DIR_ENV_VAR]: "C:\\session-state",
+          [LOCK_COORDINATION_DIR_ENV_VAR]: "C:\\isolated-locks",
+          LOCALAPPDATA: "C:\\Users\\alice\\AppData\\Local",
+        },
+        homedir: () => "C:\\Users\\alice",
+      },
+    });
+    expect(explicitCoordEnv).toBe(path.resolve("C:\\isolated-locks"));
+
+    // Unusable coordination root (a regular file blocking the directory) must fail closed.
+    const tmp = makeTempDir("fasc-lock-unusable-");
+    const blockingFile = path.join(tmp, "not-a-dir");
+    fs.writeFileSync(blockingFile, "file-blocks-dir\n", "utf8");
+    const brokenLock = createFileRepoWriteLock({ coordinationRoot: blockingFile });
+    expect(() => brokenLock.tryAcquire(tmp, "t_fail")).toThrow(LockCoordinationUnavailableError);
+    expect(() => brokenLock.inspect(tmp)).toThrow(LockCoordinationUnavailableError);
+  });
+
+  it("prevents displaced old owner heartbeats or release from clobbering a new owner, and never auto-deletes unknown_owner locks", async () => {
+    const coordRoot = makeTempDir("fasc-lock-takeover-");
+    const repoRoot = makeTempDir("fasc-lock-takeover-repo-");
+    let fakeNow = 1_733_220_000_000;
+    const lock = createFileRepoWriteLock({
+      coordinationRoot: coordRoot,
+      heartbeatIntervalMs: 25,
+      heartbeatTtlMs: 100,
+      now: () => fakeNow,
+    });
+    const lockPath = resolveRepoLockFilePath(coordRoot, repoRoot);
+
+    const oldHandle = lock.tryAcquire(repoRoot, "t_old_owner");
+    expect(oldHandle).not.toBeNull();
+    expect(oldHandle?.lockToken.length).toBeGreaterThan(0);
+
+    // Advance past TTL and simulate legitimate takeover by a new owner with a fresh lockToken.
+    fakeNow += 500;
+    expect(lock.inspect(repoRoot).status).toBe("stale_dead_pid");
+    expect(await lock.forceReleaseStale(repoRoot)).toBe(true);
+
+    const newHandle = lock.tryAcquire(repoRoot, "t_new_owner");
+    expect(newHandle).not.toBeNull();
+    expect(newHandle?.lockToken).not.toBe(oldHandle?.lockToken);
+
+    // Wait several heartbeat intervals so old owner's delayed timer fires.
+    await new Promise((r) => setTimeout(r, 90));
+    const inspectionAfterHb = lock.inspect(repoRoot);
+    expect(inspectionAfterHb.status).toBe("active");
+    expect(inspectionAfterHb.ownerId).toBe("t_new_owner");
+    expect(inspectionAfterHb.lockToken).toBe(newHandle?.lockToken);
+
+    // Old owner calling release() MUST NOT delete new owner's lock.
+    await oldHandle?.release();
+    expect(fs.existsSync(lockPath)).toBe(true);
+    expect(lock.inspect(repoRoot).ownerId).toBe("t_new_owner");
+
+    await newHandle?.release();
+    expect(fs.existsSync(lockPath)).toBe(false);
+
+    // Unknown/foreign lock file must be reported as unknown_owner even past TTL and NEVER auto-deleted.
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    fs.writeFileSync(lockPath, "FOREIGN_UNKNOWN_LOCK_CONTENT\n", "utf8");
+    fakeNow += 120_000;
+    expect(lock.inspect(repoRoot).status).toBe("unknown_owner");
+    expect(lock.tryAcquire(repoRoot, "t_blocked")).toBeNull();
+    expect(await lock.forceReleaseStale(repoRoot)).toBe(false);
+    expect(fs.existsSync(lockPath)).toBe(true);
+    expect(fs.readFileSync(lockPath, "utf8")).toBe("FOREIGN_UNKNOWN_LOCK_CONTENT\n");
   });
 });

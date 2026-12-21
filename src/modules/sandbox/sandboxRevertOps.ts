@@ -8,8 +8,8 @@ import type {
   SandboxError,
 } from "./domain/transactionTypes.js";
 import { generateTransactionId } from "./managedTempRoot.js";
-import { resolveCanonicalRepoRoot, verifyMainRepoReadyForBegin } from "./repoPreflight.js";
-import { safeReleaseLock } from "./repoWriteLock.js";
+import { resolveCanonicalRepoIdentity, verifyMainRepoReadyForBegin } from "./repoPreflight.js";
+import { acquireRepoWriteLock, safeReleaseLock } from "./repoWriteLock.js";
 
 async function checkAndExecuteRevert(
   gitClient: GitClient,
@@ -77,23 +77,30 @@ export async function revertCommittedShaImpl(
   input: RevertCommittedShaInput,
 ): Promise<Result<RevertCommittedShaResult, SandboxError>> {
   const dryRun = input.dryRun !== false;
-  const repoRootResult = await resolveCanonicalRepoRoot(gitClient, input.workspacePath, input.signal);
-  if (!repoRootResult.ok) {
-    return repoRootResult;
+  const repoIdentityResult = await resolveCanonicalRepoIdentity(
+    gitClient,
+    input.workspacePath,
+    input.signal,
+  );
+  if (!repoIdentityResult.ok) {
+    return repoIdentityResult;
   }
-  const canonicalRepoRoot = repoRootResult.value;
+  const canonicalRepoRoot = repoIdentityResult.value.topLevelDir;
+  const canonicalLockIdentity = repoIdentityResult.value.gitCommonDir;
 
   if (dryRun) {
     return checkAndExecuteRevert(gitClient, canonicalRepoRoot, input, true);
   }
 
-  const lockHandle = lockPort.tryAcquire(canonicalRepoRoot, `revert_${generateTransactionId()}`);
-  if (lockHandle === null) {
-    return err({
-      code: "REPO_WRITE_LOCKED",
-      message: "Another sandbox write transaction is currently active for this repository.",
-    });
+  const lockResult = acquireRepoWriteLock(
+    lockPort,
+    canonicalLockIdentity,
+    `revert_${generateTransactionId()}`,
+  );
+  if (!lockResult.ok) {
+    return lockResult;
   }
+  const lockHandle = lockResult.value;
   try {
     return await checkAndExecuteRevert(gitClient, canonicalRepoRoot, input, false);
   } finally {
