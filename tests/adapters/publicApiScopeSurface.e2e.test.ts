@@ -1059,4 +1059,128 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
       await breakConstFixture.app.dispose();
     }
   }, 180_000);
+
+  it("rolls back class visibility/abstract narrowing and `export * as mod` -> `export type * as mod` in real Git worktree transactions (R2v2-01, R2v2-02)", async () => {
+    const createR2v2Fixture = (): Fixture => {
+      const outer = makeTempDir("fasc-r2v2-e2e-");
+      const repoDir = path.join(outer, "repo");
+      const patchDir = path.join(outer, "patches");
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(patchDir, { recursive: true });
+      writeProjectFiles(repoDir, "", {
+        "package.json": JSON.stringify({
+          name: "r2v2-pkg",
+          version: "1.0.0",
+          private: true,
+          type: "module",
+          scripts: { test: "node --test tests/smoke.test.mjs" },
+        }),
+        "src/mod.ts": [
+          "export class Widget { id = 1; }",
+          "export interface Spec { name: string; }",
+          "",
+        ].join("\n"),
+        "src/index.ts": [
+          "export class Svc {",
+          '  public token = "a";',
+          "  public run(): number { return 1; }",
+          "}",
+          'export * as mod from "./mod.ts";',
+          "",
+        ].join("\n"),
+        "tests/smoke.test.mjs": 'import { test } from "node:test";\ntest("smoke", () => {});\n',
+      });
+      initRepo(repoDir);
+      const app = createApplication({
+        storageMode: "file",
+        stateRoot: path.join(outer, "state"),
+        sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      });
+      return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+    };
+
+    const writeReplacePatch = (fixture: Fixture, relPath: string, content: string, name: string): string => {
+      const existing = fs.readFileSync(path.join(fixture.repoDir, relPath), "utf8");
+      const patchFile = path.join(fixture.patchDir, `${name}.json`);
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: relPath,
+              expectedBeforeFingerprint: computeContentFingerprint(existing),
+              content,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      return patchFile;
+    };
+
+    // (a) R2v2-01: changing `class Svc` -> `abstract class Svc` and `public` -> `private`/`protected` MUST roll back.
+    const classFixture = createR2v2Fixture();
+    try {
+      const patchFile = writeReplacePatch(
+        classFixture,
+        "src/index.ts",
+        [
+          "export abstract class Svc {",
+          '  private token = "a";',
+          "  protected run(): number { return 1; }",
+          "}",
+          'export * as mod from "./mod.ts";',
+          "",
+        ].join("\n"),
+        "narrow-class-visibility",
+      );
+      const run = await runCliCapture(classFixture.app, [
+        "refactor", "patch", classFixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      expect(publicApiGate(outcome).reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expectRepoUntouched(classFixture);
+    } finally {
+      await classFixture.app.dispose();
+    }
+
+    // (b) R2v2-02: changing `export * as mod` -> `export type * as mod` MUST roll back.
+    const nsFixture = createR2v2Fixture();
+    try {
+      const patchFile = writeReplacePatch(
+        nsFixture,
+        "src/index.ts",
+        [
+          "export class Svc {",
+          '  public token = "a";',
+          "  public run(): number { return 1; }",
+          "}",
+          'export type * as mod from "./mod.ts";',
+          "",
+        ].join("\n"),
+        "narrow-ns-type-only",
+      );
+      const run = await runCliCapture(nsFixture.app, [
+        "refactor", "patch", nsFixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      expect(publicApiGate(outcome).reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expectRepoUntouched(nsFixture);
+    } finally {
+      await nsFixture.app.dispose();
+    }
+  }, 180_000);
 });

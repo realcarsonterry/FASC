@@ -64,6 +64,48 @@ export function renderDeclaredSymbolType(
   return body;
 }
 
+const MAX_ALIAS_HOPS = 32;
+
+function isTypeOnlyAliasDeclaration(decl: ts.Declaration): boolean {
+  if (ts.isExportSpecifier(decl)) {
+    if (decl.isTypeOnly) return true;
+    const exportDecl = decl.parent.parent;
+    return ts.isExportDeclaration(exportDecl) && exportDecl.isTypeOnly;
+  }
+  if (ts.isNamespaceExport(decl)) {
+    return ts.isExportDeclaration(decl.parent) && decl.parent.isTypeOnly;
+  }
+  if (ts.isImportSpecifier(decl)) {
+    if (decl.isTypeOnly) return true;
+    const importClause = decl.parent.parent;
+    return ts.isImportClause(importClause) && importClause.isTypeOnly;
+  }
+  if (ts.isNamespaceImport(decl)) {
+    return ts.isImportClause(decl.parent) && decl.parent.isTypeOnly;
+  }
+  if (ts.isImportClause(decl)) {
+    return decl.isTypeOnly;
+  }
+  return false;
+}
+
+function isExportAliasTypeOnly(checker: ts.TypeChecker, exportSymbol: ts.Symbol): boolean {
+  let current: ts.Symbol | undefined = exportSymbol;
+  const seen = new Set<ts.Symbol>();
+  for (let hop = 0; hop < MAX_ALIAS_HOPS && current !== undefined && !seen.has(current); hop += 1) {
+    seen.add(current);
+    if ((current.flags & ts.SymbolFlags.Alias) === 0) {
+      return false;
+    }
+    const decls = current.getDeclarations() ?? [];
+    if (decls.length > 0 && decls.every((decl) => isTypeOnlyAliasDeclaration(decl))) {
+      return true;
+    }
+    current = checker.getImmediateAliasedSymbol(current);
+  }
+  return false;
+}
+
 function formatNamespaceMemberEntry(
   ctx: CanonicalContext,
   exportName: string,
@@ -85,12 +127,67 @@ function formatNamespaceMemberEntry(
   );
 }
 
+function renderTypeOnlyValueFallback(
+  ctx: CanonicalContext,
+  exportName: string,
+  resolved: ts.Symbol,
+  location: ts.Node,
+  depth: number,
+  renderType: RenderTypeFn,
+  namespaceTypeOnly: boolean,
+): string | null {
+  if (namespaceTypeOnly) {
+    return "";
+  }
+  if ((resolved.flags & ts.SymbolFlags.Value) !== 0) {
+    const valSig = renderType(ctx, ctx.checker.getTypeOfSymbolAtLocation(resolved, location), depth + 1);
+    return valSig === null ? null : `type-only-value ${exportName}: ${valSig};`;
+  }
+  return formatNamespaceMemberEntry(ctx, exportName, null, null);
+}
+
+function renderResolvedNamespaceSymbol(
+  ctx: CanonicalContext,
+  exportName: string,
+  resolved: ts.Symbol,
+  location: ts.Node,
+  depth: number,
+  renderType: RenderTypeFn,
+  memberTypeOnly: boolean,
+  namespaceTypeOnly: boolean,
+): string | null {
+  const hasValue = !memberTypeOnly && (resolved.flags & ts.SymbolFlags.Value) !== 0;
+  const hasType = (resolved.flags & ts.SymbolFlags.Type) !== 0;
+  if (memberTypeOnly && !hasType) {
+    return renderTypeOnlyValueFallback(
+      ctx,
+      exportName,
+      resolved,
+      location,
+      depth,
+      renderType,
+      namespaceTypeOnly,
+    );
+  }
+
+  const valSig = hasValue
+    ? renderType(ctx, ctx.checker.getTypeOfSymbolAtLocation(resolved, location), depth + 1)
+    : null;
+  if (hasValue && valSig === null) return null;
+
+  const typeSig = hasType ? renderDeclaredSymbolType(ctx, resolved, depth + 1, renderType) : null;
+  if (hasType && typeSig === null) return null;
+
+  return formatNamespaceMemberEntry(ctx, exportName, valSig, typeSig);
+}
+
 function renderNamespaceMember(
   ctx: CanonicalContext,
   exportSymbol: ts.Symbol,
   fallbackLocation: ts.Node,
   depth: number,
   renderType: RenderTypeFn,
+  namespaceTypeOnly: boolean,
 ): string | null {
   const exportName = exportSymbol.getName();
   const resolved =
@@ -103,41 +200,46 @@ function renderNamespaceMember(
       `Namespace export '${exportName}' is an unresolved alias and cannot be canonicalised safely.`,
     );
   }
+  const memberTypeOnly = namespaceTypeOnly || isExportAliasTypeOnly(ctx.checker, exportSymbol);
   if (isModuleSymbol(resolved)) {
-    const nested = renderModuleNamespace(ctx, resolved, depth + 1, renderType);
-    return nested === null ? null : `namespace ${exportName}: ${nested};`;
+    const nested = renderModuleNamespace(ctx, resolved, depth + 1, renderType, memberTypeOnly);
+    if (nested === null) return null;
+    const prefix = memberTypeOnly ? "type-namespace" : "namespace";
+    return `${prefix} ${exportName}: ${nested};`;
   }
 
-  const hasValue = (resolved.flags & ts.SymbolFlags.Value) !== 0;
-  const hasType = (resolved.flags & ts.SymbolFlags.Type) !== 0;
   const location = resolved.getDeclarations()?.[0] ?? fallbackLocation;
-  const valSig = hasValue
-    ? renderType(ctx, ctx.checker.getTypeOfSymbolAtLocation(resolved, location), depth + 1)
-    : null;
-  if (hasValue && valSig === null) return null;
-
-  const typeSig = hasType ? renderDeclaredSymbolType(ctx, resolved, depth + 1, renderType) : null;
-  if (hasType && typeSig === null) return null;
-
-  return formatNamespaceMemberEntry(ctx, exportName, valSig, typeSig);
+  return renderResolvedNamespaceSymbol(
+    ctx,
+    exportName,
+    resolved,
+    location,
+    depth,
+    renderType,
+    memberTypeOnly,
+    namespaceTypeOnly,
+  );
 }
 
 /**
  * Canonicalises a `ValueModule` / `NamespaceModule` export by traversing BOTH its value
  * exports and its type-only exports (`interface`, `type`, generic aliases) deterministically.
+ * When `typeOnly` is true (`export type * as ns`), emits `type-namespace` and exposes only
+ * type-space representations so runtime-value stripping is always detected.
  */
 export function renderModuleNamespace(
   ctx: CanonicalContext,
   moduleSymbol: ts.Symbol,
   depth: number,
   renderType: RenderTypeFn,
+  typeOnly = false,
 ): string | null {
   if (!consumeBudget(ctx, depth)) {
     return null;
   }
   const label = resolveCanonicalSymbolName(ctx, moduleSymbol) ?? "module(<anonymous>)";
   if (ctx.activeSymbols.has(moduleSymbol)) {
-    return `<cycle:${label}>`;
+    return `<cycle:${typeOnly ? "type-" : ""}${label}>`;
   }
   const fallbackLocation = moduleSymbol.getDeclarations()?.[0];
   if (fallbackLocation === undefined) {
@@ -151,11 +253,14 @@ export function renderModuleNamespace(
       .sort((left, right) => (left.getName() < right.getName() ? -1 : left.getName() > right.getName() ? 1 : 0));
     const members: string[] = [];
     for (const exp of exports) {
-      const rendered = renderNamespaceMember(ctx, exp, fallbackLocation, depth, renderType);
+      const rendered = renderNamespaceMember(ctx, exp, fallbackLocation, depth, renderType, typeOnly);
       if (rendered === null) return null;
-      members.push(rendered);
+      if (rendered.length > 0) {
+        members.push(rendered);
+      }
     }
-    return `namespace ${label} { ${members.join(" ")} }`;
+    const keyword = typeOnly ? "type-namespace" : "namespace";
+    return `${keyword} ${label} { ${members.join(" ")} }`;
   } finally {
     ctx.activeSymbols.delete(moduleSymbol);
   }

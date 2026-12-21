@@ -331,7 +331,8 @@ export function canonicalizeTsModuleNamespace(
   checker: ts.TypeChecker,
   moduleSymbol: ts.Symbol,
   options?: CanonicalizeTsTypeOptions,
+  typeOnly = false,
 ): CanonicalTypeResult {
   const ctx = createContext(checker, options);
-  return toResult(ctx, renderModuleNamespace(ctx, moduleSymbol, 0, renderType));
+  return toResult(ctx, renderModuleNamespace(ctx, moduleSymbol, 0, renderType, typeOnly));
 }

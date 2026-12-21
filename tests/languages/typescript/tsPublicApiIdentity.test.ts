@@ -63,7 +63,7 @@ async function captureIndexSnapshot(indexSource: string): Promise<UnifiedPublicA
     const snapshot = await opened.value.capturePublicApi();
     expect(snapshot.ok, JSON.stringify(snapshot)).toBe(true);
     if (!snapshot.ok) throw new Error("unreachable");
-    expect(snapshot.value.identityVersion).toBe("ts-identity-1.3");
+    expect(snapshot.value.identityVersion).toBe("ts-identity-1.4");
     return snapshot.value;
   } finally {
     await opened.value.dispose();
@@ -305,8 +305,8 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       ]);
     }
 
-    // Legacy ts-identity-1.1 and ts-identity-1.2 snapshots must be refused against ts-identity-1.3 (IDENTITY_VERSION_MISMATCH).
-    for (const legacyVersion of ["ts-identity-1.1", "ts-identity-1.2"] as const) {
+    // Legacy ts-identity-1.1..1.3 snapshots must be refused against ts-identity-1.4 (IDENTITY_VERSION_MISMATCH).
+    for (const legacyVersion of ["ts-identity-1.1", "ts-identity-1.2", "ts-identity-1.3"] as const) {
       const legacySnapshot: UnifiedPublicApiSnapshot = {
         ...baseline,
         identityVersion: legacyVersion,
@@ -316,9 +316,9 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       expect(versionDiff.incomparableReason, legacyVersion).toBe("IDENTITY_VERSION_MISMATCH");
     }
 
-    // TS static analysis provider exposes ts-identity-1.3 as factContextFingerprint so cache keys invalidate.
+    // TS static analysis provider exposes ts-identity-1.4 as factContextFingerprint so cache keys invalidate.
     const adapter = createTypeScriptLanguageAdapter();
-    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.3");
+    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.4");
     const detected = await adapter.detector.detectProjects({
       workspaceRootAbs: writeIndexProject("export const x = 1;\n"),
     });
@@ -326,12 +326,14 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     if (!detected.ok || detected.value[0] === undefined) return;
     const oldFp11 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.1");
     const oldFp12 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.2");
+    const oldFp13 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.3");
     const newFp = computeProjectUnitConfigFingerprint(
       detected.value[0],
       adapter.analysis.factContextFingerprint,
     );
     expect(newFp).not.toBe(oldFp11);
     expect(newFp).not.toBe(oldFp12);
+    expect(newFp).not.toBe(oldFp13);
   });
 
   it("structurally expands classes, generic classes, generic interfaces, and generic type aliases while guarding cycles (R2v-01)", async () => {
@@ -551,6 +553,234 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
         "roUtility",
         "unmappedMut",
       ]);
+    }
+  });
+
+  it("encodes class member visibility and abstract modifiers while keeping explicit public equivalent to implicit (R2v2-01)", async () => {
+    const implicitPublic = await captureIndexExports(
+      [
+        "export class Svc {",
+        '  token = "a";',
+        "  run(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const explicitPublic = await captureIndexExports(
+      [
+        "export class Svc {",
+        '  public token = "a";',
+        "  public run(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    expect(comparisonOf(explicitPublic, "Svc")).not.toBeNull();
+    expect(comparisonOf(explicitPublic, "Svc")).toBe(comparisonOf(implicitPublic, "Svc"));
+
+    const toPrivate = await captureIndexExports(
+      [
+        "export class Svc {",
+        '  private token = "a";',
+        "  public run(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const toProtected = await captureIndexExports(
+      [
+        "export class Svc {",
+        '  protected token = "a";',
+        "  public run(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const toAbstractClass = await captureIndexExports(
+      [
+        "export abstract class Svc {",
+        '  public token = "a";',
+        "  public run(): number { return 1; }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const toAbstractMethod = await captureIndexExports(
+      [
+        "export abstract class Svc {",
+        '  public token = "a";',
+        "  public abstract run(): number;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const concreteCtor = await captureIndexExports(
+      "export type Ctor = new (x: number) => { ok: boolean };\n",
+    );
+    const abstractCtor = await captureIndexExports(
+      "export type Ctor = abstract new (x: number) => { ok: boolean };\n",
+    );
+
+    expect(comparisonOf(toPrivate, "Svc")).not.toBe(comparisonOf(explicitPublic, "Svc"));
+    expect(comparisonOf(toProtected, "Svc")).not.toBe(comparisonOf(explicitPublic, "Svc"));
+    expect(comparisonOf(toPrivate, "Svc")).not.toBe(comparisonOf(toProtected, "Svc"));
+    expect(comparisonOf(toAbstractClass, "Svc")).not.toBe(comparisonOf(explicitPublic, "Svc"));
+    expect(comparisonOf(toAbstractMethod, "Svc")).not.toBe(comparisonOf(toAbstractClass, "Svc"));
+    expect(comparisonOf(abstractCtor, "Ctor")).not.toBe(comparisonOf(concreteCtor, "Ctor"));
+  });
+
+  it("distinguishes `export type * as mod` and type-only namespace member aliases from runtime value exports (R2v2-02)", async () => {
+    const captureMultiFile = async (files: Readonly<Record<string, string>>): Promise<UnifiedPublicApiSnapshot> => {
+      const root = makeTempDir("fasc-ts-r2v2-ns-");
+      fs.mkdirSync(path.join(root, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            allowImportingTsExtensions: true,
+            strict: true,
+            noEmit: true,
+          },
+          include: ["src/**/*.ts"],
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(path.join(root, "package.json"), '{"name":"ts-r2v2-ns","type":"module"}', "utf8");
+      for (const [rel, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(root, rel), content, "utf8");
+      }
+      const adapter = createTypeScriptLanguageAdapter();
+      const detected = await adapter.detector.detectProjects({ workspaceRootAbs: root });
+      expect(detected.ok).toBe(true);
+      if (!detected.ok || detected.value[0] === undefined) throw new Error("detect failed");
+      const opened = await adapter.analysis.openSession({
+        workspaceRootAbs: root,
+        projectUnit: detected.value[0],
+      });
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) throw new Error("open failed");
+      try {
+        const snap = await opened.value.capturePublicApi();
+        expect(snap.ok).toBe(true);
+        if (!snap.ok) throw new Error("capture failed");
+        return snap.value;
+      } finally {
+        await opened.value.dispose();
+      }
+    };
+
+    const clsSource = [
+      "export class MyClass {",
+      "  value = 1;",
+      "}",
+      "export interface Receipt {",
+      "  id: string;",
+      "}",
+      "export function pay(cents: number): number { return cents; }",
+      "",
+    ].join("\n");
+
+    const baseSnap = await captureMultiFile({
+      "src/cls.ts": clsSource,
+      "src/mod.ts": [
+        'export { MyClass as MyClassAlias } from "./cls.ts";',
+        'export { MyClass } from "./cls.ts";',
+        'export { Receipt, pay } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/typesOnly.ts": "export interface PureIface { token: string; }\n",
+      "src/index.ts": [
+        'export * as modNs from "./mod.ts";',
+        'export * as pureNs from "./typesOnly.ts";',
+        "",
+      ].join("\n"),
+    });
+
+    // (1) Changing `export * as modNs` / `export * as pureNs` to `export type * as ...` MUST change category & signature.
+    const typeOnlyNsSnap = await captureMultiFile({
+      "src/cls.ts": clsSource,
+      "src/mod.ts": [
+        'export { MyClass as MyClassAlias } from "./cls.ts";',
+        'export { MyClass } from "./cls.ts";',
+        'export { Receipt, pay } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/typesOnly.ts": "export interface PureIface { token: string; }\n",
+      "src/index.ts": [
+        'export type * as modNs from "./mod.ts";',
+        'export type * as pureNs from "./typesOnly.ts";',
+        "",
+      ].join("\n"),
+    });
+
+    const typeModEntry = typeOnlyNsSnap.exports.find((e) => e.name === "modNs");
+    const typePureEntry = typeOnlyNsSnap.exports.find((e) => e.name === "pureNs");
+    expect(typeModEntry?.category).toBe("type");
+    expect(typeModEntry?.comparisonSignature).toMatch(/^type-namespace /);
+    expect(typePureEntry?.category).toBe("type");
+    expect(typePureEntry?.comparisonSignature).toMatch(/^type-namespace /);
+
+    const nsGate = await runPublicApiGate({
+      provider: {
+        captureBaseline: () => Promise.resolve(ok(baseSnap)),
+        captureCandidate: () => Promise.resolve(ok(typeOnlyNsSnap)),
+      },
+      policy: { failOnAddedExports: false },
+    });
+    expect(nsGate.status).toBe("failed");
+    expect(nsGate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+    if (nsGate.details.kind === "public_api") {
+      expect(nsGate.details.changed.map((e) => e.name).sort()).toEqual(["modNs", "pureNs"]);
+    }
+
+    // (2) Stripping value space via `export { type MyClass as MyClassAlias }` or `export type { MyClass }` inside a namespace MUST fail PublicApiGate.
+    const inlineTypeAliasSnap = await captureMultiFile({
+      "src/cls.ts": clsSource,
+      "src/mod.ts": [
+        'export { type MyClass as MyClassAlias } from "./cls.ts";',
+        'export { MyClass } from "./cls.ts";',
+        'export { Receipt, pay } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/typesOnly.ts": "export interface PureIface { token: string; }\n",
+      "src/index.ts": [
+        'export * as modNs from "./mod.ts";',
+        'export * as pureNs from "./typesOnly.ts";',
+        "",
+      ].join("\n"),
+    });
+    const declTypeAliasSnap = await captureMultiFile({
+      "src/cls.ts": clsSource,
+      "src/mod.ts": [
+        'export { MyClass as MyClassAlias } from "./cls.ts";',
+        'export type { MyClass } from "./cls.ts";',
+        'export { Receipt, pay } from "./cls.ts";',
+        "",
+      ].join("\n"),
+      "src/typesOnly.ts": "export interface PureIface { token: string; }\n",
+      "src/index.ts": [
+        'export * as modNs from "./mod.ts";',
+        'export * as pureNs from "./typesOnly.ts";',
+        "",
+      ].join("\n"),
+    });
+
+    for (const mutatedSnap of [inlineTypeAliasSnap, declTypeAliasSnap]) {
+      const aliasGate = await runPublicApiGate({
+        provider: {
+          captureBaseline: () => Promise.resolve(ok(baseSnap)),
+          captureCandidate: () => Promise.resolve(ok(mutatedSnap)),
+        },
+        policy: { failOnAddedExports: false },
+      });
+      expect(aliasGate.status).toBe("failed");
+      expect(aliasGate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      if (aliasGate.details.kind === "public_api") {
+        expect(aliasGate.details.changed.map((e) => e.name)).toEqual(["modNs"]);
+      }
     }
   });
 });

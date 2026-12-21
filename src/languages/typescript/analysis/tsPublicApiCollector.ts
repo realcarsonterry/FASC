@@ -39,8 +39,12 @@ export { resolveTsPublicSubpath };
  *   interfaces/generic type aliases, includes value+type exports of `export * as ns` modules
  *   with host-path-free workspace module labels, and tracks semantic `readonly` on mapped types
  *   and `as const` objects.
+ * - 1.4 (R2v2): canonicalizer encodes class member visibility (`private`/`protected`, keeping
+ *   explicit `public` equivalent to implicit), class/member/construct-signature `abstract`
+ *   modifiers, `export type * as ns` (`type-namespace` / category `type`), and type-only alias
+ *   exports inside namespace modules.
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.3";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.4";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;

@@ -30,6 +30,10 @@ export interface DescribedExport {
 
 function isExportedAsTypeOnly(entryFile: SourceFile, exportName: string): boolean {
   for (const exportDecl of entryFile.getExportDeclarations()) {
+    const nsExport = exportDecl.getNamespaceExport();
+    if (nsExport !== undefined && nsExport.getName() === exportName) {
+      return exportDecl.isTypeOnly();
+    }
     for (const specifier of exportDecl.getNamedExports()) {
       const exportedName = specifier.getAliasNode()?.getText() ?? specifier.getName();
       if (exportedName === exportName) {
@@ -205,12 +209,13 @@ function describeModuleNamespace(
   tsSymbol: ts.Symbol,
   location: ts.Node,
   options: CanonicalizeTsTypeOptions,
+  typeOnly: boolean,
 ): TypePair {
-  const canonical = canonicalizeTsModuleNamespace(checker, tsSymbol, options);
+  const canonical = canonicalizeTsModuleNamespace(checker, tsSymbol, options, typeOnly);
   const display =
-    (tsSymbol.flags & ts.SymbolFlags.Value) !== 0
+    !typeOnly && (tsSymbol.flags & ts.SymbolFlags.Value) !== 0
       ? checker.typeToString(checker.getTypeOfSymbolAtLocation(tsSymbol, location), undefined, TYPE_FORMAT_FLAGS)
-      : `namespace ${tsSymbol.getName()}`;
+      : `${typeOnly ? "type-namespace" : "namespace"} ${tsSymbol.getName()}`;
   return {
     display,
     comparison: canonical.value,
@@ -262,7 +267,7 @@ export function describePublicExport(
 
   let pair: TypePair;
   if ((tsSymbol.flags & MODULE_NAMESPACE_FLAGS) !== 0) {
-    pair = describeModuleNamespace(checker, tsSymbol, firstDecl, canonicalOptions);
+    pair = describeModuleNamespace(checker, tsSymbol, firstDecl, canonicalOptions, category === "type");
   } else if (category === "type") {
     pair = describeDeclaredType(checker, tsSymbol, firstDecl, canonicalOptions);
   } else if (category === "value-and-type") {
