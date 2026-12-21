@@ -125,12 +125,11 @@ function resolveFrozenDefaultEntries(
   logicalEntries: readonly string[],
 ): Result<readonly ParsedPythonFile[], LanguagePortError> {
   const defaults = resolveDefaultEntries(context);
-  if (!defaults.ok) {
-    return defaults;
-  }
   const moduleIndex = buildPythonModuleIndex(context);
   const present = new Set(
-    defaults.value.map((entry) => resolvePythonEntryScopeId(entry, moduleIndex)),
+    defaults.ok
+      ? defaults.value.map((entry) => resolvePythonEntryScopeId(entry, moduleIndex))
+      : [],
   );
   const missing = logicalEntries.filter((entry) => !present.has(entry));
   if (missing.length > 0) {

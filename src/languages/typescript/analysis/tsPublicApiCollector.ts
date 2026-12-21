@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { ts } from "ts-morph";
+import type { Symbol as MorphSymbol } from "ts-morph";
 import { normalizeApiScopeSelection } from "../../contracts/public.js";
 import type {
   ApiCoverage,
@@ -29,21 +31,57 @@ export { resolveTsPublicSubpath };
  * Frozen version of the TypeScript identity + comparison-representation rules.
  * Bump it whenever the logical-scope derivation or `tsTypeCanonicalizer` changes
  * meaning; snapshots produced under different versions are never comparable.
- * 1.1 (R2-01): scopeId is the importable exports KEY when package.json declares one,
- * so same-file alias subpaths are distinct protected identities (plan slice 29.4).
+ * - 1.1 (R2-01): scopeId is the importable exports KEY when package.json declares one.
+ * - 1.2 (B2/B3): canonicalizer encodes tuple `readonly`, element flags (`?`, `...`, variadic)
+ *   and `readonly` arrays; file-derived scopes carry the `module:` namespace prefix so real
+ *   package exports keys and file-derived subpaths can never collide or mask each other.
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.1";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.2";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
+const MAX_ALIAS_HOPS = 32;
 
 function isProtectedModule(workspacePath: WorkspacePath): boolean {
   return !TEST_DIRECTORY_PATTERN.test(workspacePath) && !TEST_FILE_PATTERN.test(workspacePath);
 }
 
-interface CapturedEntryExports {
-  readonly entries: readonly UnifiedPublicApiExportEntry[];
-  readonly declaringFiles: readonly WorkspacePath[];
+interface CoverageAccumulator {
+  readonly coveredBindings: Set<string>;
+  readonly coveredSymbols: Set<ts.Symbol>;
+  readonly coveredNamespaceModules: Set<WorkspacePath>;
+}
+
+function recordExportBindingCoverage(
+  managedProject: ManagedTsProject,
+  entryPath: WorkspacePath,
+  exportName: string,
+  exportSymbol: MorphSymbol,
+  resolvedSymbol: MorphSymbol,
+  acc: CoverageAccumulator,
+): void {
+  acc.coveredBindings.add(`${entryPath}::${exportName}`);
+  const checker = managedProject.getTypeChecker().compilerObject;
+  let current: ts.Symbol | undefined = exportSymbol.compilerSymbol;
+  const seen = new Set<ts.Symbol>();
+  for (let hop = 0; hop < MAX_ALIAS_HOPS && current !== undefined && !seen.has(current); hop += 1) {
+    seen.add(current);
+    acc.coveredSymbols.add(current);
+    if ((current.flags & ts.SymbolFlags.Alias) === 0) {
+      break;
+    }
+    current = checker.getImmediateAliasedSymbol(current);
+  }
+  const target = resolvedSymbol.compilerSymbol;
+  acc.coveredSymbols.add(target);
+  if ((target.flags & ts.SymbolFlags.ValueModule) !== 0) {
+    for (const decl of resolvedSymbol.getDeclarations()) {
+      const modPath = managedProject.resolveWorkspacePath(decl.getSourceFile());
+      if (modPath !== null) {
+        acc.coveredNamespaceModules.add(modPath);
+      }
+    }
+  }
 }
 
 function captureEntryExports(
@@ -51,7 +89,8 @@ function captureEntryExports(
   entry: TsResolvedEntryFile,
   scopeId: string,
   projectId: ProjectUnitId,
-): CapturedEntryExports {
+  acc: CoverageAccumulator,
+): readonly UnifiedPublicApiExportEntry[] {
   const exportSymbols = entry.sourceFile
     .getExportSymbols()
     .slice()
@@ -61,16 +100,17 @@ function captureEntryExports(
       return lName < rName ? -1 : lName > rName ? 1 : 0;
     });
 
-  const declaringFiles: WorkspacePath[] = [entry.workspacePath];
-  const entries = exportSymbols.map((exportSymbol): UnifiedPublicApiExportEntry => {
+  return exportSymbols.map((exportSymbol): UnifiedPublicApiExportEntry => {
     const name = exportSymbol.getName();
     const resolvedSymbol = resolveTargetSymbol(exportSymbol);
-    for (const declaration of resolvedSymbol.getDeclarations()) {
-      const declaringPath = managedProject.resolveWorkspacePath(declaration.getSourceFile());
-      if (declaringPath !== null) {
-        declaringFiles.push(declaringPath);
-      }
-    }
+    recordExportBindingCoverage(
+      managedProject,
+      entry.workspacePath,
+      name,
+      exportSymbol,
+      resolvedSymbol,
+      acc,
+    );
     const described = describePublicExport(
       managedProject,
       entry.workspacePath,
@@ -90,7 +130,6 @@ function captureEntryExports(
       reExportSource: described.reExportSource,
     };
   });
-  return { entries, declaringFiles };
 }
 
 function fingerprintScope(scopeIds: readonly string[]): string {
@@ -100,35 +139,46 @@ function fingerprintScope(scopeIds: readonly string[]): string {
 
 /**
  * Discloses what the resolved scope does NOT protect: by counts AND by named export
- * identities, so a narrow scope can never pass silently. A module is covered when it is an
- * entry or declares a symbol the entry re-exports. Unknown totals are never turned into a
- * percentage.
+ * bindings, so a partial re-export (`export { pay } from "./payment"`) never marks sibling
+ * exports (`refund`, `cancel`) as covered, and multiple logical keys sharing one file never
+ * inflate `protectedCount`. Unknown totals are never turned into a percentage.
  */
 function buildCoverage(
   managedProject: ManagedTsProject,
-  protectedCount: number,
-  coveredFiles: ReadonlySet<WorkspacePath>,
+  acc: CoverageAccumulator,
   resolutionLimitations: readonly string[],
 ): ApiCoverage {
   let discoveredCount = 0;
   let uncoveredModuleCount = 0;
   const uncoveredExports: string[] = [];
+
   for (const file of managedProject.getWorkspaceSourceFiles()) {
     if (!isProtectedModule(file.workspacePath)) {
       continue;
     }
-    const exportNames = file.sourceFile.getExportSymbols().map((symbol) => symbol.getName());
-    discoveredCount += exportNames.length;
-    if (coveredFiles.has(file.workspacePath)) {
+    const fileExports = file.sourceFile.getExportSymbols();
+    discoveredCount += fileExports.length;
+    if (acc.coveredNamespaceModules.has(file.workspacePath)) {
       continue;
     }
-    uncoveredModuleCount += 1;
-    for (const name of exportNames) {
-      uncoveredExports.push(`${file.workspacePath}::${name}`);
+    let fileHasUncovered = false;
+    for (const sym of fileExports) {
+      const name = sym.getName();
+      const bindingKey = `${file.workspacePath}::${name}`;
+      const isCovered =
+        acc.coveredBindings.has(bindingKey) || acc.coveredSymbols.has(sym.compilerSymbol);
+      if (!isCovered) {
+        fileHasUncovered = true;
+        uncoveredExports.push(bindingKey);
+      }
+    }
+    if (fileHasUncovered) {
+      uncoveredModuleCount += 1;
     }
   }
   uncoveredExports.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 
+  const protectedCount = acc.coveredBindings.size;
   const limitations = [...resolutionLimitations];
   if (uncoveredExports.length > 0) {
     limitations.push(
@@ -184,17 +234,17 @@ export function captureTsPublicApiSnapshot(
 
   const exports: UnifiedPublicApiExportEntry[] = [];
   const scopeIds: string[] = [];
-  const coveredFiles = new Set<WorkspacePath>();
+  const acc: CoverageAccumulator = {
+    coveredBindings: new Set<string>(),
+    coveredSymbols: new Set<ts.Symbol>(),
+    coveredNamespaceModules: new Set<WorkspacePath>(),
+  };
   for (const entry of resolution.entries) {
     scopeIds.push(entry.logicalEntry);
     if (entry.sourceFile.isFromExternalLibrary()) {
       continue;
     }
-    const captured = captureEntryExports(managedProject, entry, entry.logicalEntry, projectId);
-    exports.push(...captured.entries);
-    for (const path of captured.declaringFiles) {
-      coveredFiles.add(path);
-    }
+    exports.push(...captureEntryExports(managedProject, entry, entry.logicalEntry, projectId, acc));
   }
 
   // Locating info lists each physical file once, even when several exports keys share it.
@@ -217,7 +267,7 @@ export function captureTsPublicApiSnapshot(
     languageId,
     entryFiles,
     scope,
-    coverage: buildCoverage(managedProject, exports.length, coveredFiles, resolution.limitations),
+    coverage: buildCoverage(managedProject, acc, resolution.limitations),
     analyzer: {
       name: "typescript",
       version: managedProject.getTypeScriptVersion(),

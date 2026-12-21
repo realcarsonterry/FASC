@@ -56,6 +56,7 @@ export type {
 
 export {
   API_SCOPE_CALLABLE_HINT,
+  API_SCOPE_EXPLICIT_ENTRIES_HINT,
   normalizeApiScopeSelection,
 } from "./apiScopeTypes.js";
 export type {

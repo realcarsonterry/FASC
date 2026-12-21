@@ -315,6 +315,229 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     ).toEqual(baseline.value.exports.map((entry) => entry.comparisonSignature));
   });
 
+  it("tracks per-export coverage for partial re-exports, alias re-exports, star re-exports and multi-key ratios (B1)", async () => {
+    const paymentSource = [
+      "export function pay(cents: number): number { return cents; }",
+      "export function refund(cents: number): number { return cents; }",
+      "export function cancel(id: string): boolean { return id.length > 0; }",
+      "",
+    ].join("\n");
+
+    // (a) Partial named re-export: only `pay` is protected; `refund` and `cancel` stay uncovered.
+    const partialRoot = createTempWorkspace("refact-b1-partial-", {
+      "src/payment.ts": paymentSource,
+      "src/index.ts": "export { pay } from './payment.ts';\n",
+    });
+    const partialAuto = await capturePublicApi({ targetPath: partialRoot });
+    expect(partialAuto.ok).toBe(true);
+    if (!partialAuto.ok) return;
+    expect(partialAuto.value.coverage.uncoveredExports).toEqual([
+      "src/payment.ts::cancel",
+      "src/payment.ts::refund",
+    ]);
+
+    // (b) Alias re-export covers the underlying `pay` binding while leaving `refund` and `cancel` uncovered.
+    const aliasRoot = createTempWorkspace("refact-b1-alias-", {
+      "src/payment.ts": paymentSource,
+      "src/index.ts": "export { pay as makePayment } from './payment.ts';\n",
+    });
+    const aliasAuto = await capturePublicApi({ targetPath: aliasRoot });
+    expect(aliasAuto.ok).toBe(true);
+    if (!aliasAuto.ok) return;
+    expect(aliasAuto.value.coverage.uncoveredExports).toEqual([
+      "src/payment.ts::cancel",
+      "src/payment.ts::refund",
+    ]);
+
+    // (c) Star re-export covers every binding in payment.ts.
+    const starRoot = createTempWorkspace("refact-b1-star-", {
+      "src/payment.ts": paymentSource,
+      "src/index.ts": "export * from './payment.ts';\n",
+    });
+    const starAuto = await capturePublicApi({ targetPath: starRoot });
+    expect(starAuto.ok).toBe(true);
+    if (!starAuto.ok) return;
+    expect(starAuto.value.coverage.uncoveredExports ?? []).toEqual([]);
+
+    // (d) Multiple logical exports keys sharing one file must not inflate protectedCount above unique bindings.
+    const multiKeyRoot = createTempWorkspace("refact-b1-multikey-", {
+      "package.json": JSON.stringify({
+        name: "multikey-lib",
+        type: "module",
+        exports: { ".": "./src/index.ts", "./alias": "./src/index.ts" },
+      }),
+      "src/index.ts": "export const alpha = 1;\n",
+      "src/deep.ts": "export const beta = 2;\n",
+    });
+    const multiKeyAuto = await capturePublicApi({ targetPath: multiKeyRoot });
+    expect(multiKeyAuto.ok).toBe(true);
+    if (!multiKeyAuto.ok) return;
+    expect(multiKeyAuto.value.exportCount).toBe(2);
+    expect(multiKeyAuto.value.coverage.protectedCount).toBe(1);
+    expect(multiKeyAuto.value.coverage.discoveredCount).toBe(2);
+    expect(multiKeyAuto.value.coverage.uncoveredExports).toEqual(["src/deep.ts::beta"]);
+  });
+
+  it("enforces package exports keys in all-exports, separates key/module namespaces and rejects indeterminate contracts (B3)", async () => {
+    const pkg = (exports?: unknown) =>
+      JSON.stringify({
+        name: "b3-lib",
+        version: "1.0.0",
+        private: true,
+        type: "module",
+        ...(exports !== undefined ? { exports } : {}),
+      });
+
+    // (a) Strict all-exports must protect BOTH package keys and source modules, never missing a baseline key deletion.
+    const strictRoot = createTempWorkspace("refact-b3-strict-", {
+      "package.json": pkg({ ".": "./src/index.ts", "./alias": "./src/index.ts" }),
+      "src/index.ts": "export function alpha(): number { return 1; }\n",
+    });
+    const strictBase = await capturePublicApi(
+      { targetPath: strictRoot },
+      { scope: { mode: "all-exports" } },
+    );
+    expect(strictBase.ok).toBe(true);
+    if (!strictBase.ok) return;
+    expect(strictBase.value.scope.logicalEntries).toEqual([".", "./alias", "module:./src"]);
+
+    fs.writeFileSync(path.join(strictRoot, "package.json"), pkg({ ".": "./src/index.ts" }));
+    const strictShrunk = await capturePublicApi(
+      { targetPath: strictRoot },
+      { frozenScope: strictBase.value.scope },
+    );
+    expect(strictShrunk.ok).toBe(false);
+    if (!strictShrunk.ok) {
+      expect(strictShrunk.error.code).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+      expect(strictShrunk.error.message).toContain("./alias");
+    }
+
+    // (b) Disappearing package key `./src` must NOT be masked by the file-derived index fallback for `src/index.ts`.
+    const maskRoot = createTempWorkspace("refact-b3-mask-", {
+      "package.json": pkg({ "./src": "./src/index.ts" }),
+      "src/index.ts": "export function alpha(): number { return 1; }\n",
+    });
+    const maskBase = await capturePublicApi({ targetPath: maskRoot });
+    expect(maskBase.ok).toBe(true);
+    if (!maskBase.ok) return;
+    expect(maskBase.value.scope.logicalEntries).toEqual(["./src"]);
+
+    fs.writeFileSync(path.join(maskRoot, "package.json"), pkg());
+    const maskCandidate = await capturePublicApi(
+      { targetPath: maskRoot },
+      { frozenScope: maskBase.value.scope },
+    );
+    expect(maskCandidate.ok).toBe(false);
+    if (!maskCandidate.ok) {
+      expect(maskCandidate.error.code).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+      expect(maskCandidate.error.message).toContain("./src");
+    }
+
+    // (c) Conditional exports without a default branch, with null exclusion, or multi-file targets must fail closed in auto, package-exports, and all-exports.
+    for (const badExports of [
+      { ".": { development: "./src/index.ts" } },
+      { ".": { import: "./src/index.ts", require: null } },
+      { ".": { node: "./src/index.ts", browser: "./src/browser.ts" } },
+    ]) {
+      const condRoot = createTempWorkspace("refact-b3-cond-", {
+        "package.json": pkg(badExports),
+        "src/index.ts": "export const a = 1;\n",
+        "src/browser.ts": "export const a = 2;\n",
+      });
+      for (const mode of ["auto", "package-exports", "all-exports"] as const) {
+        const res = await capturePublicApi({ targetPath: condRoot }, { scope: { mode } });
+        expect(res.ok, `mode=${mode} exports=${JSON.stringify(badExports)}`).toBe(false);
+        if (!res.ok) {
+          expect(res.error.code).toBe("PUBLIC_API_SCOPE_INDETERMINATE");
+        }
+      }
+    }
+
+    // (d) Same-named package key `./src` and module entry `module:./src` stay distinct in all-exports with zero collision.
+    const sameNameRoot = createTempWorkspace("refact-b3-samename-", {
+      "package.json": pkg({ "./src": "./src/index.ts" }),
+      "src/index.ts": "export const a = 1;\n",
+    });
+    const sameNameAll = await capturePublicApi(
+      { targetPath: sameNameRoot },
+      { scope: { mode: "all-exports" } },
+    );
+    expect(sameNameAll.ok).toBe(true);
+    if (!sameNameAll.ok) return;
+    expect(sameNameAll.value.scope.logicalEntries).toEqual(["./src", "module:./src"]);
+    expect(
+      sameNameAll.value.exports.map((entry) => `${entry.identity.scopeId}::${entry.identity.qualifiedName}`),
+    ).toEqual(["./src::a", "module:./src::a"]);
+
+    // (e) package-exports mode also blocks alias deletion inside the frozen baseline scope.
+    const pkgModeRoot = createTempWorkspace("refact-b3-pkgmode-", {
+      "package.json": pkg({ ".": "./src/index.ts", "./alias": "./src/index.ts" }),
+      "src/index.ts": "export function alpha(): number { return 1; }\n",
+    });
+    const pkgBase = await capturePublicApi(
+      { targetPath: pkgModeRoot },
+      { scope: { mode: "package-exports" } },
+    );
+    expect(pkgBase.ok).toBe(true);
+    if (!pkgBase.ok) return;
+    fs.writeFileSync(path.join(pkgModeRoot, "package.json"), pkg({ ".": "./src/index.ts" }));
+    const pkgShrunk = await capturePublicApi(
+      { targetPath: pkgModeRoot },
+      { frozenScope: pkgBase.value.scope },
+    );
+    expect(pkgShrunk.ok).toBe(false);
+    if (!pkgShrunk.ok) {
+      expect(pkgShrunk.error.code).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+      expect(pkgShrunk.error.message).toContain("./alias");
+    }
+  });
+
+  it("fails closed with PUBLIC_API_SCOPE_INDETERMINATE on unreadable, invalid JSON, or non-object package.json while allowing explicit-entries (R2)", async () => {
+    const cases: readonly { readonly label: string; readonly setup: (root: string) => void }[] = [
+      {
+        label: "invalid-json",
+        setup: (root) => {
+          fs.writeFileSync(path.join(root, "package.json"), "{ invalid json", "utf8");
+        },
+      },
+      {
+        label: "non-object-json",
+        setup: (root) => {
+          fs.writeFileSync(path.join(root, "package.json"), "[]\n", "utf8");
+        },
+      },
+      {
+        label: "unreadable-dir",
+        setup: (root) => {
+          fs.mkdirSync(path.join(root, "package.json"), { recursive: true });
+        },
+      },
+    ];
+    const indexPath = createWorkspacePath("src/index.ts");
+    expect(indexPath.ok).toBe(true);
+    if (!indexPath.ok) return;
+
+    for (const item of cases) {
+      const root = createTempWorkspace(`refact-pkg-${item.label}-`, {
+        "src/index.ts": "export const value = 1;\n",
+      });
+      item.setup(root);
+      for (const mode of ["auto", "package-exports", "all-exports"] as const) {
+        const res = await capturePublicApi({ targetPath: root }, { scope: { mode } });
+        expect(res.ok, `${item.label}:${mode}`).toBe(false);
+        if (!res.ok) {
+          expect(res.error.code).toBe("PUBLIC_API_SCOPE_INDETERMINATE");
+          expect(res.error.message).toContain("--public-api-mode explicit-entries");
+        }
+      }
+      const explicit = await capturePublicApi(
+        { targetPath: root },
+        { scope: { mode: "explicit-entries", entries: [indexPath.value] } },
+      );
+      expect(explicit.ok, `${item.label}:explicit-entries`).toBe(true);
+    }
+  });
+
   it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
     const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);

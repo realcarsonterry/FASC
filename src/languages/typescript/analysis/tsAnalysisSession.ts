@@ -21,7 +21,10 @@ import { measureTsFileComplexity } from "./tsComplexityCollector.js";
 import { extractTsDependencyFacts } from "./tsDependencyFactExtractor.js";
 import { collectTsTypeDiagnostics } from "./tsDiagnosticsCollector.js";
 import { scanTsSourceFileEscapeHatches } from "./tsEscapeHatchScanner.js";
-import { captureTsPublicApiSnapshot } from "./tsPublicApiCollector.js";
+import {
+  TS_PUBLIC_API_IDENTITY_VERSION,
+  captureTsPublicApiSnapshot,
+} from "./tsPublicApiCollector.js";
 import { discoverTsRelatedTestsByFile } from "./tsRelatedTestDiscovery.js";
 import { extractTsSliceFacts } from "./tsSliceFactCollector.js";
 import { findTsSymbolReferences, listTsRawSymbols } from "./tsSymbolsCollector.js";
@@ -170,6 +173,7 @@ export function createTypeScriptStaticAnalysisProvider(): StaticAnalysisProvider
   return {
     languageId: TS_LANGUAGE_ID,
     executionTier: "tier0_static",
+    factContextFingerprint: TS_PUBLIC_API_IDENTITY_VERSION,
     async openSession(
       input: OpenLanguageSessionInput,
     ): Promise<Result<LanguageAnalysisFactsSession, LanguagePortError>> {

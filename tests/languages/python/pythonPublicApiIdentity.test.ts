@@ -6,7 +6,9 @@ import type { ProjectUnitDescriptor } from "../../../src/languages/contracts/pub
 import { PYTHON_LANGUAGE_ID } from "../../../src/languages/python/public.js";
 import { openPythonProjectContext } from "../../../src/languages/python/runtime/pythonProjectContext.js";
 import { capturePythonPublicApiSnapshot } from "../../../src/languages/python/verification/pythonPublicApi.js";
+import { runPublicApiGate } from "../../../src/modules/verification/public.js";
 import { createTreeSitterRuntime } from "../../../src/platform/treesitter/index.js";
+import { err, ok } from "../../../src/shared/result.js";
 import { createProjectRootPath, formatProjectUnitId } from "../../../src/shared/languageId.js";
 import type { ProjectRootPath } from "../../../src/shared/languageId.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
@@ -125,6 +127,90 @@ describe("Python public API logical identity (task 04 / slice 29.4)", () => {
       expect(billing?.comparisonSignature).not.toBeNull();
     } finally {
       context.value.dispose();
+    }
+  });
+
+  it("blocks deleting a baseline Python package or explicit entry inside a frozen scope while allowing new sibling modules (R2)", async () => {
+    const root = makeTempDir("fasc-py-frozen-");
+    fs.writeFileSync(path.join(root, "pyproject.toml"), '[project]\nname = "demo"\n', "utf8");
+    fs.mkdirSync(path.join(root, "src", "demo"), { recursive: true });
+    fs.mkdirSync(path.join(root, "src", "extra"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, "src", "demo", "__init__.py"),
+      "def alpha() -> int:\n    return 1\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(root, "src", "extra", "__init__.py"),
+      "def beta() -> int:\n    return 2\n",
+      "utf8",
+    );
+
+    const runtime = createTreeSitterRuntime();
+    const projectUnit = makeProjectUnit();
+    const openAndCapture = async (
+      input?: Parameters<typeof capturePythonPublicApiSnapshot>[1],
+    ) => {
+      const ctx = await openPythonProjectContext({ workspaceRootAbs: root, projectUnit, runtime });
+      expect(ctx.ok, JSON.stringify(ctx)).toBe(true);
+      if (!ctx.ok) throw new Error("unreachable");
+      try {
+        return capturePythonPublicApiSnapshot(ctx.value, input);
+      } finally {
+        ctx.value.dispose();
+      }
+    };
+
+    const defaultBaseline = await openAndCapture();
+    expect(defaultBaseline.ok).toBe(true);
+    if (!defaultBaseline.ok) return;
+    expect(defaultBaseline.value.scope.logicalEntries).toEqual(["demo", "extra"]);
+
+    // Adding a new non-entry module inside the project stays comparable under the frozen scope.
+    fs.writeFileSync(
+      path.join(root, "src", "demo", "helper.py"),
+      "def helper() -> int:\n    return 3\n",
+      "utf8",
+    );
+    const withHelper = await openAndCapture({ frozenScope: defaultBaseline.value.scope });
+    expect(withHelper.ok).toBe(true);
+
+    // Deleting a baseline package entry inside the frozen default scope fails closed with PUBLIC_API_SCOPE_ENTRY_REMOVED.
+    fs.rmSync(path.join(root, "src", "extra", "__init__.py"));
+    const defaultRemoved = await openAndCapture({ frozenScope: defaultBaseline.value.scope });
+    expect(defaultRemoved.ok).toBe(false);
+    if (!defaultRemoved.ok) {
+      expect(defaultRemoved.error.causeCode).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+      expect(defaultRemoved.error.message).toContain("extra");
+      const gate = await runPublicApiGate({
+        provider: {
+          captureBaseline: () => Promise.resolve(ok(defaultBaseline.value)),
+          captureCandidate: () =>
+            Promise.resolve(
+              err({
+                code: defaultRemoved.error.causeCode ?? defaultRemoved.error.code,
+                message: defaultRemoved.error.message,
+              }),
+            ),
+        },
+        policy: { failOnAddedExports: false },
+      });
+      expect(gate.status).toBe("failed");
+      expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+    }
+
+    // Explicit entry deletion inside a frozen explicit scope also fails closed with PUBLIC_API_SCOPE_ENTRY_REMOVED.
+    const explicitBaseline = await openAndCapture({
+      scope: { mode: "explicit-entries", entries: [wp("src/demo/helper.py")] },
+    });
+    expect(explicitBaseline.ok).toBe(true);
+    if (!explicitBaseline.ok) return;
+    fs.rmSync(path.join(root, "src", "demo", "helper.py"));
+    const explicitRemoved = await openAndCapture({ frozenScope: explicitBaseline.value.scope });
+    expect(explicitRemoved.ok).toBe(false);
+    if (!explicitRemoved.ok) {
+      expect(explicitRemoved.error.causeCode).toBe("PUBLIC_API_SCOPE_ENTRY_REMOVED");
+      expect(explicitRemoved.error.message).toContain("src/demo/helper.py");
     }
   });
 });

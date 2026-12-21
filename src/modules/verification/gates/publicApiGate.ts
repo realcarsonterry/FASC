@@ -250,6 +250,19 @@ function coverageWarnings(coverage: { readonly limitations: readonly string[] } 
   return coverage === null ? [] : [...coverage.limitations];
 }
 
+function buildCandidateCoveredBindingKeys(
+  candidate: VerificationPublicApiSnapshot,
+): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const entry of candidate.exports) {
+    keys.add(`${entry.entryFile}::${entry.name}`);
+    if (entry.reExportSource?.fromFile !== null && entry.reExportSource !== null) {
+      keys.add(`${entry.reExportSource.fromFile}::${entry.reExportSource.originalName}`);
+    }
+  }
+  return keys;
+}
+
 /** Assembles the diff-mode verdict: comparison, policy evaluation and narrow-scope disclosure. */
 function buildDiffReport(params: {
   readonly baseline: VerificationPublicApiSnapshot;
@@ -263,9 +276,7 @@ function buildDiffReport(params: {
   const disclosure = discloseNarrowScope({
     baselineCoverage: baseline.coverage,
     candidateCoverage: candidate.coverage,
-    candidateExportKeys: new Set(
-      candidate.exports.map((entry) => `${entry.entryFile}::${entry.name}`),
-    ),
+    candidateExportKeys: buildCandidateCoveredBindingKeys(candidate),
   });
 
   const details: PublicApiGateDetails = {

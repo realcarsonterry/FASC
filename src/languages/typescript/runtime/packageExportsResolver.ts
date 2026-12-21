@@ -58,9 +58,17 @@ function emptyResolution(
 interface LeafCollection {
   readonly targets: string[];
   readonly wildcards: string[];
+  hasNullBranch: boolean;
+  hasUnsupportedValue: boolean;
+  hasConditionWithoutDefault: boolean;
+  hasFallbackArray: boolean;
 }
 
-/** Flattens every string leaf of an `exports` value; wildcards are recorded separately. */
+/**
+ * Flattens every leaf of an `exports` value while flagging constructs whose runtime target
+ * depends on Node.js conditions (null exclusions, condition objects without a `default`
+ * fallback, multi-entry fallback arrays, or non-string values).
+ */
 function collectStringLeaves(node: unknown, into: LeafCollection): void {
   if (typeof node === "string") {
     if (node.includes("*")) {
@@ -70,17 +78,30 @@ function collectStringLeaves(node: unknown, into: LeafCollection): void {
     into.targets.push(node);
     return;
   }
+  if (node === null) {
+    into.hasNullBranch = true;
+    return;
+  }
   if (Array.isArray(node)) {
+    if (node.length !== 1) {
+      into.hasFallbackArray = true;
+    }
     for (const item of node) {
       collectStringLeaves(item, into);
     }
     return;
   }
-  if (typeof node === "object" && node !== null) {
-    for (const value of Object.values(node)) {
+  if (typeof node === "object") {
+    const entries = Object.entries(node as { readonly [key: string]: unknown });
+    if (entries.length > 0 && !Object.hasOwn(node, "default")) {
+      into.hasConditionWithoutDefault = true;
+    }
+    for (const [, value] of entries) {
       collectStringLeaves(value, into);
     }
+    return;
   }
+  into.hasUnsupportedValue = true;
 }
 
 function classifyTargets(targets: readonly string[]): {
@@ -140,7 +161,14 @@ interface SubpathLeaves {
 }
 
 function leavesOf(node: unknown): LeafCollection {
-  const leaves: LeafCollection = { targets: [], wildcards: [] };
+  const leaves: LeafCollection = {
+    targets: [],
+    wildcards: [],
+    hasNullBranch: false,
+    hasUnsupportedValue: false,
+    hasConditionWithoutDefault: false,
+    hasFallbackArray: false,
+  };
   collectStringLeaves(node, leaves);
   return leaves;
 }
@@ -168,19 +196,53 @@ function collectSubpathLeaves(exportsValue: unknown): {
   return { entries: [{ subpath: ".", leaves: leavesOf(exportsValue) }], mixedKeys: false };
 }
 
+function reportConditionalLeafLimitations(
+  subpath: string,
+  leaves: LeafCollection,
+  limitations: string[],
+): boolean {
+  let blocked = false;
+  if (leaves.hasNullBranch) {
+    limitations.push(`package.json exports key '${subpath}' uses a null branch that conditionally excludes targets.`);
+    blocked = true;
+  }
+  if (leaves.hasUnsupportedValue) {
+    limitations.push(`package.json exports key '${subpath}' contains a non-string target value that cannot be statically resolved.`);
+    blocked = true;
+  }
+  if (leaves.hasConditionWithoutDefault) {
+    limitations.push(`package.json exports key '${subpath}' uses conditional exports without a 'default' branch; the active target cannot be statically determined.`);
+    blocked = true;
+  }
+  if (leaves.hasFallbackArray) {
+    limitations.push(`package.json exports key '${subpath}' uses a conditional fallback array that cannot be statically resolved.`);
+    blocked = true;
+  }
+  return blocked;
+}
+
 /** Resolves one key's string leaves to project source files; every refusal is a limitation. */
 function resolveKeyFiles(params: {
+  readonly subpath: string;
   readonly leaves: LeafCollection;
   readonly projectRootPath: ProjectRootPath;
   readonly existsInProject: (candidate: WorkspacePath) => boolean;
   readonly limitations: string[];
 }): readonly WorkspacePath[] {
+  const conditionalBlocked = reportConditionalLeafLimitations(
+    params.subpath,
+    params.leaves,
+    params.limitations,
+  );
   for (const wildcard of params.leaves.wildcards) {
     params.limitations.push(`package.json exports uses a wildcard mapping '${wildcard}' that cannot be statically resolved.`);
   }
   const { sourceTargets, indeterminate } = classifyTargets(params.leaves.targets);
   for (const target of indeterminate) {
     params.limitations.push(`package.json exports maps to '${target}', which is not a TypeScript source file inside the project.`);
+  }
+  if (conditionalBlocked) {
+    return [];
   }
   const resolved: WorkspacePath[] = [];
   const prefix = params.projectRootPath === "." ? "" : `${params.projectRootPath}/`;
@@ -197,6 +259,48 @@ function resolveKeyFiles(params: {
     resolved.push(parsed.value);
   }
   return [...new Set(resolved)];
+}
+
+function hasConditionalOrExplicitBlocker(leaves: LeafCollection): boolean {
+  return (
+    leaves.targets.length > 0 ||
+    leaves.wildcards.length > 0 ||
+    leaves.hasNullBranch ||
+    leaves.hasUnsupportedValue ||
+    leaves.hasConditionWithoutDefault ||
+    leaves.hasFallbackArray
+  );
+}
+
+function resolveSubpathEntries(params: {
+  readonly subpathLeaves: readonly SubpathLeaves[];
+  readonly projectRootPath: ProjectRootPath;
+  readonly existsInProject: (candidate: WorkspacePath) => boolean;
+  readonly limitations: string[];
+}): readonly PackageSubpathEntry[] {
+  const subpathEntries: PackageSubpathEntry[] = [];
+  for (const { subpath, leaves } of params.subpathLeaves) {
+    const files = resolveKeyFiles({
+      subpath,
+      leaves,
+      projectRootPath: params.projectRootPath,
+      existsInProject: params.existsInProject,
+      limitations: params.limitations,
+    });
+    const [file, ...rest] = files;
+    if (file === undefined) {
+      if (!hasConditionalOrExplicitBlocker(leaves)) {
+        params.limitations.push(`package.json exports key '${subpath}' declares no target.`);
+      }
+      continue;
+    }
+    if (rest.length > 0) {
+      params.limitations.push(`package.json exports key '${subpath}' maps to multiple TypeScript source files (${files.join(", ")}); the build-conditional target cannot be statically determined.`);
+      continue;
+    }
+    subpathEntries.push({ subpath, file });
+  }
+  return subpathEntries;
 }
 
 /**
@@ -222,10 +326,14 @@ export function resolvePackageExportEntries(input: {
   }
 
   const raw = read.raw;
-  const exportsValue =
-    typeof raw === "object" && raw !== null && "exports" in raw
-      ? (raw as { readonly exports?: unknown }).exports
-      : undefined;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return emptyResolution(
+      true,
+      ["package.json root value must be a JSON object. Explicit entry files are required."],
+      UNAVAILABLE_FINGERPRINT,
+    );
+  }
+  const exportsValue = "exports" in raw ? (raw as { readonly exports?: unknown }).exports : undefined;
   if (exportsValue === undefined) {
     return emptyResolution(false, [], fingerprintRaw(null));
   }
@@ -235,27 +343,12 @@ export function resolvePackageExportEntries(input: {
   if (mixedKeys) {
     limitations.push("package.json exports mixes subpath keys with condition keys, which Node.js rejects; the mapping cannot be statically resolved.");
   }
-  const subpathEntries: PackageSubpathEntry[] = [];
-  for (const { subpath, leaves } of subpathLeaves) {
-    const files = resolveKeyFiles({
-      leaves,
-      projectRootPath: input.projectRootPath,
-      existsInProject: input.existsInProject,
-      limitations,
-    });
-    const [file, ...rest] = files;
-    if (file === undefined) {
-      if (leaves.targets.length === 0 && leaves.wildcards.length === 0) {
-        limitations.push(`package.json exports key '${subpath}' declares no target.`);
-      }
-      continue;
-    }
-    if (rest.length > 0) {
-      limitations.push(`package.json exports key '${subpath}' maps to multiple TypeScript source files (${files.join(", ")}); the build-conditional target cannot be statically determined.`);
-      continue;
-    }
-    subpathEntries.push({ subpath, file });
-  }
+  const subpathEntries = resolveSubpathEntries({
+    subpathLeaves,
+    projectRootPath: input.projectRootPath,
+    existsInProject: input.existsInProject,
+    limitations,
+  });
 
   const entryFiles = [...new Set(subpathEntries.map((entry) => entry.file))].sort((left, right) =>
     left < right ? -1 : left > right ? 1 : 0,

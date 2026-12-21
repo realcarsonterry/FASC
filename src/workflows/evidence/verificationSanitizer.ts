@@ -146,14 +146,28 @@ function sanitizeGateDetails(
         mode: details.mode,
         candidateExportCount: details.candidateExportCount,
         scopeMode: details.scopeMode,
-        coverage: details.coverage,
+        coverage:
+          details.coverage === null
+            ? null
+            : {
+                ...details.coverage,
+                limitations: details.coverage.limitations.map((item) =>
+                  sanitizeTextForEvidence(item, context),
+                ),
+                ...(details.coverage.uncoveredExports !== undefined
+                  ? { uncoveredExports: [...details.coverage.uncoveredExports] }
+                  : {}),
+              },
         uncoveredExports: [...details.uncoveredExports],
         added: [...details.added],
         removed: [...details.removed],
         changed: [...details.changed],
         compilerMismatch: details.compilerMismatch,
         incomparableReason: details.incomparableReason,
-        incomparableDetail: details.incomparableDetail,
+        incomparableDetail:
+          details.incomparableDetail !== null
+            ? sanitizeTextForEvidence(details.incomparableDetail, context)
+            : null,
       };
     case "architecture_fitness":
       return sanitizeArchitectureFitnessDetails(details, context);

@@ -232,13 +232,93 @@ function renderIntersection(ctx: CanonicalContext, type: ts.IntersectionType, de
   return rendered.join(" & ");
 }
 
+const KNOWN_TUPLE_ELEMENT_FLAGS =
+  ts.ElementFlags.Required |
+  ts.ElementFlags.Optional |
+  ts.ElementFlags.Rest |
+  ts.ElementFlags.Variadic;
+
+function isReadonlyArrayReference(type: ts.Type): boolean {
+  return (
+    isReferenceType(type) &&
+    symbolNameOf(type) === "ReadonlyArray" &&
+    (type.getSymbol()?.getDeclarations()?.some((decl) => decl.getSourceFile().isDeclarationFile) ??
+      false)
+  );
+}
+
+function getTupleTarget(type: ts.Type): ts.TupleType | null {
+  if (isReferenceType(type)) {
+    const target = (type as ts.TypeReference).target;
+    if ((target.objectFlags & ts.ObjectFlags.Tuple) !== 0) {
+      return target as ts.TupleType;
+    }
+  }
+  if (((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Tuple) !== 0) {
+    return type as ts.TupleType;
+  }
+  return null;
+}
+
+function formatTupleElement(
+  ctx: CanonicalContext,
+  arg: string,
+  flag: ts.ElementFlags,
+): string | null {
+  if ((flag & ~KNOWN_TUPLE_ELEMENT_FLAGS) !== 0) {
+    return indeterminate(
+      ctx,
+      `Unsupported tuple element flag (${String(flag)}) cannot be canonicalised safely.`,
+    );
+  }
+  if (flag === ts.ElementFlags.Required) return arg;
+  if (flag === ts.ElementFlags.Optional) return `(${arg})?`;
+  if (flag === ts.ElementFlags.Rest) return `...(${arg})[]`;
+  if (flag === ts.ElementFlags.Variadic) return `...${arg}`;
+  return indeterminate(
+    ctx,
+    `Ambiguous combined tuple element flags (${String(flag)}) cannot be canonicalised safely.`,
+  );
+}
+
+function renderTuple(ctx: CanonicalContext, type: ts.Type, depth: number): string | null {
+  const target = getTupleTarget(type);
+  if (target === null) {
+    return indeterminate(ctx, "Tuple type metadata could not be determined statically.");
+  }
+  const args = renderTypeArguments(ctx, type, depth);
+  if (args === null) return null;
+  if (target.elementFlags.length !== args.length) {
+    return indeterminate(
+      ctx,
+      `Tuple element flags count (${String(target.elementFlags.length)}) does not match type argument count (${String(args.length)}).`,
+    );
+  }
+  const elements: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    const flag = target.elementFlags[i];
+    if (arg === undefined || flag === undefined) {
+      return indeterminate(ctx, "Tuple element metadata is incomplete.");
+    }
+    const formatted = formatTupleElement(ctx, arg, flag);
+    if (formatted === null) return null;
+    elements.push(formatted);
+  }
+  const prefix = target.readonly ? "readonly " : "";
+  return `${prefix}[${elements.join(", ")}]`;
+}
+
 function renderStructural(ctx: CanonicalContext, type: ts.Type, depth: number): string | null {
   if (type.isUnion()) return renderUnion(ctx, type as ts.UnionType, depth);
   if (type.isIntersection()) return renderIntersection(ctx, type as ts.IntersectionType, depth);
 
   if (ctx.checker.isTupleType(type)) {
+    return renderTuple(ctx, type, depth);
+  }
+  if (isReadonlyArrayReference(type)) {
     const args = renderTypeArguments(ctx, type, depth);
-    return args === null ? null : `[${args.join(", ")}]`;
+    return args === null || args[0] === undefined ? null : `readonly (${args[0]})[]`;
   }
   if (ctx.checker.isArrayType(type)) {
     const args = renderTypeArguments(ctx, type, depth);

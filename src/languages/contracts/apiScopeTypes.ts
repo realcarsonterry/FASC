@@ -82,6 +82,10 @@ export type ApiScopeSelection =
  * Every parameter named in a scope error is a real, callable CLI / MCP surface parameter.
  * Regression coverage asserts that each one actually resolves.
  */
+export const API_SCOPE_EXPLICIT_ENTRIES_HINT =
+  "Pass explicit entry files (CLI: --public-api-mode explicit-entries --entry-files <path>; " +
+  'MCP: publicApiMode: "explicit-entries", entryFiles: ["<path>"]).';
+
 export const API_SCOPE_CALLABLE_HINT =
   "Pass explicit entry files (CLI: --public-api-mode explicit-entries --entry-files <path>; " +
   'MCP: publicApiMode: "explicit-entries", entryFiles: ["<path>"]) or protect every module ' +
