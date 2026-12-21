@@ -1,9 +1,17 @@
 import { ts } from "ts-morph";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import {
+  collectPropertyReadonlyMap,
+  getMemberVisibilityPrefix,
+  isAbstractClassSymbol,
+  isAbstractConstructSignature,
+  isAbstractMember,
+  isReadonlyProperty,
+} from "./tsTypeModifiers.js";
 
 /**
- * Member, signature, readonly-ness, and module-namespace canonicalisation helpers
- * for TypeScript public API comparison (R2v-01, R2v-02, R2v-03, R2v-04).
+ * Member, signature, and module-symbol canonicalisation helpers
+ * for TypeScript public API comparison (R2v-01..R2v-04, R2v2-01).
  *
  * Extracted from `tsTypeCanonicalizer.ts` to keep each file focused and below the
  * 350-effective-line limit (B4) with a strictly one-way dependency.
@@ -13,10 +21,6 @@ export const TS_CANONICAL_TYPE_MAX_NODES = 8000;
 export const TS_CANONICAL_TYPE_MAX_DEPTH = 40;
 
 const ANONYMOUS_SYMBOL_NAMES = new Set(["__type", "__object", "__function", "default"]);
-const TYPE_NODE_FLAGS =
-  ts.NodeBuilderFlags.NoTruncation |
-  ts.NodeBuilderFlags.IgnoreErrors |
-  ts.NodeBuilderFlags.InTypeAlias;
 const MODULE_SYMBOL_FLAGS = ts.SymbolFlags.ValueModule | ts.SymbolFlags.NamespaceModule;
 
 export interface CanonicalContext {
@@ -117,109 +121,6 @@ export function resolveCanonicalSymbolName(
   return ANONYMOUS_SYMBOL_NAMES.has(rawName) ? null : rawName;
 }
 
-function extractPropertyNameText(name: ts.PropertyName): string | null {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
-    return name.text;
-  }
-  if (ts.isPrivateIdentifier(name)) {
-    return name.text;
-  }
-  return null;
-}
-
-function recordTypeLiteralReadonly(
-  node: ts.TypeNode | undefined,
-  into: Map<string, boolean>,
-  overwrite: boolean,
-): void {
-  if (node === undefined || !ts.isTypeLiteralNode(node)) {
-    return;
-  }
-  for (const member of node.members) {
-    if (!ts.isPropertySignature(member)) {
-      continue;
-    }
-    const name = extractPropertyNameText(member.name);
-    if (name === null || (!overwrite && into.has(name))) {
-      continue;
-    }
-    const isReadonly = member.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ReadonlyKeyword) ?? false;
-    into.set(name, isReadonly);
-  }
-}
-
-function collectBaseReadonlyFlags(
-  checker: ts.TypeChecker,
-  type: ts.InterfaceType,
-  into: Map<string, boolean>,
-  visited: Set<ts.Type>,
-): void {
-  for (const base of checker.getBaseTypes(type)) {
-    if (visited.has(base)) {
-      continue;
-    }
-    visited.add(base);
-    recordTypeLiteralReadonly(checker.typeToTypeNode(base, undefined, TYPE_NODE_FLAGS), into, false);
-    if (
-      (base.flags & ts.TypeFlags.Object) !== 0 &&
-      ((base as ts.ObjectType).objectFlags & ts.ObjectFlags.ClassOrInterface) !== 0
-    ) {
-      collectBaseReadonlyFlags(checker, base as ts.InterfaceType, into, visited);
-    }
-  }
-}
-
-/**
- * Extracts semantic `readonly` flags from TypeScript's resolved type representation so
- * `Readonly<T>`, mapped `{ readonly [K in keyof T] }`, `{ -readonly [K in keyof T] }`,
- * `Object.freeze(...)`, and `as const` objects are distinguished accurately.
- */
-function collectPropertyReadonlyMap(
-  checker: ts.TypeChecker,
-  ownerType: ts.Type,
-): ReadonlyMap<string, boolean> {
-  const readonlyByName = new Map<string, boolean>();
-  const ownNode = checker.typeToTypeNode(ownerType, undefined, TYPE_NODE_FLAGS);
-  recordTypeLiteralReadonly(ownNode, readonlyByName, true);
-  if (
-    (ownerType.flags & ts.TypeFlags.Object) !== 0 &&
-    ((ownerType as ts.ObjectType).objectFlags & ts.ObjectFlags.ClassOrInterface) !== 0
-  ) {
-    collectBaseReadonlyFlags(checker, ownerType as ts.InterfaceType, readonlyByName, new Set([ownerType]));
-  }
-  return readonlyByName;
-}
-
-function isDeclarationReadonly(prop: ts.Symbol): boolean {
-  if ((prop.flags & ts.SymbolFlags.GetAccessor) !== 0 && (prop.flags & ts.SymbolFlags.SetAccessor) === 0) {
-    return true;
-  }
-  for (const decl of prop.getDeclarations() ?? []) {
-    if (
-      ts.isPropertySignature(decl) ||
-      ts.isPropertyDeclaration(decl) ||
-      ts.isPropertyAssignment(decl) ||
-      ts.isParameter(decl)
-    ) {
-      if ((ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Readonly) !== 0) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function isReadonlyProperty(
-  prop: ts.Symbol,
-  readonlyByName: ReadonlyMap<string, boolean>,
-): boolean {
-  const fromType = readonlyByName.get(prop.getName());
-  if (fromType !== undefined) {
-    return fromType;
-  }
-  return isDeclarationReadonly(prop);
-}
-
 function getTypeParameterDefaultNode(tp: ts.TypeParameter): ts.TypeNode | undefined {
   for (const decl of tp.getSymbol()?.getDeclarations() ?? []) {
     if (ts.isTypeParameterDeclaration(decl) && decl.default !== undefined) {
@@ -271,9 +172,11 @@ function renderProperty(
       : ctx.checker.getDeclaredTypeOfSymbol(prop);
   const value = renderType(ctx, propType, depth + 1);
   if (value === null) return null;
+  const visibility = getMemberVisibilityPrefix(prop);
+  const abstractMod = isAbstractMember(prop) ? "abstract " : "";
   const optional = (prop.flags & ts.SymbolFlags.Optional) !== 0 ? "?" : "";
   const readonly = isReadonlyProperty(prop, readonlyByName) ? "readonly " : "";
-  return `${readonly}${prop.getName()}${optional}: ${value};`;
+  return `${visibility}${abstractMod}${readonly}${prop.getName()}${optional}: ${value};`;
 }
 
 function renderParameter(
@@ -301,6 +204,7 @@ function renderSignature(
   sig: ts.Signature,
   depth: number,
   renderType: RenderTypeFn,
+  isAbstract = false,
 ): string | null {
   const typeParams = renderTypeParameterList(ctx, sig.getTypeParameters() ?? [], depth, renderType);
   if (typeParams === null) return null;
@@ -313,8 +217,9 @@ function renderSignature(
   }
   const returnValue = renderType(ctx, sig.getReturnType(), depth + 1);
   if (returnValue === null) return null;
+  const abstractPrefix = isAbstract ? "abstract " : "";
   const prefix = typeParams.length > 0 ? `<${typeParams.join(", ")}>` : "";
-  return `${prefix}(${params.join(", ")}) => ${returnValue}`;
+  return `${abstractPrefix}${prefix}(${params.join(", ")}) => ${returnValue}`;
 }
 
 function renderSignatureList(
@@ -323,14 +228,30 @@ function renderSignatureList(
   label: string,
   depth: number,
   renderType: RenderTypeFn,
+  constructOwnerType?: ts.Type,
 ): string | null {
   const rendered: string[] = [];
   for (const sig of signatures) {
-    const value = renderSignature(ctx, sig, depth + 1, renderType);
+    const isAbstract =
+      constructOwnerType !== undefined && isAbstractConstructSignature(sig, constructOwnerType);
+    const value = renderSignature(ctx, sig, depth + 1, renderType, isAbstract);
     if (value === null) return null;
     rendered.push(value);
   }
   return rendered.length === 0 ? null : `${label}{ ${rendered.join("; ")} }`;
+}
+
+function formatObjectHeader(
+  ctx: CanonicalContext,
+  type: ts.Type,
+  explicitHeader?: string | null,
+): string | null {
+  const baseHeader =
+    explicitHeader !== undefined ? explicitHeader : resolveCanonicalSymbolName(ctx, type.getSymbol());
+  if (!isAbstractClassSymbol(type.getSymbol())) {
+    return baseHeader;
+  }
+  return baseHeader === null ? "abstract" : `abstract ${baseHeader}`;
 }
 
 export function renderObjectMembers(
@@ -358,7 +279,7 @@ export function renderObjectMembers(
   if (renderedCalls !== null) members.push(renderedCalls);
 
   const constructSigs = type.getConstructSignatures();
-  const renderedConstructs = renderSignatureList(ctx, constructSigs, "new ", depth, renderType);
+  const renderedConstructs = renderSignatureList(ctx, constructSigs, "new ", depth, renderType, type);
   if (constructSigs.length > 0 && renderedConstructs === null) return null;
   if (renderedConstructs !== null) members.push(renderedConstructs);
 
@@ -375,7 +296,6 @@ export function renderObjectMembers(
     members.push(`[key: number]: ${value};`);
   }
 
-  const header =
-    explicitHeader !== undefined ? explicitHeader : resolveCanonicalSymbolName(ctx, type.getSymbol());
+  const header = formatObjectHeader(ctx, type, explicitHeader);
   return `${header === null ? "" : `${header} `}{ ${members.join(" ")} }`;
 }
