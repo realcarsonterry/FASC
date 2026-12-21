@@ -38,6 +38,8 @@ import type {
   WorktreeDependencyContext,
 } from "../../modules/sandbox/public.js";
 import type {
+  CandidateDriftTrackerPort,
+  ManagedServiceProfile,
   ProcessRunnerPort,
   ProjectTestCommandResolverPort,
   RunVerificationPipelineInput,
@@ -64,6 +66,17 @@ import type {
   EvidenceTargetSummary,
 } from "../evidence/index.js";
 import type { AnalysisSnapshotCachePort } from "../shared/analysisSnapshotCachePort.js";
+import type {
+  CandidateServiceError,
+  CandidateServiceLease,
+  StartCandidateServicePlan,
+} from "../shared/candidateServiceCoordinator.js";
+
+export type {
+  CandidateServiceError,
+  CandidateServiceLease,
+  StartCandidateServicePlan,
+} from "../shared/candidateServiceCoordinator.js";
 import type {
   ExecuteSafeRefactorStepInput,
   SafeRefactorFailureDetail,
@@ -202,6 +215,23 @@ export interface ExecuteSafeRefactorPorts {
   readonly evidenceStore: EvidenceStorePort;
   readonly analysisSnapshotCache?: AnalysisSnapshotCachePort;
   readonly processRunner?: ProcessRunnerPort;
+  startCandidateService?(
+    plan: StartCandidateServicePlan,
+    signal?: AbortSignal,
+  ): Promise<Result<CandidateServiceLease, CandidateServiceError>>;
+  loadManagedServiceProfile?(
+    worktreePath: string,
+    profileId: string,
+  ): Promise<Result<ManagedServiceProfile, CandidateServiceError>>;
+  computeCandidateFingerprint?(
+    worktreePath: string,
+    excludeRelativeDirs?: readonly string[],
+  ): Promise<Result<string, { readonly code: string; readonly message: string }>>;
+  createCandidateDriftTracker?(
+    worktreePath: string,
+    excludeRelativeDirs?: readonly string[],
+  ): CandidateDriftTrackerPort;
+  readPassEnvValuesForRedaction?(keys: readonly string[]): readonly string[];
   readonly generateEvidenceId?: () => string;
   readonly now?: () => Date;
 }

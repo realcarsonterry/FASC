@@ -4,6 +4,10 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
 import type { SafeRefactorReceiptPayload } from "./changeAdapter.js";
+import {
+  prepareManagedCandidateService,
+  stopCandidateServiceSafely,
+} from "./candidateServiceCoordinator.js";
 import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
 import type { SafeRefactorFailureDetail } from "./types.js";
 import { buildCandidatePipelineInput } from "./verificationProviderFactory.js";
@@ -91,12 +95,62 @@ async function runWorktreeDependencyInstall(
   return ok(undefined);
 }
 
+function prepareCandidateService(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+  candidateFingerprint: string | undefined,
+  mergedEnvOverrides: Readonly<Record<string, string>>,
+) {
+  return prepareManagedCandidateService({
+    ports,
+    worktreePath: input.transaction.worktreePath,
+    candidateFingerprint: candidateFingerprint ?? "unavailable",
+    ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
+    ...(input.serviceProfile !== undefined ? { explicitProfile: input.serviceProfile } : {}),
+    passEnvKeys: input.passEnv ?? [],
+    dependencyEnvOverrides: mergedEnvOverrides,
+    ...(input.executionAuthorization !== undefined
+      ? { authorization: input.executionAuthorization }
+      : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+}
+
+async function disposeCandidateSessionSafely(
+  candidateSession: SafeRefactorAnalysisSessionPort,
+  cleanupDiagnostics: CleanupDiagnostic[],
+): Promise<void> {
+  try {
+    await candidateSession.dispose();
+  } catch (disposeError: unknown) {
+    const detail =
+      disposeError instanceof Error ? disposeError.message : "Unknown candidate dispose error.";
+    cleanupDiagnostics.push({
+      stage: "candidate_session_dispose",
+      severity: "error",
+      message: `Candidate analysis session dispose failed: ${detail}`,
+    });
+  }
+}
+
 async function verifyWithCandidateSession(
   ports: ExecuteSafeRefactorPorts,
   candidateSession: SafeRefactorAnalysisSessionPort,
   input: RunCandidateInput,
+  candidateFingerprint: string | undefined,
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<VerificationReport> {
+  const mergedEnvOverrides: Record<string, string> = {
+    ...input.transaction.dependencyContext.envOverrides,
+    ...(input.languageDependencyContext?.envOverrides ?? {}),
+  };
+  const serviceCtx = await prepareCandidateService(
+    ports,
+    input,
+    candidateFingerprint,
+    mergedEnvOverrides,
+  );
+
   try {
     const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
     const verificationProvider = ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
@@ -104,10 +158,6 @@ async function verifyWithCandidateSession(
       ...input.transaction.dependencyContext.readonlyDependencyLookupRoots,
       ...(input.languageDependencyContext?.readonlyLookupRoots ?? []),
     ];
-    const mergedEnvOverrides: Record<string, string> = {
-      ...input.transaction.dependencyContext.envOverrides,
-      ...(input.languageDependencyContext?.envOverrides ?? {}),
-    };
     const runtimeAvailability =
       verificationProvider !== null
         ? await verificationProvider.probeToolchain({
@@ -116,6 +166,10 @@ async function verifyWithCandidateSession(
             ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
           })
         : undefined;
+    const candidateDriftTracker = ports.createCandidateDriftTracker?.(
+      input.transaction.worktreePath,
+      serviceCtx.buildOutputDirs,
+    );
 
     return await ports.runVerificationPipeline(
       buildCandidatePipelineInput({
@@ -127,21 +181,16 @@ async function verifyWithCandidateSession(
         runtimeAvailability,
         readonlyLookupRoots,
         mergedEnvOverrides,
+        ...(candidateFingerprint !== undefined ? { candidateFingerprint } : {}),
+        ...(serviceCtx.managedServiceOutcome !== undefined
+          ? { managedServiceOutcome: serviceCtx.managedServiceOutcome }
+          : {}),
+        ...(candidateDriftTracker !== undefined ? { candidateDriftTracker } : {}),
       }),
     );
   } finally {
-    // Hard ordering guarantee: candidate AST resources MUST be disposed before worktree commit/rollback.
-    try {
-      await candidateSession.dispose();
-    } catch (disposeError: unknown) {
-      const detail =
-        disposeError instanceof Error ? disposeError.message : "Unknown candidate dispose error.";
-      cleanupDiagnostics.push({
-        stage: "candidate_session_dispose",
-        severity: "error",
-        message: `Candidate analysis session dispose failed: ${detail}`,
-      });
-    }
+    await stopCandidateServiceSafely(serviceCtx.lease, cleanupDiagnostics);
+    await disposeCandidateSessionSafely(candidateSession, cleanupDiagnostics);
   }
 }
 
@@ -167,6 +216,17 @@ export async function runCandidateInWorktree(
   }
 
   const { rawReceipt, evidenceReceipt } = applyResult.value;
+  let candidateFingerprint: string | undefined;
+  if (ports.computeCandidateFingerprint !== undefined) {
+    const fpResult = await ports.computeCandidateFingerprint(
+      input.transaction.worktreePath,
+      input.serviceProfile?.buildOutputDirs,
+    );
+    if (fpResult.ok) {
+      candidateFingerprint = fpResult.value;
+    }
+  }
+
   const openedCandidate = await ports.openAnalysisSession({
     targetPath: input.transaction.worktreePath,
     projectUnit: input.projectUnit,
@@ -185,6 +245,7 @@ export async function runCandidateInWorktree(
     ports,
     openedCandidate.value,
     input,
+    candidateFingerprint,
     cleanupDiagnostics,
   );
   return { ok: true, rawReceipt, evidenceReceipt, gateReport };

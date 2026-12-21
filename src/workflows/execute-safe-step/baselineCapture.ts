@@ -44,6 +44,7 @@ export interface MainWorkspaceInspectionInput {
   readonly dryRun: boolean;
   /** `true` when the effective policy requires the Public API gate to pass. */
   readonly publicApiRequired: boolean;
+  readonly allowApplicationAlternativeVerification?: boolean;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: ExecutionAuthorization;
@@ -195,7 +196,11 @@ async function captureBaselineFromSession(
       captureInput !== undefined
         ? await session.capturePublicApi(captureInput)
         : await session.capturePublicApi();
-    if (input.publicApiRequired && !publicApi.ok) {
+    const allowAppSkip =
+      !publicApi.ok &&
+      publicApi.error.code === "PUBLIC_API_APPLICATION_MODE" &&
+      input.allowApplicationAlternativeVerification === true;
+    if (input.publicApiRequired && !publicApi.ok && !allowAppSkip) {
       return { ok: false, blocked: true, failure: buildRequiredScopeFailure(input, publicApi.error) };
     }
     const fitnessResult = await session.captureArchitectureFitness();

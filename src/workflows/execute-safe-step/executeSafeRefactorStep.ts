@@ -56,6 +56,12 @@ function buildCandidateInput(
     ...(input.executionAuthorization !== undefined
       ? { executionAuthorization: input.executionAuthorization }
       : {}),
+    ...(input.passEnv !== undefined ? { passEnv: input.passEnv } : {}),
+    ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
+    ...(input.serviceProfile !== undefined ? { serviceProfile: input.serviceProfile } : {}),
+    ...(input.alternativeVerification !== undefined
+      ? { alternativeVerification: input.alternativeVerification }
+      : {}),
     ...(input.dependencyInstallTimeoutMs !== undefined
       ? { dependencyInstallTimeoutMs: input.dependencyInstallTimeoutMs }
       : {}),

@@ -16,10 +16,19 @@ import { patchCliOptionsSchema, readPatchFile } from "./patchFileLoader.js";
 import type { DecodedPatchFile, ParsedPatchCliArgs } from "./patchFileLoader.js";
 import { buildCliDependencyStrategy, parseApprovals } from "./refactorArgs.js";
 import { formatSafeRefactorOutcomeText } from "./refactorFormatter.js";
+import {
+  attachCliTestExecutionOptions,
+  parseCliTestExecutionOptions,
+  toWorkflowTestExecutionFields,
+} from "./testExecutionOptions.js";
+import type {
+  ParsedCliTestExecutionOptions,
+  RawCliTestExecutionOptions,
+} from "./testExecutionOptions.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 
-interface RawPatchOptions {
+interface RawPatchOptions extends RawCliTestExecutionOptions {
   readonly patchFile?: unknown;
   readonly project?: unknown;
   readonly tsconfig?: unknown;
@@ -136,10 +145,14 @@ type PatchExecutionAuthorization = NonNullable<
 
 function buildExecutionAuthorization(
   args: ParsedPatchCliArgs,
+  testExecOpts: ParsedCliTestExecutionOptions,
 ): PatchExecutionAuthorization | undefined {
   return buildExecutionAuthorizationFromFlags({
     allowProjectTests: args.allowExec,
     allowLocalToolchain: args.allowLocalToolchain,
+    allowCandidateBuild: testExecOpts.allowBuild,
+    allowManagedService: testExecOpts.allowManagedService,
+    passEnvKeys: testExecOpts.passEnv,
     grantedByPrefix: "cli",
   });
 }
@@ -149,10 +162,11 @@ function buildPatchStepInput(
   patchData: DecodedPatchFile,
   approvals: NonNullable<ReturnType<typeof parseApprovals>>,
   scopeArgs: PublicApiScopeArgs,
+  testExecOpts: ParsedCliTestExecutionOptions,
 ): ExecuteSafeRefactorStepInput {
   const mode: PatchExecutionMode = args.mode ?? patchData.mode ?? "refactor";
   const intent = resolveIntent(args, patchData, mode);
-  const executionAuthorization = buildExecutionAuthorization(args);
+  const executionAuthorization = buildExecutionAuthorization(args, testExecOpts);
 
   return {
     targetPath: args.workspace,
@@ -173,6 +187,7 @@ function buildPatchStepInput(
     ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
     ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...toWorkflowTestExecutionFields(testExecOpts),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
@@ -199,9 +214,13 @@ async function handleRefactorPatch(
   if (scopeArgs === null) {
     return EXIT_USAGE_ERROR;
   }
+  const testExecOpts = parseCliTestExecutionOptions(rawOptions, args.publicApiMode, io);
+  if (testExecOpts === null) {
+    return EXIT_USAGE_ERROR;
+  }
 
   const outcome = await app.executeSafeRefactorStep(
-    buildPatchStepInput(args, patchData, approvals, scopeArgs),
+    buildPatchStepInput(args, patchData, approvals, scopeArgs, testExecOpts),
   );
   io.writeStdout(args.json ? formatJson(outcome) : formatSafeRefactorOutcomeText(outcome));
   return mapExitCode(outcome);
@@ -213,7 +232,7 @@ export function registerPatchSubcommand(
   io: CliIo,
   setExitCode: (code: number) => void,
 ): void {
-  refactorCommand
+  const patchCmd = refactorCommand
     .command("patch")
     .description("Apply a controlled multi-file verified patch inside a Git worktree transaction.")
     .argument("<workspace>", "Path to target TypeScript workspace")
@@ -252,8 +271,11 @@ export function registerPatchSubcommand(
     )
     .option("--approve-unknown <json>", "Fingerprint-bound blocking unknown approval", collectOption, [])
     .option("--json", "Output JSON outcome")
-    .addHelpText("after", () => `\n${formatPatchContractHelp()}`)
-    .action(async (workspace: string, options: RawPatchOptions) => {
+    .addHelpText("after", () => `\n${formatPatchContractHelp()}`);
+
+  attachCliTestExecutionOptions(patchCmd, { includeAlternativeVerification: true }).action(
+    async (workspace: string, options: RawPatchOptions) => {
       setExitCode(await handleRefactorPatch(app, io, workspace, options));
-    });
+    },
+  );
 }

@@ -32,3 +32,27 @@ export type {
   PublicApiScopeArgs,
   PublicApiScopeMode,
 } from "./publicApiScopeArgs.js";
+export {
+  ALTERNATIVE_VERIFICATION_KINDS,
+  TEST_TARGET_KINDS,
+  alternativeVerificationSchema,
+  commandArgvSpecSchema,
+  managedServiceProfileSchema,
+  normalizeManagedServiceProfile,
+  normalizeTestTargetArg,
+  parsePassEnvCliArgs,
+  parseTestTargetCliArgs,
+  passEnvStrictSchema,
+  passEnvWireSchema,
+  testTargetStrictSchema,
+  testTargetWireSchema,
+  validateAlternativeVerificationCombination,
+} from "./testExecutionArgs.js";
+export type {
+  AlternativeVerificationKindArg,
+  CommandArgvContract,
+  ManagedServiceProfileContract,
+  ManagedServiceReadyProbeContract,
+  TestTargetContract,
+  TestTargetKindArg,
+} from "./testExecutionArgs.js";

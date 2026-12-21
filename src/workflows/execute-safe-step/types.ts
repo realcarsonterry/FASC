@@ -22,7 +22,10 @@ import type {
   WorktreeDependencyStrategy,
 } from "../../modules/sandbox/public.js";
 import type {
+  ApplicationAlternativeVerificationKind,
   ExecutionAuthorization as VerificationExecutionAuthorization,
+  ManagedServiceProfile,
+  TestTarget,
   VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
@@ -103,6 +106,10 @@ export interface ExecuteSafeRefactorStepInput {
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
   readonly typecheckEngine?: "builtin" | "local";
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: TestTarget;
+  readonly serviceProfile?: ManagedServiceProfile;
+  readonly alternativeVerification?: ApplicationAlternativeVerificationKind;
   readonly commitMessage?: string;
   readonly authorName?: string;
   readonly authorEmail?: string;
@@ -127,6 +134,9 @@ export type WorkflowSpecificRefactorErrorCode =
   | "VERIFICATION_BLOCKED"
   | "VERIFICATION_REQUIRES_APPROVAL"
   | "VERIFICATION_INCONCLUSIVE"
+  | "TEST_TARGET_UNVERIFIED"
+  | "CANDIDATE_DRIFT"
+  | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "MERGE_CONFLICT"
   | "SANDBOX_ROLLBACK_FAILED"
   | "UNEXPECTED_EXECUTION_ERROR";

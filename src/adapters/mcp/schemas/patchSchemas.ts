@@ -6,9 +6,16 @@ import {
   patchPolicySchema,
 } from "../../contracts/public.js";
 import {
+  alternativeVerificationSchema,
+  managedServiceProfileSchema,
   nonEmptyTrimmedString,
+  passEnvStrictSchema,
+  passEnvWireSchema,
   publicApiModeSchema,
+  testTargetStrictSchema,
+  testTargetWireSchema,
   validatePublicApiScopeFields,
+  validateTestExecutionFields,
   workspacePathTransformSchema,
 } from "./common.js";
 import {
@@ -52,8 +59,14 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   commitMessage: z.string().optional(),
   allowProjectTestExecution: z.boolean().optional(),
   allowLocalToolchainExecution: z.boolean().optional(),
+  allowCandidateBuildExecution: z.boolean().optional(),
+  allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: z.string().optional(),
+  passEnv: passEnvWireSchema,
+  testTarget: testTargetWireSchema.optional(),
+  serviceProfile: managedServiceProfileSchema.optional(),
+  alternativeVerification: alternativeVerificationSchema,
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(patchApprovalRecordWireSchema).optional(),
   publicApiMode: publicApiModeSchema,
@@ -98,14 +111,23 @@ export const applyVerifiedPatchArgsSchema = z
   commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
   allowProjectTestExecution: z.boolean().optional(),
   allowLocalToolchainExecution: z.boolean().optional(),
+  allowCandidateBuildExecution: z.boolean().optional(),
+  allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
+  passEnv: passEnvStrictSchema,
+  testTarget: testTargetStrictSchema.optional(),
+  serviceProfile: managedServiceProfileSchema.optional(),
+  alternativeVerification: alternativeVerificationSchema,
     dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(patchApprovalRecordStrictSchema).optional(),
     publicApiMode: publicApiModeSchema,
     entryFiles: z.array(workspacePathTransformSchema).optional(),
   })
-  .superRefine(validatePublicApiScopeFields);
+  .superRefine((data, ctx) => {
+    validatePublicApiScopeFields(data, ctx);
+    validateTestExecutionFields(data, ctx);
+  });
 
 export type ApplyVerifiedPatchArgs = z.infer<typeof applyVerifiedPatchArgsSchema>;
 

@@ -1,5 +1,4 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
-import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
@@ -8,6 +7,10 @@ import {
   evaluateWorkspaceWriteBlockers,
   inspectDependencyPreflight,
 } from "../shared/verificationPreflightPlan.js";
+import {
+  checkApplicationAlternativeVerificationPreflight,
+  resolveEffectiveBasePolicy,
+} from "./applicationVerificationPolicy.js";
 import { inspectMainWorkspaceInSingleSession } from "./baselineCapture.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
 import type {
@@ -170,8 +173,7 @@ function resolvePublicApiRequired(
   input: ExecuteSafeRefactorStepInput,
   step: PreparedChangeStep,
 ): boolean {
-  const effectivePolicy =
-    step.verificationPolicyOverride ?? input.verificationPolicy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY;
+  const effectivePolicy = resolveEffectiveBasePolicy(input, step);
   return effectivePolicy.gates.public_api.enabled && effectivePolicy.gates.public_api.required;
 }
 
@@ -180,6 +182,7 @@ async function runMainWorkspaceInspection(
   input: ExecuteSafeRefactorStepInput,
   projectUnit: ProjectUnitDescriptor,
   step: PreparedChangeStep,
+  allowApplicationAlternativeVerification: boolean,
   cleanupDiagnostics: CleanupDiagnostic[],
 ) {
   return inspectMainWorkspaceInSingleSession(
@@ -191,6 +194,7 @@ async function runMainWorkspaceInspection(
       approvals: input.approvals ?? [],
       dryRun: input.dryRun === true,
       publicApiRequired: resolvePublicApiRequired(input, step),
+      allowApplicationAlternativeVerification,
       ...(input.publicApiEntryFiles !== undefined
         ? { publicApiEntryFiles: input.publicApiEntryFiles }
         : {}),
@@ -253,8 +257,13 @@ export async function runPreflightCheck(
     prepared.value.step.affectedFiles,
     validated.workspace.submodulePaths,
   );
+  const appAltCheck =
+    input.dryRun === true
+      ? { allowed: false as const }
+      : checkApplicationAlternativeVerificationPreflight(input, prepared.value.step);
   const preSessionBlocker =
     submoduleViolation ??
+    appAltCheck.blocker ??
     (await checkDependencyStrategyPreflight(ports, input, validated.projectUnit));
   if (preSessionBlocker !== null) {
     return buildBlockedPreflight(
@@ -270,6 +279,7 @@ export async function runPreflightCheck(
     input,
     validated.projectUnit,
     prepared.value.step,
+    appAltCheck.allowed,
     cleanupDiagnostics,
   );
   const mergedLimitations = [...new Set([...validated.contractLimitations, ...inspection.limitations])];

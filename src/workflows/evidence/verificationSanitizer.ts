@@ -8,6 +8,7 @@ import type {
   VerificationFeedbackItem,
   VerificationGateDetails,
   VerificationGateReport,
+  VerificationProvenance,
   VerificationPublicApiExportEntry,
   VerificationReport,
 } from "../../modules/verification/public.js";
@@ -49,6 +50,19 @@ function sanitizeTypeCheckDetails(
   };
 }
 
+function sanitizeProvenance(
+  provenance: VerificationProvenance,
+  context?: PathSanitizationContext,
+): VerificationProvenance {
+  return {
+    candidateFingerprint: provenance.candidateFingerprint,
+    toolchainFingerprint: provenance.toolchainFingerprint,
+    policyFingerprint: provenance.policyFingerprint,
+    targetBinding: provenance.targetBinding,
+    limitations: provenance.limitations.map((item) => sanitizeTextForEvidence(item, context)),
+  };
+}
+
 function sanitizeProjectTestDetails(
   details: ProjectTestGateDetails,
   context?: PathSanitizationContext,
@@ -79,8 +93,15 @@ function sanitizeProjectTestDetails(
             nodeVersion: details.environmentFingerprint.nodeVersion,
             allowedEnvKeys: [...details.environmentFingerprint.allowedEnvKeys],
             overrideEnvKeys: [...details.environmentFingerprint.overrideEnvKeys],
+            ...(details.environmentFingerprint.passedEnvKeys !== undefined
+              ? { passedEnvKeys: [...details.environmentFingerprint.passedEnvKeys] }
+              : {}),
           }
         : null,
+    ...(details.testTarget !== undefined ? { testTarget: details.testTarget } : {}),
+    ...(details.provenance !== undefined
+      ? { provenance: sanitizeProvenance(details.provenance, context) }
+      : {}),
   };
 }
 
@@ -286,5 +307,8 @@ export function sanitizeVerificationReport(
     summary: { ...report.summary },
     actionableFeedback: sanitizeActionableFeedback(report.actionableFeedback, context),
     limitations: report.limitations.map((item) => sanitizeTextForEvidence(item, context)),
+    ...(report.provenance !== undefined
+      ? { provenance: sanitizeProvenance(report.provenance, context) }
+      : {}),
   };
 }

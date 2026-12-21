@@ -8,11 +8,16 @@ import type {
 } from "../../languages/contracts/public.js";
 import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
 import type {
+  ApplicationAlternativeVerificationKind,
   ArchitectureFitnessProviderPort,
+  CandidateDriftTrackerPort,
   ExecutionAuthorization as VerificationExecutionAuthorization,
+  ManagedServicePreparationOutcome,
+  ManagedServiceProfile,
   ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   RunVerificationPipelineInput,
+  TestTarget,
   TypeDiagnosticsProviderPort,
   VerificationPolicy,
 } from "../../modules/verification/public.js";
@@ -40,6 +45,10 @@ export interface RunCandidateInput {
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: TestTarget;
+  readonly serviceProfile?: ManagedServiceProfile;
+  readonly alternativeVerification?: ApplicationAlternativeVerificationKind;
   readonly dependencyInstallTimeoutMs?: number;
   readonly signal?: AbortSignal;
 }
@@ -53,6 +62,23 @@ export interface BuildCandidatePipelineParams {
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
   readonly readonlyLookupRoots: readonly string[];
   readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+  readonly candidateFingerprint?: string;
+  readonly managedServiceOutcome?: ManagedServicePreparationOutcome;
+  readonly candidateDriftTracker?: CandidateDriftTrackerPort;
+}
+
+function resolvePublicApiPolicy(
+  input: RunCandidateInput,
+  basePolicy: VerificationPolicy,
+): VerificationPolicy["publicApi"] {
+  const alt =
+    input.publicApiScope?.mode === "application"
+      ? (input.alternativeVerification ?? basePolicy.publicApi.applicationAlternativeVerification)
+      : undefined;
+  return {
+    ...basePolicy.publicApi,
+    ...(alt !== undefined ? { applicationAlternativeVerification: alt } : {}),
+  };
 }
 
 export function buildEffectiveVerificationPolicy(
@@ -74,6 +100,7 @@ export function buildEffectiveVerificationPolicy(
 
   return {
     ...basePolicy,
+    publicApi: resolvePublicApiPolicy(input, basePolicy),
     architectureFitness: {
       ...basePolicy.architectureFitness,
       touchedFiles: input.execution.step.affectedFiles,
@@ -231,6 +258,24 @@ function buildStaticCandidateProviders(
   };
 }
 
+function buildCandidateTestProvenanceContext(
+  params: BuildCandidatePipelineParams,
+): NonNullable<RunVerificationPipelineInput["testProvenanceContext"]> {
+  return {
+    ...(params.candidateFingerprint !== undefined
+      ? { candidateFingerprint: params.candidateFingerprint }
+      : {}),
+    ...(params.input.testTarget !== undefined ? { testTarget: params.input.testTarget } : {}),
+    ...(params.input.passEnv !== undefined ? { passEnvKeys: params.input.passEnv } : {}),
+    ...(params.managedServiceOutcome !== undefined
+      ? { managedServiceOutcome: params.managedServiceOutcome }
+      : {}),
+    ...(params.candidateDriftTracker !== undefined
+      ? { candidateDriftTracker: params.candidateDriftTracker }
+      : {}),
+  };
+}
+
 export function buildCandidatePipelineInput(
   params: BuildCandidatePipelineParams,
 ): RunVerificationPipelineInput {
@@ -275,5 +320,6 @@ export function buildCandidatePipelineInput(
     ...(input.executionAuthorization !== undefined ? { authorization: input.executionAuthorization } : {}),
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
     ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+    testProvenanceContext: buildCandidateTestProvenanceContext(params),
   };
 }

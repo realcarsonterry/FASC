@@ -19,7 +19,7 @@ import {
   formatUnexpectedToolError,
   sanitizeMcpMessage,
 } from "../responseFormatter.js";
-import { buildPublicApiScopeInput } from "../schemas/common.js";
+import { buildPublicApiScopeInput, buildTestExecutionInput } from "../schemas/common.js";
 import { applyVerifiedPatchArgsSchema, applyVerifiedPatchWireSchema } from "../schemas/index.js";
 import type { ApplyVerifiedPatchArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
@@ -88,32 +88,39 @@ function mapDependencyStrategy(
   };
 }
 
-function buildStepInput(
-  args: ApplyVerifiedPatchArgs,
-  signal: AbortSignal,
-): ExecuteSafeRefactorStepInput {
+function buildPatchTransform(args: ApplyVerifiedPatchArgs): ExecuteSafeRefactorStepInput["transform"] {
   const mode: PatchExecutionMode = args.mode ?? "refactor";
   const intent: PatchIntent =
     args.intent ?? (mode === "lock_behavior" ? "add_characterization_tests" : "general_refactor");
   const policy = mapPolicy(args.policy);
+  return {
+    kind: "verifiedPatch",
+    mode,
+    intent,
+    operations: args.operations,
+    ...(policy !== undefined ? { policy } : {}),
+  };
+}
+
+function buildStepInput(
+  args: ApplyVerifiedPatchArgs,
+  signal: AbortSignal,
+): ExecuteSafeRefactorStepInput {
   const approvals = mapApprovals(args.approvedUnknowns);
   const dependencyStrategy = mapDependencyStrategy(args.dependencyStrategy);
   const executionAuthorization = buildMcpExecutionAuthorization({
     allowProjectTests: args.allowProjectTestExecution === true,
     allowLocalToolchain: args.allowLocalToolchainExecution === true,
+    allowCandidateBuild: args.allowCandidateBuildExecution === true,
+    allowManagedService: args.allowManagedServiceExecution === true,
+    ...(args.passEnv !== undefined ? { passEnvKeys: args.passEnv } : {}),
     toolName: "apply_verified_patch",
     ...(args.testExecutionReason !== undefined ? { testReason: args.testExecutionReason } : {}),
   });
 
   return {
     targetPath: args.workspacePath,
-    transform: {
-      kind: "verifiedPatch",
-      mode,
-      intent,
-      operations: args.operations,
-      ...(policy !== undefined ? { policy } : {}),
-    },
+    transform: buildPatchTransform(args),
     dryRun: args.dryRun ?? false,
     signal,
     ...(args.projectId !== undefined ? { projectId: args.projectId } : {}),
@@ -123,6 +130,7 @@ function buildStepInput(
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...buildPublicApiScopeInput(args),
+    ...buildTestExecutionInput(args),
     ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };

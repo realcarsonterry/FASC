@@ -26,6 +26,14 @@ export interface RawSharedRefactorOptions {
   readonly approveUnknown?: readonly string[];
   readonly publicApiMode?: unknown;
   readonly entryFiles?: readonly string[];
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: string;
+  readonly serviceProfileId?: string;
+  readonly serviceProfileFile?: string;
+  readonly externalProofRef?: string;
+  readonly allowBuild?: boolean;
+  readonly allowManagedService?: boolean;
+  readonly alternativeVerification?: string;
   readonly json?: unknown;
 }
 

@@ -18,10 +18,13 @@ export type {
 } from "./changeAdapter.js";
 export { executeSafeRefactorStep } from "./executeSafeRefactorStep.js";
 export type {
+  CandidateServiceError,
+  CandidateServiceLease,
   ExecuteSafeRefactorPorts,
   SafeRefactorAnalysisSessionPort,
   SafeRefactorSandboxPort,
   SafeRefactorTransactionPort,
+  StartCandidateServicePlan,
 } from "./ports.js";
 export type {
   ExecuteSafeRefactorStepInput,

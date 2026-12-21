@@ -29,6 +29,7 @@ export type EvidenceOutcomeStatus =
 export type CleanupDiagnosticStage =
   | "baseline_session_dispose"
   | "candidate_session_dispose"
+  | "candidate_service_stop"
   | "sandbox_commit_cleanup"
   | "sandbox_rollback"
   | "evidence_save";
@@ -91,6 +92,7 @@ export interface EvidenceTargetSummary {
 export interface PathSanitizationContext {
   readonly workspaceRoot?: string;
   readonly worktreePath?: string;
+  readonly redactedValues?: readonly string[];
 }
 
 export interface RefactorEvidenceRecord {

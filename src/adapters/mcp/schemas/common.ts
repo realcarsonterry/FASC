@@ -1,9 +1,23 @@
 import { z } from "zod";
 import {
   PUBLIC_API_SCOPE_MODES,
+  alternativeVerificationSchema,
+  managedServiceProfileSchema,
+  normalizeManagedServiceProfile,
+  normalizeTestTargetArg,
+  passEnvStrictSchema,
+  passEnvWireSchema,
+  testTargetStrictSchema,
+  testTargetWireSchema,
+  validateAlternativeVerificationCombination,
   validatePublicApiScopeCombination,
 } from "../../contracts/public.js";
-import type { PublicApiScopeMode } from "../../contracts/public.js";
+import type {
+  AlternativeVerificationKindArg,
+  ManagedServiceProfileContract,
+  PublicApiScopeMode,
+  TestTargetContract,
+} from "../../contracts/public.js";
 import type { ApiScopeRequest } from "../../../languages/contracts/public.js";
 import { createWorkspacePath } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
@@ -74,4 +88,67 @@ export function buildPublicApiScopeInput(fields: PublicApiScopeFields): {
     return { publicApiEntryFiles: fields.entryFiles };
   }
   return {};
+}
+
+export {
+  alternativeVerificationSchema,
+  managedServiceProfileSchema,
+  passEnvStrictSchema,
+  passEnvWireSchema,
+  testTargetStrictSchema,
+  testTargetWireSchema,
+};
+
+export interface TestExecutionMcpFields {
+  readonly publicApiMode?: PublicApiScopeMode | undefined;
+  readonly passEnv?: readonly string[] | undefined;
+  readonly testTarget?: {
+    readonly kind: "self-contained" | "managed-service" | "external-service";
+    readonly profileId?: string | undefined;
+    readonly proofRef?: string | undefined;
+  } | undefined;
+  readonly serviceProfile?: Parameters<typeof normalizeManagedServiceProfile>[0] | undefined;
+  readonly alternativeVerification?: AlternativeVerificationKindArg | undefined;
+}
+
+export function validateTestExecutionFields(
+  data: TestExecutionMcpFields,
+  ctx: z.RefinementCtx,
+): void {
+  const altIssue = validateAlternativeVerificationCombination(
+    data.publicApiMode,
+    data.alternativeVerification,
+  );
+  if (altIssue !== null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["alternativeVerification"],
+      message: altIssue,
+    });
+  }
+  if (data.serviceProfile !== undefined && data.testTarget?.kind !== "managed-service") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["serviceProfile"],
+      message: "serviceProfile is only allowed when testTarget.kind is 'managed-service'.",
+    });
+  }
+}
+
+export function buildTestExecutionInput(fields: TestExecutionMcpFields): {
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: TestTargetContract;
+  readonly serviceProfile?: ManagedServiceProfileContract;
+  readonly alternativeVerification?: AlternativeVerificationKindArg;
+} {
+  return {
+    ...(fields.passEnv !== undefined && fields.passEnv.length > 0 ? { passEnv: fields.passEnv } : {}),
+    ...(fields.testTarget !== undefined ? { testTarget: normalizeTestTargetArg(fields.testTarget) } : {}),
+    ...(fields.serviceProfile !== undefined
+      ? { serviceProfile: normalizeManagedServiceProfile(fields.serviceProfile) }
+      : {}),
+    ...(fields.alternativeVerification !== undefined
+      ? { alternativeVerification: fields.alternativeVerification }
+      : {}),
+  };
 }

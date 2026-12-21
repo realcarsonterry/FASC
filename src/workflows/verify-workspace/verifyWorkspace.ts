@@ -12,12 +12,15 @@ import type {
 } from "../../modules/analysis/public.js";
 import { STANDALONE_VERIFY_POLICY } from "../../modules/verification/public.js";
 import type {
+  CandidateDriftTrackerPort,
+  ManagedServicePreparationOutcome,
   ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
 } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import { prepareManagedCandidateService } from "../shared/candidateServiceCoordinator.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import { selectTypecheckSource } from "../shared/typecheckSourceSelector.js";
 import type { SelectedTypecheckSource } from "../shared/typecheckSourceSelector.js";
@@ -159,6 +162,9 @@ function buildVerifyPipelineInput(params: {
   readonly selectedSource: SelectedTypecheckSource;
   readonly builtinDiagnostics: Result<TypeDiagnosticsReport, AnalysisError> | null;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
+  readonly candidateFingerprint?: string;
+  readonly managedServiceOutcome?: ManagedServicePreparationOutcome;
+  readonly candidateDriftTracker?: CandidateDriftTrackerPort;
 }) {
   const {
     ports,
@@ -201,7 +207,46 @@ function buildVerifyPipelineInput(params: {
     ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
     ...(ports.processRunner !== undefined ? { processRunner: ports.processRunner } : {}),
+    testProvenanceContext: {
+      ...(params.candidateFingerprint !== undefined
+        ? { candidateFingerprint: params.candidateFingerprint }
+        : {}),
+      ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
+      ...(input.passEnv !== undefined ? { passEnvKeys: input.passEnv } : {}),
+      ...(params.managedServiceOutcome !== undefined
+        ? { managedServiceOutcome: params.managedServiceOutcome }
+        : {}),
+      ...(params.candidateDriftTracker !== undefined
+        ? { candidateDriftTracker: params.candidateDriftTracker }
+        : {}),
+    },
   };
+}
+
+async function prepareVerifyServiceContext(
+  ports: VerifyWorkspacePorts,
+  input: VerifyWorkspaceInput,
+) {
+  let candidateFingerprint: string | undefined;
+  if (ports.computeCandidateFingerprint !== undefined) {
+    const fp = await ports.computeCandidateFingerprint(
+      input.targetPath,
+      input.serviceProfile?.buildOutputDirs,
+    );
+    if (fp.ok) candidateFingerprint = fp.value;
+  }
+  const serviceCtx = await prepareManagedCandidateService({
+    ports,
+    worktreePath: input.targetPath,
+    candidateFingerprint: candidateFingerprint ?? "unavailable",
+    ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
+    ...(input.serviceProfile !== undefined ? { explicitProfile: input.serviceProfile } : {}),
+    passEnvKeys: input.passEnv ?? [],
+    dependencyEnvOverrides: input.envOverrides ?? {},
+    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+  return { candidateFingerprint, serviceCtx };
 }
 
 async function runVerificationForProject(params: {
@@ -239,20 +284,34 @@ async function runVerificationForProject(params: {
     verificationProvider !== null
       ? await verificationProvider.probeToolchain({ projectRootAbs: input.targetPath, projectUnit })
       : undefined;
+  const { candidateFingerprint, serviceCtx } = await prepareVerifyServiceContext(ports, input);
 
-  return ports.runVerificationPipeline(
-    buildVerifyPipelineInput({
-      ports,
-      input,
-      projectUnit,
-      capabilityMatrix,
-      verificationProvider,
-      runtimeAvailability,
-      selectedSource,
-      builtinDiagnostics: captured.builtinDiagnostics,
-      publicApi: captured.publicApi,
-    }),
-  );
+  try {
+    const candidateDriftTracker = ports.createCandidateDriftTracker?.(
+      input.targetPath,
+      serviceCtx.buildOutputDirs,
+    );
+    return await ports.runVerificationPipeline(
+      buildVerifyPipelineInput({
+        ports,
+        input,
+        projectUnit,
+        capabilityMatrix,
+        verificationProvider,
+        runtimeAvailability,
+        selectedSource,
+        builtinDiagnostics: captured.builtinDiagnostics,
+        publicApi: captured.publicApi,
+        ...(candidateFingerprint !== undefined ? { candidateFingerprint } : {}),
+        ...(serviceCtx.managedServiceOutcome !== undefined
+          ? { managedServiceOutcome: serviceCtx.managedServiceOutcome }
+          : {}),
+        ...(candidateDriftTracker !== undefined ? { candidateDriftTracker } : {}),
+      }),
+    );
+  } finally {
+    await serviceCtx.lease?.stop().catch(() => undefined);
+  }
 }
 
 export async function runVerifyWorkspace(

@@ -10,11 +10,18 @@ import type {
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
 import type {
+  CandidateDriftTrackerPort,
+  ManagedServiceProfile,
   ProcessRunnerPort,
   ProjectTestCommandResolverPort,
   RunVerificationPipelineInput,
   VerificationReport,
 } from "../../modules/verification/public.js";
+import type {
+  CandidateServiceError,
+  CandidateServiceLease,
+  StartCandidateServicePlan,
+} from "../shared/candidateServiceCoordinator.js";
 import type {
   InspectWorkspaceInput,
   WorkspaceDoctorReport,
@@ -55,6 +62,22 @@ export interface VerifyPipelineRunnerPort {
   getVerificationProvider?(languageId: LanguageId): VerificationProviderPort | null;
   readonly testCommandResolver?: ProjectTestCommandResolverPort;
   readonly processRunner?: ProcessRunnerPort;
+  startCandidateService?(
+    plan: StartCandidateServicePlan,
+    signal?: AbortSignal,
+  ): Promise<Result<CandidateServiceLease, CandidateServiceError>>;
+  loadManagedServiceProfile?(
+    worktreePath: string,
+    profileId: string,
+  ): Promise<Result<ManagedServiceProfile, CandidateServiceError>>;
+  computeCandidateFingerprint?(
+    worktreePath: string,
+    excludeRelativeDirs?: readonly string[],
+  ): Promise<Result<string, { readonly code: string; readonly message: string }>>;
+  createCandidateDriftTracker?(
+    worktreePath: string,
+    excludeRelativeDirs?: readonly string[],
+  ): CandidateDriftTrackerPort;
 }
 
 export type VerifyWorkspacePorts = VerifyWorkspaceDoctorPort &

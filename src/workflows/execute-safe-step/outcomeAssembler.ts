@@ -145,6 +145,22 @@ function mapFinalizationToOutcome(
     : { ...failureBase, status: "failed", manualRecovery: saved.manualRecovery };
 }
 
+function buildSanitizationContext(
+  ports: ExecuteSafeRefactorPorts,
+  meta: ExecutionContextMeta,
+  worktreePath?: string,
+) {
+  const redactedValues =
+    meta.input.passEnv !== undefined && meta.input.passEnv.length > 0
+      ? ports.readPassEnvValuesForRedaction?.(meta.input.passEnv)
+      : undefined;
+  return {
+    workspaceRoot: meta.input.targetPath,
+    ...(worktreePath !== undefined ? { worktreePath } : {}),
+    ...(redactedValues !== undefined && redactedValues.length > 0 ? { redactedValues } : {}),
+  };
+}
+
 export async function assembleBlockedOutcome(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
@@ -156,7 +172,7 @@ export async function assembleBlockedOutcome(
     ...params,
     outcome: "blocked",
     error: params.failure,
-    sanitizationContext: { workspaceRoot: meta.input.targetPath },
+    sanitizationContext: buildSanitizationContext(ports, meta),
   });
   return {
     ...buildSharedOutcomeFields(saved, params.workspace),
@@ -240,10 +256,7 @@ export async function assembleTransactionOutcome(
     outcome: params.finalization.kind,
     error: extracted.failure,
     limitations: params.limitations,
-    sanitizationContext: {
-      workspaceRoot: meta.input.targetPath,
-      worktreePath: params.worktreePath,
-    },
+    sanitizationContext: buildSanitizationContext(ports, meta, params.worktreePath),
   });
   return mapFinalizationToOutcome(saved, params, extracted.failure);
 }

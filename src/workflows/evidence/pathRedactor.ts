@@ -41,6 +41,14 @@ export function sanitizeTextForEvidence(
   if (context?.workspaceRoot !== undefined) {
     result = replacePathRoot(result, context.workspaceRoot, "<workspace>");
   }
+  if (context?.redactedValues !== undefined) {
+    const sortedSecrets = [...context.redactedValues]
+      .filter((value) => value.length > 0)
+      .sort((left, right) => right.length - left.length);
+    for (const secret of sortedSecrets) {
+      result = result.split(secret).join("<redacted-env-value>");
+    }
+  }
   result = result.replace(UNC_PATH_REGEX, "<redacted-path>");
   result = result.replace(WINDOWS_ABS_PATH_REGEX, "<redacted-path>");
   result = result.replace(POSIX_ABS_PATH_REGEX, "$1<redacted-path>");

@@ -194,6 +194,17 @@ function resolveVerificationFailure(
       };
     }
   }
+  const testGate = gateReport.gates.find((gate) => gate.gateId === "project_tests");
+  if (
+    testGate !== undefined &&
+    testGate.status === "failed" &&
+    (testGate.reasonCode === "CANDIDATE_DRIFT" || testGate.reasonCode === "TEST_TARGET_UNVERIFIED")
+  ) {
+    return {
+      code: testGate.reasonCode,
+      message: testGate.summary,
+    };
+  }
   return {
     code: mapDecisionToErrorCode(gateReport.decision),
     message: gateReport.decisionReason,

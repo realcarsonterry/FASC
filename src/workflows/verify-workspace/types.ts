@@ -3,6 +3,8 @@ import type { AnalysisErrorCode } from "../../modules/analysis/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   ExecutionAuthorization,
+  ManagedServiceProfile,
+  TestTarget,
   VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
@@ -35,6 +37,9 @@ export interface VerifyWorkspaceInput {
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly authorization?: ExecutionAuthorization;
   readonly typecheckEngine?: "builtin" | "local";
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: TestTarget;
+  readonly serviceProfile?: ManagedServiceProfile;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }

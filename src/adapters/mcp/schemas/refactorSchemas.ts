@@ -1,9 +1,16 @@
 import { z } from "zod";
 import {
   REFACTOR_OPERATIONS,
+  alternativeVerificationSchema,
+  managedServiceProfileSchema,
   nonEmptyTrimmedString,
+  passEnvStrictSchema,
+  passEnvWireSchema,
   publicApiModeSchema,
+  testTargetStrictSchema,
+  testTargetWireSchema,
   validatePublicApiScopeFields,
+  validateTestExecutionFields,
   workspacePathTransformSchema,
 } from "./common.js";
 
@@ -135,8 +142,14 @@ export const applySafeRefactorWireSchema = z.strictObject({
   commitMessage: z.string().optional(),
   allowProjectTestExecution: z.boolean().optional(),
   allowLocalToolchainExecution: z.boolean().optional(),
+  allowCandidateBuildExecution: z.boolean().optional(),
+  allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: z.string().optional(),
+  passEnv: passEnvWireSchema,
+  testTarget: testTargetWireSchema.optional(),
+  serviceProfile: managedServiceProfileSchema.optional(),
+  alternativeVerification: alternativeVerificationSchema,
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(approvalRecordWireSchema).optional(),
   publicApiMode: publicApiModeSchema,
@@ -208,8 +221,14 @@ export const applySafeRefactorArgsSchema = z
     commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
     allowProjectTestExecution: z.boolean().optional(),
     allowLocalToolchainExecution: z.boolean().optional(),
+    allowCandidateBuildExecution: z.boolean().optional(),
+    allowManagedServiceExecution: z.boolean().optional(),
     typecheckEngine: z.enum(["builtin", "local"]).optional(),
     testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
+    passEnv: passEnvStrictSchema,
+    testTarget: testTargetStrictSchema.optional(),
+    serviceProfile: managedServiceProfileSchema.optional(),
+    alternativeVerification: alternativeVerificationSchema,
     dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(approvedUnknownStrictSchema).optional(),
     publicApiMode: publicApiModeSchema,
@@ -218,6 +237,7 @@ export const applySafeRefactorArgsSchema = z
   .superRefine((data, ctx) => {
     validateOperationSpecificFields(data, ctx);
     validatePublicApiScopeFields(data, ctx);
+    validateTestExecutionFields(data, ctx);
   });
 
 export type ApplySafeRefactorArgs = z.infer<typeof applySafeRefactorArgsSchema>;

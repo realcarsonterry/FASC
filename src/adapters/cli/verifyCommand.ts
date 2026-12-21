@@ -5,6 +5,11 @@ import { buildExecutionAuthorizationFromFlags } from "./executionAuthHelper.js";
 import { formatJson } from "./formatters.js";
 import { verifyCommandArgsSchema } from "./schemas.js";
 import type { VerifyCommandArgs } from "./schemas.js";
+import {
+  attachCliTestExecutionOptions,
+  parseCliTestExecutionOptions,
+  toWorkflowTestExecutionFields,
+} from "./testExecutionOptions.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { formatVerifyReportText } from "./verifyFormatter.js";
@@ -14,9 +19,16 @@ interface RawVerifyOptions {
   readonly tsconfig?: string;
   readonly allowExec?: boolean;
   readonly allowLocalToolchain?: boolean;
+  readonly allowBuild?: boolean;
+  readonly allowManagedService?: boolean;
   readonly typecheckEngine?: string;
   readonly publicApiMode?: string;
   readonly entryFiles?: readonly string[];
+  readonly passEnv?: readonly string[];
+  readonly testTarget?: string;
+  readonly serviceProfileId?: string;
+  readonly serviceProfileFile?: string;
+  readonly externalProofRef?: string;
   readonly json?: boolean;
 }
 
@@ -44,6 +56,34 @@ function parseVerifyArgs(
   return parsed.data;
 }
 
+function buildVerifyWorkspaceInput(
+  args: VerifyCommandArgs,
+  scopeArgs: import("../contracts/public.js").PublicApiScopeArgs,
+  testExecOpts: import("./testExecutionOptions.js").ParsedCliTestExecutionOptions,
+): VerifyWorkspaceInput {
+  const authorization = buildExecutionAuthorizationFromFlags({
+    allowProjectTests: args.allowExec,
+    allowLocalToolchain: args.allowLocalToolchain,
+    allowCandidateBuild: testExecOpts.allowBuild,
+    allowManagedService: testExecOpts.allowManagedService,
+    passEnvKeys: testExecOpts.passEnv,
+    grantedByPrefix: "cli",
+  });
+  const testFields = toWorkflowTestExecutionFields(testExecOpts);
+  return {
+    targetPath: args.workspace,
+    ...(args.project !== undefined ? { projectId: args.project } : {}),
+    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+    ...(scopeArgs.entryFiles !== undefined ? { publicApiEntryFiles: scopeArgs.entryFiles } : {}),
+    ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...(testFields.passEnv !== undefined ? { passEnv: testFields.passEnv } : {}),
+    ...(testFields.testTarget !== undefined ? { testTarget: testFields.testTarget } : {}),
+    ...(testFields.serviceProfile !== undefined ? { serviceProfile: testFields.serviceProfile } : {}),
+    ...(authorization !== undefined ? { authorization } : {}),
+  };
+}
+
 async function handleVerify(
   app: CliApplication,
   io: CliIo,
@@ -64,25 +104,12 @@ async function handleVerify(
     return EXIT_USAGE_ERROR;
   }
 
-  const authorization = buildExecutionAuthorizationFromFlags({
-    allowProjectTests: args.allowExec,
-    allowLocalToolchain: args.allowLocalToolchain,
-    grantedByPrefix: "cli",
-  });
+  const testExecOpts = parseCliTestExecutionOptions(rawOptions, args.publicApiMode, io);
+  if (testExecOpts === null) return EXIT_USAGE_ERROR;
 
-  const input: VerifyWorkspaceInput = {
-    targetPath: args.workspace,
-    ...(args.project !== undefined ? { projectId: args.project } : {}),
-    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
-    ...(scopeArgs.value.entryFiles !== undefined
-      ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
-      : {}),
-    ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
-    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
-    ...(authorization !== undefined ? { authorization } : {}),
-  };
-
-  const result = await app.verifyWorkspace(input);
+  const result = await app.verifyWorkspace(
+    buildVerifyWorkspaceInput(args, scopeArgs.value, testExecOpts),
+  );
   if (!result.ok) {
     io.writeStderr(`Error [${result.error.code}]: ${result.error.message}\n`);
     return EXIT_OPERATIONAL_ERROR;
@@ -100,7 +127,7 @@ export function registerVerifyCommand(
   io: CliIo,
   setExitCode: (code: number) => void,
 ): void {
-  program
+  const verifyCmd = program
     .command("verify")
     .description("Run multi-evidence verification gates (typecheck, public API, architecture fitness, and project tests).")
     .argument("<workspace>", "Path to target workspace")
@@ -124,8 +151,11 @@ export function registerVerifyCommand(
       "Workspace-relative Public API entry file (repeatable; requires --public-api-mode explicit-entries)",
       (value: string, previous: readonly string[] | undefined) => [...(previous ?? []), value],
     )
-    .option("--json", "Output JSON report")
-    .action(async (workspace: string, options: RawVerifyOptions) => {
+    .option("--json", "Output JSON report");
+
+  attachCliTestExecutionOptions(verifyCmd, { includeAlternativeVerification: false }).action(
+    async (workspace: string, options: RawVerifyOptions) => {
       setExitCode(await handleVerify(app, io, workspace, options));
-    });
+    },
+  );
 }

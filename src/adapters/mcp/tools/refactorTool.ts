@@ -13,7 +13,7 @@ import {
   formatUnexpectedToolError,
   formatValidationError,
 } from "../responseFormatter.js";
-import { buildPublicApiScopeInput } from "../schemas/common.js";
+import { buildPublicApiScopeInput, buildTestExecutionInput } from "../schemas/common.js";
 import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas/index.js";
 import type { ApplySafeRefactorArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
@@ -83,6 +83,9 @@ function buildStepInput(
   const executionAuthorization = buildMcpExecutionAuthorization({
     allowProjectTests: args.allowProjectTestExecution === true,
     allowLocalToolchain: args.allowLocalToolchainExecution === true,
+    allowCandidateBuild: args.allowCandidateBuildExecution === true,
+    allowManagedService: args.allowManagedServiceExecution === true,
+    ...(args.passEnv !== undefined ? { passEnvKeys: args.passEnv } : {}),
     toolName: "apply_safe_refactor_step",
     ...(args.testExecutionReason !== undefined ? { testReason: args.testExecutionReason } : {}),
   });
@@ -98,6 +101,7 @@ function buildStepInput(
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...buildPublicApiScopeInput(args),
+    ...buildTestExecutionInput(args),
     ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };

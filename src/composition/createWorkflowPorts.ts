@@ -22,6 +22,10 @@ import type { FsBoundaryError } from "../platform/fs/workspaceBoundary.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import { err } from "../shared/result.js";
 import type { Result } from "../shared/result.js";
+import {
+  createCandidateServicePortBindings,
+  readHostPassEnvValuesForRedaction,
+} from "./createCandidateServicePort.js";
 import type { PatchFingerprintPort } from "../workflows/patch-fingerprint/index.js";
 import type { PatchFingerprintError } from "../workflows/patch-fingerprint/index.js";
 import type { AnalyzeWorkspacePorts } from "../workflows/analyze-workspace/index.js";
@@ -200,11 +204,8 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     inspectWorkspace({ ...req, projectDetectors: req.projectDetectors ?? projectDetectors });
   const openSession = createRegistrySessionOpener(registry);
   const langAccessors = createLanguagePortAccessors(registry);
-  const processRunner = DEFAULT_PROCESS_RUNNER;
-  const gitEvolution = createGitEvolutionPort();
-  const sarifIngestion = { ingestSarifFiles };
-  const cacheOpt =
-    analysisSnapshotCache !== undefined ? { analysisSnapshotCache } : {};
+  const candidateServiceBindings = createCandidateServicePortBindings();
+  const cacheOpt = analysisSnapshotCache !== undefined ? { analysisSnapshotCache } : {};
   const sharedReadPorts = {
     inspectWorkspace: inspectWs,
     openAnalysisSession: openSession,
@@ -224,8 +225,8 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       ...sharedReadPorts,
       ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
-      gitEvolution,
-      sarifIngestion,
+      gitEvolution: createGitEvolutionPort(),
+      sarifIngestion: { ingestSarifFiles },
       getDeadCodeProvider: langAccessors.getDeadCodeProvider,
     },
     inspectSymbolsPorts: sharedReadPorts,
@@ -233,15 +234,16 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       ...sharedReadPorts,
       ...cacheOpt,
       discoverContracts: discoverWorkspaceContracts,
-      gitEvolution,
-      sarifIngestion,
+      gitEvolution: createGitEvolutionPort(),
+      sarifIngestion: { ingestSarifFiles },
     },
     verifyPorts: {
       ...sharedReadPorts,
       runVerificationPipeline,
       getLanguageCapabilities: langAccessors.getLanguageCapabilities,
       getVerificationProvider: langAccessors.getVerificationProvider,
-      processRunner,
+      processRunner: DEFAULT_PROCESS_RUNNER,
+      ...candidateServiceBindings,
     },
     safeRefactorPorts: {
       ...sharedReadPorts,
@@ -253,7 +255,9 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       sandboxManager,
       runVerificationPipeline,
       evidenceStore,
-      processRunner,
+      processRunner: DEFAULT_PROCESS_RUNNER,
+      ...candidateServiceBindings,
+      readPassEnvValuesForRedaction: readHostPassEnvValuesForRedaction,
     },
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
     rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },

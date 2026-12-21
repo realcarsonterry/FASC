@@ -16,6 +16,12 @@ import {
 } from "./refactorArgs.js";
 import type { RawRefactorMoveOptions, RawRefactorRenameOptions } from "./refactorArgs.js";
 import { formatSafeRefactorOutcomeText } from "./refactorFormatter.js";
+import {
+  attachCliTestExecutionOptions,
+  parseCliTestExecutionOptions,
+  toWorkflowTestExecutionFields,
+} from "./testExecutionOptions.js";
+import type { RawCliTestExecutionOptions } from "./testExecutionOptions.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 
@@ -57,35 +63,24 @@ interface CommonParsedRefactorArgs {
   readonly json: boolean;
 }
 
-async function runSafeRefactorStep(
-  app: CliApplication,
-  io: CliIo,
-  commonArgs: CommonParsedRefactorArgs,
-  transform: SafeRefactorTransformRequest,
-): Promise<number> {
-  const approvals = parseApprovals(commonArgs.approveUnknown, io);
-  if (approvals === null) {
-    return EXIT_USAGE_ERROR;
-  }
-
-  const scopeArgs = parsePublicApiScopeArgs({
-    ...(commonArgs.publicApiMode !== undefined ? { mode: commonArgs.publicApiMode } : {}),
-    ...(commonArgs.entryFiles !== undefined && commonArgs.entryFiles.length > 0
-      ? { entryFiles: commonArgs.entryFiles }
-      : {}),
-  });
-  if (!scopeArgs.ok) {
-    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${scopeArgs.message}\n`);
-    return EXIT_USAGE_ERROR;
-  }
-
+function buildSafeRefactorStepInput(params: {
+  readonly commonArgs: CommonParsedRefactorArgs;
+  readonly transform: SafeRefactorTransformRequest;
+  readonly approvals: readonly import("../../workflows/execute-safe-step/index.js").UnknownApprovalRecord[];
+  readonly scopeArgs: import("../contracts/public.js").PublicApiScopeArgs;
+  readonly testExecOpts: import("./testExecutionOptions.js").ParsedCliTestExecutionOptions;
+}): ExecuteSafeRefactorStepInput {
+  const { commonArgs, transform, approvals, scopeArgs, testExecOpts } = params;
   const dependencyStrategy = buildCliDependencyStrategy(commonArgs);
   const executionAuthorization = buildExecutionAuthorizationFromFlags({
     allowProjectTests: commonArgs.allowExec,
     allowLocalToolchain: commonArgs.allowLocalToolchain,
+    allowCandidateBuild: testExecOpts.allowBuild,
+    allowManagedService: testExecOpts.allowManagedService,
+    passEnvKeys: testExecOpts.passEnv,
     grantedByPrefix: "cli",
   });
-  const input: ExecuteSafeRefactorStepInput = {
+  return {
     targetPath: commonArgs.workspace,
     transform,
     dryRun: commonArgs.dryRun,
@@ -98,16 +93,47 @@ async function runSafeRefactorStep(
       ? { commitMessage: commonArgs.commitMessage }
       : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
-    ...(scopeArgs.value.entryFiles !== undefined
-      ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
-      : {}),
-    ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
+    ...(scopeArgs.entryFiles !== undefined ? { publicApiEntryFiles: scopeArgs.entryFiles } : {}),
+    ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
     ...(commonArgs.typecheckEngine !== undefined
       ? { typecheckEngine: commonArgs.typecheckEngine }
       : {}),
+    ...toWorkflowTestExecutionFields(testExecOpts),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
+}
 
+async function runSafeRefactorStep(
+  app: CliApplication,
+  io: CliIo,
+  commonArgs: CommonParsedRefactorArgs,
+  rawTestExec: RawCliTestExecutionOptions,
+  transform: SafeRefactorTransformRequest,
+): Promise<number> {
+  const approvals = parseApprovals(commonArgs.approveUnknown, io);
+  if (approvals === null) return EXIT_USAGE_ERROR;
+
+  const scopeArgs = parsePublicApiScopeArgs({
+    ...(commonArgs.publicApiMode !== undefined ? { mode: commonArgs.publicApiMode } : {}),
+    ...(commonArgs.entryFiles !== undefined && commonArgs.entryFiles.length > 0
+      ? { entryFiles: commonArgs.entryFiles }
+      : {}),
+  });
+  if (!scopeArgs.ok) {
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${scopeArgs.message}\n`);
+    return EXIT_USAGE_ERROR;
+  }
+
+  const testExecOpts = parseCliTestExecutionOptions(rawTestExec, commonArgs.publicApiMode, io);
+  if (testExecOpts === null) return EXIT_USAGE_ERROR;
+
+  const input = buildSafeRefactorStepInput({
+    commonArgs,
+    transform,
+    approvals,
+    scopeArgs: scopeArgs.value,
+    testExecOpts,
+  });
   const outcome = await app.executeSafeRefactorStep(input);
   io.writeStdout(commonArgs.json ? formatJson(outcome) : formatSafeRefactorOutcomeText(outcome));
   return mapOutcomeExitCode(outcome);
@@ -123,7 +149,7 @@ async function handleRefactorMove(
   if (args === null) {
     return EXIT_USAGE_ERROR;
   }
-  return runSafeRefactorStep(app, io, args, {
+  return runSafeRefactorStep(app, io, args, rawOptions, {
     kind: "moveSymbol",
     symbolId: args.symbol,
     targetFile: args.to,
@@ -141,7 +167,7 @@ async function handleRefactorRename(
   if (args === null) {
     return EXIT_USAGE_ERROR;
   }
-  return runSafeRefactorStep(app, io, args, {
+  return runSafeRefactorStep(app, io, args, rawOptions, {
     kind: "renameSymbol",
     symbolId: args.symbol,
     newName: args.newName,
@@ -149,7 +175,7 @@ async function handleRefactorRename(
 }
 
 function attachSharedRefactorOptions(command: Command): Command {
-  return command
+  command
     .argument("<workspace>", "Path to target TypeScript workspace")
     .requiredOption("--symbol <symbolId>", "Stable SymbolId to refactor")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
@@ -198,6 +224,7 @@ function attachSharedRefactorOptions(command: Command): Command {
       collectEntryFiles,
     )
     .option("--json", "Output JSON outcome");
+  return attachCliTestExecutionOptions(command, { includeAlternativeVerification: true });
 }
 
 export function registerRefactorCommand(
