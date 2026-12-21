@@ -29,8 +29,12 @@ const sarifOptionSchema = z
   .max(20)
   .optional();
 
+const TYPECHECK_ENGINES = ["builtin", "local"] as const;
+
 export const verifyCommandArgsSchema = workspaceCommandArgsSchema.extend({
   allowExec: z.boolean().default(false),
+  allowLocalToolchain: z.boolean().default(false),
+  typecheckEngine: z.enum(TYPECHECK_ENGINES).optional(),
   publicApiMode: z.string().trim().min(1).optional(),
   entryFiles: z.array(z.string().trim().min(1)).optional(),
 });
@@ -109,6 +113,8 @@ const sharedRefactorCommandArgsSchema = workspaceCommandArgsSchema.extend({
   symbol: z.string().trim().min(1, "SymbolId (--symbol) must be a non-empty string."),
   dryRun: z.boolean().default(false),
   allowExec: z.boolean().default(false),
+  allowLocalToolchain: z.boolean().default(false),
+  typecheckEngine: z.enum(TYPECHECK_ENGINES).optional(),
   dependencyStrategy: z.enum(DEPENDENCY_STRATEGY_KINDS).default("none"),
   packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
   allowInstall: z.boolean().default(false),

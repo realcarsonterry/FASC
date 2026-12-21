@@ -34,6 +34,7 @@ export interface VerifyWorkspaceInput {
   readonly publicApiScope?: ApiScopeRequest;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly authorization?: ExecutionAuthorization;
+  readonly typecheckEngine?: "builtin" | "local";
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }

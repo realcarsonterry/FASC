@@ -213,6 +213,7 @@ async function runMainWorkspaceInspection(
       ...(input.executionAuthorization !== undefined
         ? { executionAuthorization: input.executionAuthorization }
         : {}),
+      ...(input.typecheckEngine !== undefined ? { typecheckEngine: input.typecheckEngine } : {}),
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
     },
     cleanupDiagnostics,

@@ -102,6 +102,7 @@ export interface ExecuteSafeRefactorStepInput {
   /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
+  readonly typecheckEngine?: "builtin" | "local";
   readonly commitMessage?: string;
   readonly authorName?: string;
   readonly authorEmail?: string;

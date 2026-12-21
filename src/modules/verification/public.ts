@@ -5,6 +5,7 @@ export {
 export {
   aggregateVerificationDecision,
   isExecutableConfigAuthorized,
+  isLocalToolchainAuthorized,
   isValidExecutionAuthorization,
 } from "./domain/aggregateDecision.js";
 export { evaluateArchitectureFitnessDiff } from "./domain/architectureFitnessDiff.js";
@@ -19,7 +20,8 @@ export type {
   ResolvePolicyOptions,
 } from "./domain/capabilityPolicy.js";
 export { diffPublicApiSnapshots } from "./domain/publicApiDiff.js";
-export { diffTypeDiagnostics } from "./domain/typeCheckDiff.js";
+export { checkTypeCheckComparability, diffTypeDiagnostics } from "./domain/typeCheckDiff.js";
+export type { TypeCheckComparabilityResult } from "./domain/typeCheckDiff.js";
 export {
   DEFAULT_ARCHITECTURE_FITNESS_POLICY,
   DEFAULT_EXTERNAL_CHECKS_POLICY,
@@ -62,6 +64,8 @@ export type {
   VerificationDecision,
   VerificationDependencyCycle,
   VerificationDiagnosticCategory,
+  VerificationDiagnosticToolchainSource,
+  VerificationDiagnosticsComparability,
   VerificationDiagnosticsSnapshot,
   VerificationDiagnosticsSummary,
   VerificationEscapeHatchFinding,

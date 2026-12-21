@@ -23,6 +23,7 @@ import { buildPublicApiScopeInput } from "../schemas/common.js";
 import { applyVerifiedPatchArgsSchema, applyVerifiedPatchWireSchema } from "../schemas/index.js";
 import type { ApplyVerifiedPatchArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
+import { buildMcpExecutionAuthorization } from "./mcpExecutionAuth.js";
 
 type DependencyStrategyInput = NonNullable<ExecuteSafeRefactorStepInput["dependencyStrategy"]>;
 
@@ -97,6 +98,12 @@ function buildStepInput(
   const policy = mapPolicy(args.policy);
   const approvals = mapApprovals(args.approvedUnknowns);
   const dependencyStrategy = mapDependencyStrategy(args.dependencyStrategy);
+  const executionAuthorization = buildMcpExecutionAuthorization({
+    allowProjectTests: args.allowProjectTestExecution === true,
+    allowLocalToolchain: args.allowLocalToolchainExecution === true,
+    toolName: "apply_verified_patch",
+    ...(args.testExecutionReason !== undefined ? { testReason: args.testExecutionReason } : {}),
+  });
 
   return {
     targetPath: args.workspacePath,
@@ -116,18 +123,8 @@ function buildStepInput(
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...buildPublicApiScopeInput(args),
-    ...(args.allowProjectTestExecution === true
-      ? {
-          executionAuthorization: {
-            granted: true as const,
-            scope: "project_test_execution" as const,
-            grantedBy: "mcp:apply_verified_patch",
-            reason:
-              args.testExecutionReason ??
-              "Explicitly authorized via MCP allowProjectTestExecution=true.",
-          },
-        }
-      : {}),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
 

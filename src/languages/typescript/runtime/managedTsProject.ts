@@ -59,6 +59,7 @@ export interface ManagedTsProject {
   getPreEmitDiagnostics(): readonly Diagnostic[];
   getTypeScriptVersion(): string;
   getCompilerOptionsFingerprint(): CompilerOptionsFingerprint;
+  getDependencyContextHash(): string;
   getModuleResolutionConfig(): TsModuleResolutionConfig;
   sanitizeText(text: string): string;
   isDisposed(): boolean;
@@ -99,6 +100,31 @@ function classifyInitError(error: unknown): TsProjectError {
     return { code: "TSCONFIG_INVALID", message: "Failed to parse or load tsconfig file." };
   }
   return { code: "TS_PROJECT_INIT_FAILED", message: "Failed to initialize TypeScript project." };
+}
+
+function hasReadableNodeModulesDir(dirAbs: string): boolean {
+  const candidate = path.join(dirAbs, "node_modules");
+  try {
+    if (!fs.statSync(candidate).isDirectory()) {
+      return false;
+    }
+    fs.accessSync(candidate, fs.constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function computeTsDependencyContextHash(
+  workspaceRootAbs: string,
+  tsconfigDirAbs: string,
+  readonlyLookupRoots: readonly string[],
+): string {
+  const hasDeps =
+    readonlyLookupRoots.length > 0 ||
+    hasReadableNodeModulesDir(tsconfigDirAbs) ||
+    hasReadableNodeModulesDir(workspaceRootAbs);
+  return hasDeps ? "node_deps:available" : "node_deps:none";
 }
 
 function resolveTsConfigLocation(
@@ -146,6 +172,7 @@ class ControlledTsProject implements ManagedTsProject {
   private cachedFiles: readonly ManagedWorkspaceSourceFile[];
   private fileByWorkspacePath: ReadonlyMap<WorkspacePath, SourceFile>;
   private readonly compilerOptionsFingerprint: CompilerOptionsFingerprint;
+  private readonly dependencyContextHash: string;
   private readonly moduleResolutionConfig: TsModuleResolutionConfig;
   private readonly redactedDependencyRoots: readonly string[];
   private disposed = false;
@@ -167,6 +194,11 @@ class ControlledTsProject implements ManagedTsProject {
     );
     const compilerOptions = project.getCompilerOptions();
     this.compilerOptionsFingerprint = computeCompilerOptionsFingerprint(compilerOptions);
+    this.dependencyContextHash = computeTsDependencyContextHash(
+      boundary.canonicalRoot,
+      path.dirname(tsconfigAbsolutePath),
+      redactedDependencyRoots,
+    );
     this.moduleResolutionConfig = extractModuleResolutionConfig(
       compilerOptions,
       path.dirname(tsconfigAbsolutePath),
@@ -224,6 +256,11 @@ class ControlledTsProject implements ManagedTsProject {
   getCompilerOptionsFingerprint(): CompilerOptionsFingerprint {
     this.assertActiveProject();
     return this.compilerOptionsFingerprint;
+  }
+
+  getDependencyContextHash(): string {
+    this.assertActiveProject();
+    return this.dependencyContextHash;
   }
 
   getModuleResolutionConfig(): TsModuleResolutionConfig {

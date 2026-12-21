@@ -17,6 +17,7 @@ import { buildPublicApiScopeInput } from "../schemas/common.js";
 import { applySafeRefactorArgsSchema, applySafeRefactorWireSchema } from "../schemas/index.js";
 import type { ApplySafeRefactorArgs } from "../schemas/index.js";
 import type { McpToolContext } from "../types.js";
+import { buildMcpExecutionAuthorization } from "./mcpExecutionAuth.js";
 
 function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransformRequest {
   if (args.operation === "moveSymbol") {
@@ -79,6 +80,12 @@ function buildStepInput(
 ): ExecuteSafeRefactorStepInput {
   const approvals = mapApprovals(args.approvedUnknowns);
   const dependencyStrategy = mapDependencyStrategy(args.dependencyStrategy);
+  const executionAuthorization = buildMcpExecutionAuthorization({
+    allowProjectTests: args.allowProjectTestExecution === true,
+    allowLocalToolchain: args.allowLocalToolchainExecution === true,
+    toolName: "apply_safe_refactor_step",
+    ...(args.testExecutionReason !== undefined ? { testReason: args.testExecutionReason } : {}),
+  });
   return {
     targetPath: args.workspacePath,
     transform: buildTransformRequest(args),
@@ -91,18 +98,8 @@ function buildStepInput(
     ...(approvals !== undefined ? { approvals } : {}),
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...buildPublicApiScopeInput(args),
-    ...(args.allowProjectTestExecution === true
-      ? {
-          executionAuthorization: {
-            granted: true as const,
-            scope: "project_test_execution" as const,
-            grantedBy: "mcp:apply_safe_refactor_step",
-            reason:
-              args.testExecutionReason ??
-              "Explicitly authorized via MCP allowProjectTestExecution=true.",
-          },
-        }
-      : {}),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
+    ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
 

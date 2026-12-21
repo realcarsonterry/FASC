@@ -15,32 +15,47 @@ const ALL_GATE_IDS: readonly VerificationGateId[] = [
   "project_tests",
 ];
 
+function collectAuthorizationScopes(
+  authorization: ExecutionAuthorization | undefined,
+): readonly string[] {
+  if (
+    authorization === undefined ||
+    authorization.granted !== true ||
+    authorization.grantedBy.trim().length === 0
+  ) {
+    return [];
+  }
+  return authorization.additionalScopes !== undefined
+    ? [authorization.scope, ...authorization.additionalScopes]
+    : [authorization.scope];
+}
+
 export function isValidExecutionAuthorization(
   authorization: ExecutionAuthorization | undefined,
 ): authorization is ExecutionAuthorization {
-  return (
-    authorization !== undefined &&
-    authorization.granted === true &&
-    (authorization.scope === "project_test_execution" ||
-      authorization.scope === "project_test_and_executable_config") &&
-    authorization.grantedBy.trim().length > 0
+  const scopes = collectAuthorizationScopes(authorization);
+  return scopes.some(
+    (scope) => scope === "project_test_execution" || scope === "project_test_and_executable_config",
   );
+}
+
+export function isLocalToolchainAuthorized(
+  authorization: ExecutionAuthorization | undefined,
+): boolean {
+  const scopes = collectAuthorizationScopes(authorization);
+  return scopes.includes("local_toolchain_execution");
 }
 
 export function isExecutableConfigAuthorized(
   authorization: ExecutionAuthorization | undefined,
   toolId: string,
 ): boolean {
+  const scopes = collectAuthorizationScopes(authorization);
   if (
-    authorization === undefined ||
-    authorization.granted !== true ||
-    authorization.grantedBy.trim().length === 0
-  ) {
-    return false;
-  }
-  if (
-    authorization.scope !== "executable_config_execution" &&
-    authorization.scope !== "project_test_and_executable_config"
+    !scopes.some(
+      (scope) =>
+        scope === "executable_config_execution" || scope === "project_test_and_executable_config",
+    )
   ) {
     return false;
   }
@@ -48,7 +63,7 @@ export function isExecutableConfigAuthorized(
   if (normalizedToolId.length === 0) {
     return false;
   }
-  if (authorization.allowedExecutableConfigTools === undefined) {
+  if (authorization?.allowedExecutableConfigTools === undefined) {
     return true;
   }
   return authorization.allowedExecutableConfigTools.some(

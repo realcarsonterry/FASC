@@ -18,6 +18,7 @@ import type {
   TsExternalLintCheckOptions,
   TsExternalProcessRunner,
 } from "./verification/tsExternalLintCheck.js";
+import type { TsLocalCompilerProcessRunner } from "./verification/tsLocalCompiler.js";
 import { createTypeScriptVerificationSupport } from "./verification/tsVerificationSupport.js";
 import type {
   NpmCommandSpec,
@@ -146,5 +147,6 @@ export type {
   TsDepcruiseCheckOptions,
   TsExternalLintCheckOptions,
   TsExternalProcessRunner,
+  TsLocalCompilerProcessRunner,
   TypeScriptVerificationSupportOptions,
 };

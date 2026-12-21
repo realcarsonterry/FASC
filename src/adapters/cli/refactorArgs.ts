@@ -15,6 +15,8 @@ export interface RawSharedRefactorOptions {
   readonly tsconfig?: unknown;
   readonly dryRun?: unknown;
   readonly allowExec?: unknown;
+  readonly allowLocalToolchain?: unknown;
+  readonly typecheckEngine?: unknown;
   readonly dependencyStrategy?: unknown;
   readonly packageManager?: unknown;
   readonly allowInstall?: unknown;
@@ -91,6 +93,8 @@ function buildSharedRawPayload(rawWorkspace: unknown, rawOptions: RawSharedRefac
     tsconfig: rawOptions.tsconfig,
     dryRun: Boolean(rawOptions.dryRun),
     allowExec: Boolean(rawOptions.allowExec),
+    allowLocalToolchain: Boolean(rawOptions.allowLocalToolchain),
+    typecheckEngine: rawOptions.typecheckEngine,
     dependencyStrategy: rawOptions.dependencyStrategy ?? "none",
     packageManager: rawOptions.packageManager,
     allowInstall: Boolean(rawOptions.allowInstall),

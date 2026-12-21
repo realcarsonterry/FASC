@@ -3,17 +3,18 @@ import path from "node:path";
 import { createWorkspaceBoundary } from "../../../platform/fs/workspaceBoundary.js";
 import { createLanguageId } from "../../../shared/languageId.js";
 import type { LanguageId } from "../../../shared/languageId.js";
-import { err } from "../../../shared/result.js";
-import type { Result } from "../../../shared/result.js";
 import type {
-  LanguagePortError,
   ProjectTestCommandResolution,
   ProjectUnitDescriptor,
   ResolveTestCommandInput,
   RuntimeToolchainAvailability,
-  UnifiedDiagnosticsSnapshot,
   VerificationProviderPort,
 } from "../../contracts/public.js";
+import {
+  inspectLocalTypeScriptCompilerStatic,
+  runLocalTypeScriptDiagnostics,
+} from "./tsLocalCompiler.js";
+import type { TsLocalCompilerProcessRunner } from "./tsLocalCompiler.js";
 
 const DEFAULT_NPM_TEST_PLACEHOLDER = /^echo\s+["']Error:\s*no test specified["']\s*&&\s*exit\s+1$/i;
 const MAX_STORED_SCRIPT_CHARS = 512;
@@ -26,6 +27,7 @@ export interface NpmCommandSpec {
 
 export interface TypeScriptVerificationSupportOptions {
   readonly resolveNpmCommand?: () => NpmCommandSpec | null;
+  readonly localCompilerRunner?: TsLocalCompilerProcessRunner;
 }
 
 function initLanguageId(): LanguageId {
@@ -240,17 +242,6 @@ async function probeTypeScriptToolchain(
   };
 }
 
-async function collectTypeScriptDiagnosticsPlaceholder(): Promise<
-  Result<UnifiedDiagnosticsSnapshot, LanguagePortError>
-> {
-  return err({
-    code: "TOOLCHAIN_UNAVAILABLE",
-    languageId: TS_LANGUAGE_ID,
-    message:
-      "TypeScript diagnostics are collected through builtin_session rather than external toolchain execution.",
-  });
-}
-
 function describeTypeScriptLockBehaviorRequirement(projectUnit: ProjectUnitDescriptor): string {
   const manifest = projectUnit.manifestPath ?? "package.json";
   return `Mode 'lock_behavior' requires an executable ${manifest}#scripts.test script; configure scripts.test before locking behavior.`;
@@ -260,12 +251,14 @@ export function createTypeScriptVerificationSupport(
   options?: TypeScriptVerificationSupportOptions,
 ): VerificationProviderPort {
   const resolveNpm = options?.resolveNpmCommand ?? (() => resolveDefaultNpmCommand());
+  const localRunner = options?.localCompilerRunner;
   return {
     languageId: TS_LANGUAGE_ID,
     typecheckTier: "tier0_static",
     projectTestsTier: "tier1_exec",
     probeToolchain: () => probeTypeScriptToolchain(resolveNpm),
-    collectTypeDiagnostics: () => collectTypeScriptDiagnosticsPlaceholder(),
+    inspectLocalToolchainStatic: (input) => inspectLocalTypeScriptCompilerStatic(input),
+    collectTypeDiagnostics: (input) => runLocalTypeScriptDiagnostics(input, localRunner),
     resolveTestCommand: (input) => resolveTypeScriptTestCommand(input, resolveNpm),
     describeLockBehaviorTestRequirement: (projectUnit) =>
       describeTypeScriptLockBehaviorRequirement(projectUnit),

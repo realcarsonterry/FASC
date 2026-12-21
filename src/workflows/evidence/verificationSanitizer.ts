@@ -32,8 +32,20 @@ function sanitizeTypeCheckDetails(
       message: sanitizeTextForEvidence(diag.message, context),
       file: diag.file,
       position: diag.position,
+      ...(diag.source !== undefined ? { source: diag.source } : {}),
     })),
     baselineDisclosed: details.baselineDisclosed,
+    ...(details.toolchainSource !== undefined ? { toolchainSource: details.toolchainSource } : {}),
+    ...(details.analyzerName !== undefined ? { analyzerName: details.analyzerName } : {}),
+    ...(details.analyzerVersion !== undefined ? { analyzerVersion: details.analyzerVersion } : {}),
+    ...(details.incomparableDetail !== undefined
+      ? {
+          incomparableDetail:
+            details.incomparableDetail !== null
+              ? sanitizeTextForEvidence(details.incomparableDetail, context)
+              : null,
+        }
+      : {}),
   };
 }
 

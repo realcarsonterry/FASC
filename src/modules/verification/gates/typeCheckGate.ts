@@ -1,9 +1,10 @@
-import { diffTypeDiagnostics } from "../domain/typeCheckDiff.js";
+import { checkTypeCheckComparability, diffTypeDiagnostics } from "../domain/typeCheckDiff.js";
 import type {
   GateReasonCode,
   GateStatus,
   TypeCheckDiffResult,
   TypeCheckGateDetails,
+  VerificationDiagnosticToolchainSource,
   VerificationDiagnosticsSnapshot,
   VerificationGateReport,
   VerificationPolicy,
@@ -15,13 +16,33 @@ export interface TypeCheckGateInput {
   readonly policy: VerificationPolicy["typecheck"];
 }
 
+function resolveToolchainSource(
+  snapshot: VerificationDiagnosticsSnapshot,
+): VerificationDiagnosticToolchainSource {
+  if (snapshot.comparability !== undefined) {
+    return snapshot.comparability.toolchainSource;
+  }
+  return snapshot.analyzer.name === "typescript" ? "builtin" : "external_toolchain";
+}
+
 function buildUnavailableReport(
   mode: "diff" | "standalone",
   error: GateProviderError,
   side: "Baseline" | "Candidate",
   durationMs: number,
 ): VerificationGateReport {
+  const isAuthRequired = error.code === "EXECUTION_AUTHORIZATION_REQUIRED";
   const isToolMissing = error.code === "TOOL_NOT_AVAILABLE" || error.code === "TOOLCHAIN_UNAVAILABLE";
+  const status: GateStatus = isAuthRequired
+    ? "needs_approval"
+    : isToolMissing
+      ? "skipped"
+      : "inconclusive";
+  const reasonCode: GateReasonCode = isAuthRequired
+    ? "EXECUTION_AUTHORIZATION_REQUIRED"
+    : isToolMissing
+      ? "TOOL_NOT_AVAILABLE"
+      : "DIAGNOSTICS_UNAVAILABLE";
   const details: TypeCheckGateDetails = {
     kind: "typecheck",
     mode,
@@ -32,14 +53,50 @@ function buildUnavailableReport(
     resolvedErrorCount: 0,
     newErrors: [],
     baselineDisclosed: false,
+    incomparableDetail: null,
   };
   return {
     gateId: "typecheck",
-    status: isToolMissing ? "skipped" : "inconclusive",
-    reasonCode: isToolMissing ? "TOOL_NOT_AVAILABLE" : "DIAGNOSTICS_UNAVAILABLE",
-    summary: `${side} type check diagnostics unavailable [${error.code}]: ${error.message}`,
+    status,
+    reasonCode,
+    summary: isAuthRequired
+      ? `${side} local toolchain type check requires explicit execution authorization [${error.code}]: ${error.message}`
+      : `${side} type check diagnostics unavailable [${error.code}]: ${error.message}`,
     durationMs,
     warnings: [],
+    details,
+  };
+}
+
+function buildIncomparableReport(
+  baseline: VerificationDiagnosticsSnapshot,
+  candidate: VerificationDiagnosticsSnapshot,
+  detail: string,
+  durationMs: number,
+): VerificationGateReport {
+  const source = resolveToolchainSource(candidate);
+  const details: TypeCheckGateDetails = {
+    kind: "typecheck",
+    mode: "diff",
+    baselineErrorCount: baseline.summary.errorCount,
+    candidateErrorCount: candidate.summary.errorCount,
+    preExistingErrorCount: 0,
+    newErrorCount: 0,
+    resolvedErrorCount: 0,
+    newErrors: [],
+    baselineDisclosed: false,
+    toolchainSource: source,
+    analyzerName: candidate.analyzer.name,
+    analyzerVersion: candidate.analyzer.version,
+    incomparableDetail: detail,
+  };
+  return {
+    gateId: "typecheck",
+    status: "inconclusive",
+    reasonCode: "TOOLCHAIN_INCOMPARABLE",
+    summary: detail,
+    durationMs,
+    warnings: [detail],
     details,
   };
 }
@@ -52,8 +109,13 @@ interface TypeCheckOutcome {
   readonly baselineDisclosed: boolean;
 }
 
-function formatCheckLabel(analyzerName: string): string {
-  return analyzerName.trim().length > 0 ? `Type check (${analyzerName})` : "Type check";
+function formatCheckLabel(
+  analyzerName: string,
+  source: VerificationDiagnosticToolchainSource,
+): string {
+  return analyzerName.trim().length > 0
+    ? `Type check (${analyzerName}, ${source})`
+    : `Type check (${source})`;
 }
 
 function evaluateStandaloneOutcome(
@@ -150,8 +212,21 @@ export async function runTypeCheckGate(
     return buildUnavailableReport(mode, candidateResult.error, "Candidate", Date.now() - startedAt);
   }
 
+  if (baselineSnapshot !== undefined) {
+    const comparability = checkTypeCheckComparability(baselineSnapshot, candidateResult.value);
+    if (!comparability.comparable) {
+      return buildIncomparableReport(
+        baselineSnapshot,
+        candidateResult.value,
+        comparability.detail ?? "Baseline and candidate type check snapshots are not comparable.",
+        Date.now() - startedAt,
+      );
+    }
+  }
+
   const diff = diffTypeDiagnostics(candidateResult.value, baselineSnapshot);
-  const label = formatCheckLabel(candidateResult.value.analyzer.name);
+  const toolchainSource = resolveToolchainSource(candidateResult.value);
+  const label = formatCheckLabel(candidateResult.value.analyzer.name, toolchainSource);
   const outcome = evaluateDiffOutcome(diff, input.policy, label);
 
   const details: TypeCheckGateDetails = {
@@ -164,6 +239,10 @@ export async function runTypeCheckGate(
     resolvedErrorCount: diff.resolvedErrors.length,
     newErrors: diff.newErrors,
     baselineDisclosed: outcome.baselineDisclosed,
+    toolchainSource,
+    analyzerName: candidateResult.value.analyzer.name,
+    analyzerVersion: candidateResult.value.analyzer.version,
+    incomparableDetail: null,
   };
 
   return {

@@ -1,4 +1,5 @@
 import type { SafeRefactorOutcome } from "../../workflows/execute-safe-step/index.js";
+import { appendTypeCheckGateDetailLines } from "./typecheckFormatHelper.js";
 
 function appendGateLines(outcome: SafeRefactorOutcome, lines: string[]): void {
   if (!("gateReport" in outcome) || outcome.gateReport === null) {
@@ -10,6 +11,7 @@ function appendGateLines(outcome: SafeRefactorOutcome, lines: string[]): void {
     lines.push(
       `  - ${gate.gateId}: [${gate.status.toUpperCase()}] (${gate.reasonCode}) ${gate.summary}`,
     );
+    appendTypeCheckGateDetailLines(gate, lines, "    ");
   }
 }
 

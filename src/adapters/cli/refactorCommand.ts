@@ -5,6 +5,7 @@ import type {
   SafeRefactorTransformRequest,
 } from "../../workflows/execute-safe-step/index.js";
 import { parsePublicApiScopeArgs } from "../contracts/public.js";
+import { buildExecutionAuthorizationFromFlags } from "./executionAuthHelper.js";
 import { formatJson } from "./formatters.js";
 import { registerPatchSubcommand } from "./patchCommand.js";
 import {
@@ -42,6 +43,8 @@ interface CommonParsedRefactorArgs {
   readonly tsconfig?: string | undefined;
   readonly dryRun: boolean;
   readonly allowExec: boolean;
+  readonly allowLocalToolchain: boolean;
+  readonly typecheckEngine?: "builtin" | "local" | undefined;
   readonly dependencyStrategy: "none" | "node-path-readonly" | "explicit-install";
   readonly packageManager?: "npm" | "pnpm" | "yarn" | undefined;
   readonly allowInstall: boolean;
@@ -77,6 +80,11 @@ async function runSafeRefactorStep(
   }
 
   const dependencyStrategy = buildCliDependencyStrategy(commonArgs);
+  const executionAuthorization = buildExecutionAuthorizationFromFlags({
+    allowProjectTests: commonArgs.allowExec,
+    allowLocalToolchain: commonArgs.allowLocalToolchain,
+    grantedByPrefix: "cli",
+  });
   const input: ExecuteSafeRefactorStepInput = {
     targetPath: commonArgs.workspace,
     transform,
@@ -94,16 +102,10 @@ async function runSafeRefactorStep(
       ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
       : {}),
     ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
-    ...(commonArgs.allowExec
-      ? {
-          executionAuthorization: {
-            granted: true as const,
-            scope: "project_test_execution" as const,
-            grantedBy: "cli:--allow-exec",
-            reason: "Explicitly authorized via CLI --allow-exec flag.",
-          },
-        }
+    ...(commonArgs.typecheckEngine !== undefined
+      ? { typecheckEngine: commonArgs.typecheckEngine }
       : {}),
+    ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 
   const outcome = await app.executeSafeRefactorStep(input);
@@ -153,6 +155,14 @@ function attachSharedRefactorOptions(command: Command): Command {
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--dry-run", "Preview plan and blocking unknown checks without writing files or touching Git")
     .option("--allow-exec", "Explicitly authorize executing the workspace package.json test script")
+    .option(
+      "--allow-local-toolchain",
+      "Explicitly authorize executing the target project's local compiler (independent of --allow-exec)",
+    )
+    .option(
+      "--typecheck-engine <engine>",
+      "TypeScript check engine: builtin (default, Tier 0) or local (requires --allow-local-toolchain)",
+    )
     .option(
       "--dependency-strategy <strategy>",
       "Worktree dependency strategy: none (default), node-path-readonly, or explicit-install",

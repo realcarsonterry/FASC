@@ -1,6 +1,8 @@
 import type {
   ApiCoverage,
   ApiScopeMode,
+  DiagnosticToolchainSource,
+  DiagnosticsComparabilityContext,
   PublicExportIdentity,
   UnifiedAnalyzerConfigFingerprint,
   UnifiedAnalyzerInfo,
@@ -80,7 +82,8 @@ export type VerificationDecision =
 
 export type GateReasonCode =
   | "PASSED"
-  | "BASELINE_ERRORS_DISCLOSED" | "NEW_TYPE_ERRORS" | "STANDALONE_TYPE_ERRORS" | "DIAGNOSTICS_UNAVAILABLE"
+  | "BASELINE_ERRORS_DISCLOSED" | "NEW_TYPE_ERRORS" | "STANDALONE_TYPE_ERRORS"
+  | "DIAGNOSTICS_UNAVAILABLE" | "TOOLCHAIN_INCOMPARABLE"
   | "NO_BASELINE_SNAPSHOT" | "PUBLIC_API_ENTRY_NOT_FOUND" | "PUBLIC_API_UNAVAILABLE"
   | "COMPILER_FINGERPRINT_MISMATCH" | "BREAKING_PUBLIC_API_CHANGE" | "PUBLIC_API_ADDED_EXPORTS"
   | "API_IDENTITY_COLLISION" | "API_SIGNATURE_INCONCLUSIVE" | "API_SCOPE_INCOMPARABLE"
@@ -99,11 +102,13 @@ export type GateReasonCode =
 export type ExecutionAuthorizationScope =
   | "project_test_execution"
   | "executable_config_execution"
-  | "project_test_and_executable_config";
+  | "project_test_and_executable_config"
+  | "local_toolchain_execution";
 
 export interface ExecutionAuthorization {
   readonly granted: true;
   readonly scope: ExecutionAuthorizationScope;
+  readonly additionalScopes?: readonly ExecutionAuthorizationScope[];
   readonly grantedBy: string;
   readonly reason?: string;
   readonly allowedExecutableConfigTools?: readonly string[];
@@ -221,6 +226,9 @@ export interface PublicApiDiffResult {
   readonly changed: readonly PublicApiExportChange[];
 }
 
+export type VerificationDiagnosticToolchainSource = DiagnosticToolchainSource;
+export type VerificationDiagnosticsComparability = DiagnosticsComparabilityContext;
+
 export interface TypeCheckGateDetails {
   readonly kind: "typecheck";
   readonly mode: "diff" | "standalone";
@@ -231,6 +239,10 @@ export interface TypeCheckGateDetails {
   readonly resolvedErrorCount: number;
   readonly newErrors: readonly VerificationTypeDiagnostic[];
   readonly baselineDisclosed: boolean;
+  readonly toolchainSource?: VerificationDiagnosticToolchainSource;
+  readonly analyzerName?: string;
+  readonly analyzerVersion?: string;
+  readonly incomparableDetail?: string | null;
 }
 
 export interface PublicApiGateDetails {

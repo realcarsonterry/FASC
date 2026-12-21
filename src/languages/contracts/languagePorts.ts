@@ -158,9 +158,19 @@ export interface CollectTypeDiagnosticsInput {
   readonly workspaceRootAbs: string;
   readonly projectRootAbs: string;
   readonly projectUnit: ProjectUnitDescriptor;
+  readonly readonlyLookupRoots?: readonly string[];
+  readonly dependencyContextHash?: string | null;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
+}
+
+export interface LocalToolchainStaticInfo {
+  readonly detected: boolean;
+  readonly toolName: string;
+  readonly version: string | null;
+  readonly entryLabel: string | null;
+  readonly detail: string;
 }
 
 export interface ResolveTestCommandInput {
@@ -175,6 +185,7 @@ export interface VerificationProviderPort {
   readonly typecheckTier: ExecutionTier;
   readonly projectTestsTier: ExecutionTier;
   probeToolchain(input: ProbeToolchainInput): Promise<RuntimeToolchainAvailability>;
+  inspectLocalToolchainStatic?(input: ProbeToolchainInput): Promise<LocalToolchainStaticInfo | null>;
   collectTypeDiagnostics(
     input: CollectTypeDiagnosticsInput,
   ): Promise<Result<UnifiedDiagnosticsSnapshot, LanguagePortError>>;

@@ -89,50 +89,82 @@ export function buildEffectiveVerificationPolicy(
   };
 }
 
+function createExternalCandidateDiagnosticsProvider(params: {
+  readonly input: RunCandidateInput;
+  readonly verificationProvider: VerificationProviderPort;
+  readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly readonlyLookupRoots: readonly string[];
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+  readonly isLocalTsc: boolean;
+}): TypeDiagnosticsProviderPort {
+  const {
+    input,
+    verificationProvider,
+    runtimeAvailability,
+    readonlyLookupRoots,
+    mergedEnvOverrides,
+    isLocalTsc,
+  } = params;
+  return {
+    collectBaseline: () => input.baseline.diagnostics,
+    async collectCandidate() {
+      if (!isLocalTsc && runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
+        return err({ code: "TOOL_NOT_AVAILABLE", message: runtimeAvailability.typecheck.detail });
+      }
+      const collected = await verificationProvider.collectTypeDiagnostics({
+        workspaceRootAbs: input.transaction.worktreePath,
+        projectRootAbs: input.transaction.worktreePath,
+        projectUnit: input.projectUnit,
+        ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
+        envOverrides: mergedEnvOverrides,
+        timeoutMs: DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS,
+        ...(input.signal !== undefined ? { signal: input.signal } : {}),
+      });
+      return collected.ok
+        ? ok(collected.value)
+        : err({ code: collected.error.code, message: collected.error.message });
+    },
+  };
+}
+
 function buildCandidateDiagnosticsProvider(params: {
   readonly input: RunCandidateInput;
   readonly candidateSession: SafeRefactorAnalysisSessionPort;
   readonly capabilityMatrix: LanguageCapabilityMatrix | null;
   readonly verificationProvider: VerificationProviderPort | null;
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly readonlyLookupRoots: readonly string[];
   readonly mergedEnvOverrides: Readonly<Record<string, string>>;
 }): TypeDiagnosticsProviderPort {
-  const {
-    input,
-    candidateSession,
-    capabilityMatrix,
-    verificationProvider,
-    runtimeAvailability,
-    mergedEnvOverrides,
-  } = params;
-  if (
-    capabilityMatrix?.typecheckSource === "external_toolchain" &&
-    verificationProvider !== null
-  ) {
+  const { input, candidateSession, capabilityMatrix, verificationProvider } = params;
+  const baselineSource = input.baseline.typecheckSource;
+  if (baselineSource?.kind === "unauthorized_local") {
     return {
       collectBaseline: () => input.baseline.diagnostics,
-      async collectCandidate() {
-        if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
-          return err({
-            code: "TOOL_NOT_AVAILABLE",
-            message: runtimeAvailability.typecheck.detail,
-          });
-        }
-        const collected = await verificationProvider.collectTypeDiagnostics({
-          workspaceRootAbs: input.transaction.worktreePath,
-          projectRootAbs: input.transaction.worktreePath,
-          projectUnit: input.projectUnit,
-          envOverrides: mergedEnvOverrides,
-          timeoutMs: DEFAULT_CANDIDATE_TYPECHECK_TIMEOUT_MS,
-          ...(input.signal !== undefined ? { signal: input.signal } : {}),
-        });
-        return collected.ok
-          ? ok(collected.value)
-          : err({ code: collected.error.code, message: collected.error.message });
-      },
+      collectCandidate: () =>
+        err({ code: "EXECUTION_AUTHORIZATION_REQUIRED", message: baselineSource.message }),
     };
   }
-
+  if (baselineSource?.kind === "local_unavailable") {
+    return {
+      collectBaseline: () => input.baseline.diagnostics,
+      collectCandidate: () => err({ code: "TOOL_NOT_AVAILABLE", message: baselineSource.message }),
+    };
+  }
+  const useExternalProvider =
+    baselineSource?.kind === "local_tsc" ||
+    baselineSource?.kind === "external_toolchain" ||
+    (baselineSource === undefined && capabilityMatrix?.typecheckSource === "external_toolchain");
+  if (useExternalProvider && verificationProvider !== null) {
+    return createExternalCandidateDiagnosticsProvider({
+      input,
+      verificationProvider,
+      runtimeAvailability: params.runtimeAvailability,
+      readonlyLookupRoots: params.readonlyLookupRoots,
+      mergedEnvOverrides: params.mergedEnvOverrides,
+      isLocalTsc: baselineSource?.kind === "local_tsc",
+    });
+  }
   return {
     collectBaseline: () => input.baseline.diagnostics,
     collectCandidate: () => candidateSession.collectTypeDiagnostics(),
@@ -229,6 +261,7 @@ export function buildCandidatePipelineInput(
       capabilityMatrix,
       verificationProvider,
       runtimeAvailability,
+      readonlyLookupRoots,
       mergedEnvOverrides,
     }),
     ...buildStaticCandidateProviders(params, effectivePolicy),

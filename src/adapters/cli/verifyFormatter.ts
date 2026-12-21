@@ -1,4 +1,5 @@
 import type { VerifyWorkspaceReport } from "../../workflows/verify-workspace/index.js";
+import { appendTypeCheckGateDetailLines } from "./typecheckFormatHelper.js";
 
 export function formatVerifyReportText(report: VerifyWorkspaceReport): string {
   const { verification } = report;
@@ -15,6 +16,7 @@ export function formatVerifyReportText(report: VerifyWorkspaceReport): string {
     lines.push(
       `  - ${gate.gateId}: [${gate.status.toUpperCase()}] (${gate.reasonCode}, ${String(gate.durationMs)}ms) ${gate.summary}`,
     );
+    appendTypeCheckGateDetailLines(gate, lines);
     for (const warning of gate.warnings) {
       lines.push(`      warning: ${warning}`);
     }

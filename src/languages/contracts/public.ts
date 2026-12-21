@@ -29,6 +29,8 @@ export {
   UNIFIED_UNKNOWN_CATEGORIES,
 } from "./unifiedModelTypes.js";
 export type {
+  DiagnosticToolchainSource,
+  DiagnosticsComparabilityContext,
   ProjectConfigSliceSummary,
   StandardEscapeHatchCategory,
   UnifiedAnalyzerConfigFingerprint,
@@ -178,6 +180,7 @@ export type {
   LanguageAdapter,
   LanguageAnalysisFactsSession,
   ListRawSymbolsInput,
+  LocalToolchainStaticInfo,
   NativeTransformProviderPort,
   OpenLanguageSessionInput,
   ProbeToolchainInput,

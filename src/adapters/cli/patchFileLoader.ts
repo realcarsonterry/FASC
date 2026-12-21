@@ -48,6 +48,8 @@ export const patchCliOptionsSchema = z
     allowTestEdits: z.boolean().default(false),
     dryRun: z.boolean().default(false),
     allowExec: z.boolean().default(false),
+    allowLocalToolchain: z.boolean().default(false),
+    typecheckEngine: z.enum(["builtin", "local"]).optional(),
     dependencyStrategy: z.enum(DEPENDENCY_STRATEGY_KINDS).default("none"),
     packageManager: z.enum(SUPPORTED_PACKAGE_MANAGERS).optional(),
     allowInstall: z.boolean().default(false),

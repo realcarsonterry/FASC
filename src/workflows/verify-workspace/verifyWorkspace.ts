@@ -19,6 +19,8 @@ import type {
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
+import { selectTypecheckSource } from "../shared/typecheckSourceSelector.js";
+import type { SelectedTypecheckSource } from "../shared/typecheckSourceSelector.js";
 import type { VerifyAnalysisSessionPort, VerifyWorkspacePorts } from "./ports.js";
 import type {
   VerifyWorkflowError,
@@ -54,26 +56,42 @@ async function executeWithManagedSession<T>(
 function buildTypeDiagnosticsProvider(params: {
   readonly input: VerifyWorkspaceInput;
   readonly projectUnit: ProjectUnitDescriptor;
-  readonly capabilityMatrix: LanguageCapabilityMatrix | null;
   readonly verificationProvider: VerificationProviderPort | null;
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly selectedSource: SelectedTypecheckSource;
   readonly builtinDiagnostics: Result<TypeDiagnosticsReport, AnalysisError> | null;
 }): TypeDiagnosticsProviderPort {
   const {
     input,
     projectUnit,
-    capabilityMatrix,
     verificationProvider,
     runtimeAvailability,
+    selectedSource,
     builtinDiagnostics,
   } = params;
+  if (selectedSource.kind === "unauthorized_local") {
+    return {
+      collectCandidate: () =>
+        err({ code: "EXECUTION_AUTHORIZATION_REQUIRED", message: selectedSource.message }),
+    };
+  }
+  if (selectedSource.kind === "local_unavailable") {
+    return {
+      collectCandidate: () =>
+        err({ code: "TOOL_NOT_AVAILABLE", message: selectedSource.message }),
+    };
+  }
   if (
-    capabilityMatrix?.typecheckSource === "external_toolchain" &&
+    (selectedSource.kind === "external_toolchain" || selectedSource.kind === "local_tsc") &&
     verificationProvider !== null
   ) {
     return {
       async collectCandidate() {
-        if (runtimeAvailability !== undefined && !runtimeAvailability.typecheck.available) {
+        if (
+          selectedSource.kind === "external_toolchain" &&
+          runtimeAvailability !== undefined &&
+          !runtimeAvailability.typecheck.available
+        ) {
           return err({
             code: "TOOL_NOT_AVAILABLE",
             message: runtimeAvailability.typecheck.detail,
@@ -138,6 +156,7 @@ function buildVerifyPipelineInput(params: {
   readonly capabilityMatrix: LanguageCapabilityMatrix | null;
   readonly verificationProvider: VerificationProviderPort | null;
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
+  readonly selectedSource: SelectedTypecheckSource;
   readonly builtinDiagnostics: Result<TypeDiagnosticsReport, AnalysisError> | null;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
 }) {
@@ -148,6 +167,7 @@ function buildVerifyPipelineInput(params: {
     capabilityMatrix,
     verificationProvider,
     runtimeAvailability,
+    selectedSource,
     builtinDiagnostics,
     publicApi,
   } = params;
@@ -169,9 +189,9 @@ function buildVerifyPipelineInput(params: {
     typeDiagnosticsProvider: buildTypeDiagnosticsProvider({
       input,
       projectUnit,
-      capabilityMatrix,
       verificationProvider,
       runtimeAvailability,
+      selectedSource,
       builtinDiagnostics,
     }),
     publicApiProvider: { captureCandidate: () => publicApi } satisfies PublicApiProviderPort,
@@ -193,11 +213,18 @@ async function runVerificationForProject(params: {
   const { ports, input, projectUnit, session } = params;
   const capabilityMatrix = ports.getLanguageCapabilities?.(projectUnit.language) ?? null;
   const verificationProvider = ports.getVerificationProvider?.(projectUnit.language) ?? null;
-  const useExternalTypecheck = capabilityMatrix?.typecheckSource === "external_toolchain";
+  const selectedSource = await selectTypecheckSource({
+    capabilityMatrix,
+    verificationProvider,
+    projectRootAbs: input.targetPath,
+    projectUnit,
+    ...(input.typecheckEngine !== undefined ? { requestedEngine: input.typecheckEngine } : {}),
+    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
+  });
 
   const captured = await executeWithManagedSession(session, async (activeSession) => {
     const builtinDiagnostics =
-      useExternalTypecheck || activeSession.supportsBuiltinTypeDiagnostics === false
+      selectedSource.kind !== "builtin" || activeSession.supportsBuiltinTypeDiagnostics === false
         ? null
         : await activeSession.collectTypeDiagnostics();
     const captureInput = buildPublicApiCaptureInput(input);
@@ -221,6 +248,7 @@ async function runVerificationForProject(params: {
       capabilityMatrix,
       verificationProvider,
       runtimeAvailability,
+      selectedSource,
       builtinDiagnostics: captured.builtinDiagnostics,
       publicApi: captured.publicApi,
     }),

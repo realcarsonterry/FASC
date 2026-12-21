@@ -26,12 +26,16 @@ function mapDiagnostic(
   diagnostic: Diagnostic,
 ): UnifiedDiagnostic {
   const sourceFile = diagnostic.getSourceFile();
-  const file = sourceFile !== undefined ? managedProject.resolveWorkspacePath(sourceFile) : null;
+  const resolvedFile =
+    sourceFile !== undefined ? managedProject.resolveWorkspacePath(sourceFile) : null;
   const start = diagnostic.getStart();
   const position =
-    sourceFile !== undefined && file !== null && start !== undefined
+    sourceFile !== undefined && resolvedFile !== null && start !== undefined
       ? sourceFile.getLineAndColumnAtPos(start)
       : null;
+  // Config-level diagnostics (e.g. TS5107) have no source file position; point explicitly
+  // to the project's tsconfig path without fabricating a line/column number.
+  const file = resolvedFile ?? (sourceFile === undefined ? managedProject.tsconfigPath : null);
   const rawMessage = ts.flattenDiagnosticMessageText(diagnostic.compilerObject.messageText, "\n");
 
   return {
@@ -100,12 +104,23 @@ export function collectTsTypeDiagnostics(
     }
   }
 
+  const version = managedProject.getTypeScriptVersion();
+  const configHash = managedProject.getCompilerOptionsFingerprint().hash;
+  const depHash = managedProject.getDependencyContextHash();
+
   return {
     languageId,
     projectId,
     analyzer: {
       name: "typescript",
-      version: managedProject.getTypeScriptVersion(),
+      version,
+    },
+    comparability: {
+      toolchainSource: "builtin",
+      analyzerName: "typescript",
+      analyzerVersion: version,
+      configFingerprintHash: configHash,
+      dependencyContextHash: depHash,
     },
     summary: {
       total: diagnostics.length,

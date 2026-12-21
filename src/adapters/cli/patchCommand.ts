@@ -10,6 +10,7 @@ import type {
 } from "../../workflows/execute-safe-step/index.js";
 import { formatPatchContractHelp, parsePublicApiScopeArgs } from "../contracts/public.js";
 import type { PublicApiScopeArgs } from "../contracts/public.js";
+import { buildExecutionAuthorizationFromFlags } from "./executionAuthHelper.js";
 import { formatJson } from "./formatters.js";
 import { patchCliOptionsSchema, readPatchFile } from "./patchFileLoader.js";
 import type { DecodedPatchFile, ParsedPatchCliArgs } from "./patchFileLoader.js";
@@ -28,6 +29,8 @@ interface RawPatchOptions {
   readonly allowTestEdits?: unknown;
   readonly dryRun?: unknown;
   readonly allowExec?: unknown;
+  readonly allowLocalToolchain?: unknown;
+  readonly typecheckEngine?: unknown;
   readonly dependencyStrategy?: unknown;
   readonly packageManager?: unknown;
   readonly allowInstall?: unknown;
@@ -68,6 +71,8 @@ function parsePatchCliArgs(
     allowTestEdits: Boolean(rawOptions.allowTestEdits),
     dryRun: Boolean(rawOptions.dryRun),
     allowExec: Boolean(rawOptions.allowExec),
+    allowLocalToolchain: Boolean(rawOptions.allowLocalToolchain),
+    typecheckEngine: rawOptions.typecheckEngine,
     dependencyStrategy: rawOptions.dependencyStrategy ?? "none",
     packageManager: rawOptions.packageManager,
     allowInstall: Boolean(rawOptions.allowInstall),
@@ -132,15 +137,11 @@ type PatchExecutionAuthorization = NonNullable<
 function buildExecutionAuthorization(
   args: ParsedPatchCliArgs,
 ): PatchExecutionAuthorization | undefined {
-  if (!args.allowExec) {
-    return undefined;
-  }
-  return {
-    granted: true,
-    scope: "project_test_execution",
-    grantedBy: "cli:--allow-exec",
-    reason: "Explicitly authorized via CLI --allow-exec flag.",
-  };
+  return buildExecutionAuthorizationFromFlags({
+    allowProjectTests: args.allowExec,
+    allowLocalToolchain: args.allowLocalToolchain,
+    grantedByPrefix: "cli",
+  });
 }
 
 function buildPatchStepInput(
@@ -171,6 +172,7 @@ function buildPatchStepInput(
     ...(scopeArgs.entryFiles !== undefined ? { publicApiEntryFiles: scopeArgs.entryFiles } : {}),
     ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
     ...(approvals.length > 0 ? { approvals } : {}),
+    ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
@@ -224,6 +226,14 @@ export function registerPatchSubcommand(
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
     .option("--dry-run", "Preview patch plan and checks without writing files or touching Git")
     .option("--allow-exec", "Explicitly authorize executing package.json#scripts.test")
+    .option(
+      "--allow-local-toolchain",
+      "Explicitly authorize executing the target project's local compiler (independent of --allow-exec)",
+    )
+    .option(
+      "--typecheck-engine <engine>",
+      "TypeScript check engine: builtin (default, Tier 0) or local (requires --allow-local-toolchain)",
+    )
     .option("--dependency-strategy <strategy>", "Worktree dependency strategy", "none")
     .option("--package-manager <pm>", "Package manager for explicit-install")
     .option("--allow-install", "Authorize offline --ignore-scripts dependency install in worktree")

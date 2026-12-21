@@ -12,7 +12,10 @@ export const DEFAULT_MAX_FEEDBACK_ITEMS = 20;
 const MAX_TEST_SNIPPET_CHARS = 320;
 
 function formatDiagnosticCode(code: string | number, source?: string): string {
-  if (typeof code === "number" && (source === undefined || source === "typescript")) {
+  if (
+    typeof code === "number" &&
+    (source === undefined || source === "typescript" || source === "builtin" || source === "local_tsc")
+  ) {
     return `TS${String(code)}`;
   }
   return String(code);
@@ -22,6 +25,7 @@ function extractTypeCheckFeedback(
   details: TypeCheckGateDetails,
   items: VerificationFeedbackItem[],
 ): void {
+  const sourceTag = details.toolchainSource !== undefined ? `[${details.toolchainSource}] ` : "";
   for (const diag of details.newErrors) {
     const formattedCode = formatDiagnosticCode(diag.code, diag.source);
     items.push({
@@ -29,7 +33,7 @@ function extractTypeCheckFeedback(
       code: formattedCode,
       file: diag.file,
       line: diag.position?.line ?? null,
-      message: diag.message,
+      message: `${sourceTag}${diag.message}`,
       suggestedFix: `Resolve type check error '${formattedCode}' cleanly without introducing escape hatches or suppressions.`,
     });
   }

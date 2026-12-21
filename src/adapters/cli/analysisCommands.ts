@@ -5,8 +5,6 @@ import type {
   DoctorWorkspaceInput,
 } from "../../workflows/analyze-workspace/index.js";
 import type { PlanRefactorInput } from "../../workflows/plan-refactor/index.js";
-import type { VerifyWorkspaceInput } from "../../workflows/verify-workspace/index.js";
-import { parsePublicApiScopeArgs } from "../contracts/public.js";
 import {
   formatAnalyzeReportText,
   formatDiscoverReportText,
@@ -16,13 +14,12 @@ import {
 import { formatPlanReportText } from "./planFormatter.js";
 import {
   planCommandArgsSchema,
-  verifyCommandArgsSchema,
   workspaceCommandArgsSchema,
 } from "./schemas.js";
-import type { PlanCommandArgs, VerifyCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import type { PlanCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliIo } from "./types.js";
-import { formatVerifyReportText } from "./verifyFormatter.js";
+import { registerVerifyCommand } from "./verifyCommand.js";
 
 function parseWorkspaceArgs(
   rawWorkspace: unknown,
@@ -172,94 +169,6 @@ async function handlePlan(
   return EXIT_OK;
 }
 
-function parseVerifyArgs(
-  rawWorkspace: unknown,
-  rawOptions: {
-    readonly project?: unknown;
-    readonly tsconfig?: unknown;
-    readonly allowExec?: unknown;
-    readonly publicApiMode?: unknown;
-    readonly entryFiles?: readonly string[];
-    readonly json?: unknown;
-  },
-  io: CliIo,
-): VerifyCommandArgs | null {
-  const parsed = verifyCommandArgsSchema.safeParse({
-    workspace: rawWorkspace,
-    project: rawOptions.project,
-    tsconfig: rawOptions.tsconfig,
-    allowExec: Boolean(rawOptions.allowExec),
-    publicApiMode: rawOptions.publicApiMode,
-    entryFiles: rawOptions.entryFiles,
-    json: Boolean(rawOptions.json),
-  });
-  if (!parsed.success) {
-    const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");
-    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${issueMessage}\n`);
-    return null;
-  }
-  return parsed.data;
-}
-
-async function handleVerify(
-  app: CliApplication,
-  io: CliIo,
-  rawWorkspace: string,
-  rawOptions: {
-    readonly project?: string;
-    readonly tsconfig?: string;
-    readonly allowExec?: boolean;
-    readonly publicApiMode?: string;
-    readonly entryFiles?: readonly string[];
-    readonly json?: boolean;
-  },
-): Promise<number> {
-  const args = parseVerifyArgs(rawWorkspace, rawOptions, io);
-  if (args === null) return EXIT_USAGE_ERROR;
-
-  const scopeArgs = parsePublicApiScopeArgs({
-    ...(args.publicApiMode !== undefined ? { mode: args.publicApiMode } : {}),
-    ...(args.entryFiles !== undefined && args.entryFiles.length > 0
-      ? { entryFiles: args.entryFiles }
-      : {}),
-  });
-  if (!scopeArgs.ok) {
-    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${scopeArgs.message}\n`);
-    return EXIT_USAGE_ERROR;
-  }
-
-  const input: VerifyWorkspaceInput = {
-    targetPath: args.workspace,
-    ...(args.project !== undefined ? { projectId: args.project } : {}),
-    ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
-    ...(scopeArgs.value.entryFiles !== undefined
-      ? { publicApiEntryFiles: scopeArgs.value.entryFiles }
-      : {}),
-    ...(scopeArgs.value.scope !== undefined ? { publicApiScope: scopeArgs.value.scope } : {}),
-    ...(args.allowExec
-      ? {
-          authorization: {
-            granted: true as const,
-            scope: "project_test_execution" as const,
-            grantedBy: "cli:--allow-exec",
-            reason: "Explicitly authorized via CLI --allow-exec flag.",
-          },
-        }
-      : {}),
-  };
-
-  const result = await app.verifyWorkspace(input);
-  if (!result.ok) {
-    io.writeStderr(`Error [${result.error.code}]: ${result.error.message}\n`);
-    return EXIT_OPERATIONAL_ERROR;
-  }
-
-  io.writeStdout(args.json ? formatJson(result.value) : formatVerifyReportText(result.value));
-  return result.value.verification.decision === "safe_to_commit"
-    ? EXIT_OK
-    : EXIT_OPERATIONAL_ERROR;
-}
-
 export function registerAnalysisCommands(
   program: Command,
   app: CliApplication,
@@ -317,44 +226,4 @@ export function registerAnalysisCommands(
     );
 
   registerVerifyCommand(program, app, io, setExitCode);
-}
-
-function registerVerifyCommand(
-  program: Command,
-  app: CliApplication,
-  io: CliIo,
-  setExitCode: (code: number) => void,
-): void {
-  program
-    .command("verify")
-    .description("Run multi-evidence verification gates (typecheck, public API, architecture fitness, and project tests).")
-    .argument("<workspace>", "Path to target workspace")
-    .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
-    .option("--tsconfig <path>", "Workspace-relative tsconfig path")
-    .option("--allow-exec", "Explicitly authorize executing the workspace project test runner")
-    .option(
-      "--public-api-mode <mode>",
-      "Public API protection scope: auto (default), package-exports, explicit-entries, all-exports, application",
-    )
-    .option(
-      "--entry-files <path>",
-      "Workspace-relative Public API entry file (repeatable; requires --public-api-mode explicit-entries)",
-      (value: string, previous: readonly string[] | undefined) => [...(previous ?? []), value],
-    )
-    .option("--json", "Output JSON report")
-    .action(
-      async (
-        workspace: string,
-        options: {
-          project?: string;
-          tsconfig?: string;
-          allowExec?: boolean;
-          publicApiMode?: string;
-          entryFiles?: readonly string[];
-          json?: boolean;
-        },
-      ) => {
-        setExitCode(await handleVerify(app, io, workspace, options));
-      },
-    );
 }

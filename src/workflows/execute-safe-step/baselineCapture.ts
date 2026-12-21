@@ -17,6 +17,8 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
+import { selectTypecheckSource } from "../shared/typecheckSourceSelector.js";
+import type { SelectedTypecheckSource, TypecheckEnginePreference } from "../shared/typecheckSourceSelector.js";
 import { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
 import type { ApprovalTargetStep } from "./approvalVerifier.js";
 import { prepareAndCollectBaselineExternalChecks } from "./externalChecksCollector.js";
@@ -28,6 +30,7 @@ const DEFAULT_BASELINE_TYPECHECK_TIMEOUT_MS = 60_000;
 
 export interface BaselineEvidence {
   readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
+  readonly typecheckSource?: SelectedTypecheckSource;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
   readonly architectureFitness: ArchitectureFitnessSnapshot;
   readonly externalChecks?: ExternalChecksBaselinePlan;
@@ -44,6 +47,7 @@ export interface MainWorkspaceInspectionInput {
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: ExecutionAuthorization;
+  readonly typecheckEngine?: TypecheckEnginePreference;
   readonly signal?: AbortSignal;
 }
 
@@ -62,18 +66,12 @@ export type MainWorkspaceInspectionResult =
       readonly failure: SafeRefactorFailureDetail;
     };
 
-async function captureBaselineDiagnostics(
-  ports: ExecuteSafeRefactorPorts,
-  session: SafeRefactorAnalysisSessionPort,
+async function collectExternalOrLocalBaselineDiagnostics(
+  verificationProvider: NonNullable<ReturnType<NonNullable<ExecuteSafeRefactorPorts["getVerificationProvider"]>>>,
+  selectedKind: "external_toolchain" | "local_tsc",
   input: MainWorkspaceInspectionInput,
 ): Promise<Result<TypeDiagnosticsReport, GateProviderError>> {
-  const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
-  const verificationProvider = ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
-
-  if (
-    capabilityMatrix?.typecheckSource === "external_toolchain" &&
-    verificationProvider !== null
-  ) {
+  if (selectedKind === "external_toolchain") {
     const availability = await verificationProvider.probeToolchain({
       projectRootAbs: input.targetPath,
       projectUnit: input.projectUnit,
@@ -81,22 +79,73 @@ async function captureBaselineDiagnostics(
     if (!availability.typecheck.available) {
       return err({ code: "TOOL_NOT_AVAILABLE", message: availability.typecheck.detail });
     }
-    const external = await verificationProvider.collectTypeDiagnostics({
-      workspaceRootAbs: input.targetPath,
-      projectRootAbs: input.targetPath,
-      projectUnit: input.projectUnit,
-      timeoutMs: DEFAULT_BASELINE_TYPECHECK_TIMEOUT_MS,
-      ...(input.signal !== undefined ? { signal: input.signal } : {}),
-    });
-    return external.ok
-      ? ok(external.value)
-      : err({ code: external.error.code, message: external.error.message });
+  }
+  const external = await verificationProvider.collectTypeDiagnostics({
+    workspaceRootAbs: input.targetPath,
+    projectRootAbs: input.targetPath,
+    projectUnit: input.projectUnit,
+    timeoutMs: DEFAULT_BASELINE_TYPECHECK_TIMEOUT_MS,
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
+  return external.ok
+    ? ok(external.value)
+    : err({ code: external.error.code, message: external.error.message });
+}
+
+async function captureBaselineDiagnostics(
+  ports: ExecuteSafeRefactorPorts,
+  session: SafeRefactorAnalysisSessionPort,
+  input: MainWorkspaceInspectionInput,
+): Promise<{
+  readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
+  readonly typecheckSource: SelectedTypecheckSource;
+}> {
+  const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
+  const verificationProvider = ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
+  const selectedSource = await selectTypecheckSource({
+    capabilityMatrix,
+    verificationProvider,
+    projectRootAbs: input.targetPath,
+    projectUnit: input.projectUnit,
+    ...(input.typecheckEngine !== undefined ? { requestedEngine: input.typecheckEngine } : {}),
+    ...(input.executionAuthorization !== undefined
+      ? { authorization: input.executionAuthorization }
+      : {}),
+  });
+
+  if (selectedSource.kind === "unauthorized_local") {
+    return {
+      typecheckSource: selectedSource,
+      diagnostics: err({ code: "EXECUTION_AUTHORIZATION_REQUIRED", message: selectedSource.message }),
+    };
+  }
+  if (selectedSource.kind === "local_unavailable") {
+    return {
+      typecheckSource: selectedSource,
+      diagnostics: err({ code: "TOOL_NOT_AVAILABLE", message: selectedSource.message }),
+    };
+  }
+  if (
+    (selectedSource.kind === "external_toolchain" || selectedSource.kind === "local_tsc") &&
+    verificationProvider !== null
+  ) {
+    return {
+      typecheckSource: selectedSource,
+      diagnostics: await collectExternalOrLocalBaselineDiagnostics(
+        verificationProvider,
+        selectedSource.kind,
+        input,
+      ),
+    };
   }
 
   const builtin = await session.collectTypeDiagnostics();
-  return builtin.ok
-    ? ok(builtin.value)
-    : err({ code: builtin.error.code, message: builtin.error.message });
+  return {
+    typecheckSource: selectedSource,
+    diagnostics: builtin.ok
+      ? ok(builtin.value)
+      : err({ code: builtin.error.code, message: builtin.error.message }),
+  };
 }
 
 const APPLICATION_MODE_BLOCK_NOTE =
@@ -140,7 +189,7 @@ async function captureBaselineFromSession(
   | { readonly ok: false; readonly blocked: boolean; readonly failure: SafeRefactorFailureDetail }
 > {
   try {
-    const diagnostics = await captureBaselineDiagnostics(ports, session, input);
+    const { diagnostics, typecheckSource } = await captureBaselineDiagnostics(ports, session, input);
     const captureInput = buildPublicApiCaptureInput(input);
     const publicApi =
       captureInput !== undefined
@@ -172,6 +221,7 @@ async function captureBaselineFromSession(
       ok: true,
       baseline: {
         diagnostics,
+        typecheckSource,
         publicApi,
         architectureFitness: fitnessResult.value,
         externalChecks,

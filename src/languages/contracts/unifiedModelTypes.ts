@@ -64,10 +64,21 @@ export interface UnifiedAnalyzerInfo {
   readonly version: string;
 }
 
+export type DiagnosticToolchainSource = "builtin" | "local_tsc" | "external_toolchain";
+
+export interface DiagnosticsComparabilityContext {
+  readonly toolchainSource: DiagnosticToolchainSource;
+  readonly analyzerName: string;
+  readonly analyzerVersion: string;
+  readonly configFingerprintHash: string | null;
+  readonly dependencyContextHash: string | null;
+}
+
 export interface UnifiedDiagnosticsSnapshot {
   readonly languageId: LanguageId;
   readonly projectId: ProjectUnitId;
   readonly analyzer: UnifiedAnalyzerInfo;
+  readonly comparability?: DiagnosticsComparabilityContext;
   readonly summary: UnifiedDiagnosticsSummary;
   readonly diagnostics: readonly UnifiedDiagnostic[];
 }
