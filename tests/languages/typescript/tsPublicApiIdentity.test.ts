@@ -63,7 +63,7 @@ async function captureIndexSnapshot(indexSource: string): Promise<UnifiedPublicA
     const snapshot = await opened.value.capturePublicApi();
     expect(snapshot.ok, JSON.stringify(snapshot)).toBe(true);
     if (!snapshot.ok) throw new Error("unreachable");
-    expect(snapshot.value.identityVersion).toBe("ts-identity-1.5");
+    expect(snapshot.value.identityVersion).toBe("ts-identity-1.6");
     return snapshot.value;
   } finally {
     await opened.value.dispose();
@@ -305,8 +305,14 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       ]);
     }
 
-    // Legacy ts-identity-1.1..1.4 snapshots must be refused against ts-identity-1.5 (IDENTITY_VERSION_MISMATCH).
-    for (const legacyVersion of ["ts-identity-1.1", "ts-identity-1.2", "ts-identity-1.3", "ts-identity-1.4"] as const) {
+    // Legacy ts-identity-1.1..1.5 snapshots must be refused against ts-identity-1.6 (IDENTITY_VERSION_MISMATCH).
+    for (const legacyVersion of [
+      "ts-identity-1.1",
+      "ts-identity-1.2",
+      "ts-identity-1.3",
+      "ts-identity-1.4",
+      "ts-identity-1.5",
+    ] as const) {
       const legacySnapshot: UnifiedPublicApiSnapshot = {
         ...baseline,
         identityVersion: legacyVersion,
@@ -316,9 +322,9 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
       expect(versionDiff.incomparableReason, legacyVersion).toBe("IDENTITY_VERSION_MISMATCH");
     }
 
-    // TS static analysis provider exposes ts-identity-1.5 as factContextFingerprint so cache keys invalidate.
+    // TS static analysis provider exposes ts-identity-1.6 as factContextFingerprint so cache keys invalidate.
     const adapter = createTypeScriptLanguageAdapter();
-    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.5");
+    expect(adapter.analysis.factContextFingerprint).toBe("ts-identity-1.6");
     const detected = await adapter.detector.detectProjects({
       workspaceRootAbs: writeIndexProject("export const x = 1;\n"),
     });
@@ -328,6 +334,7 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     const oldFp12 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.2");
     const oldFp13 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.3");
     const oldFp14 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.4");
+    const oldFp15 = computeProjectUnitConfigFingerprint(detected.value[0], "ts-identity-1.5");
     const newFp = computeProjectUnitConfigFingerprint(
       detected.value[0],
       adapter.analysis.factContextFingerprint,
@@ -336,6 +343,7 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     expect(newFp).not.toBe(oldFp12);
     expect(newFp).not.toBe(oldFp13);
     expect(newFp).not.toBe(oldFp14);
+    expect(newFp).not.toBe(oldFp15);
   });
 
   it("structurally expands classes, generic classes, generic interfaces, and generic type aliases while guarding cycles (R2v-01)", async () => {
@@ -1007,5 +1015,233 @@ describe("TypeScript public API comparison representation (task 04 / slice 29.2)
     if (gate.details.kind === "public_api") {
       expect(gate.details.changed.map((e) => e.name)).toEqual(["mod"]);
     }
+  });
+
+  async function captureMultiFileProject(
+    prefix: string,
+    files: Readonly<Record<string, string>>,
+  ): Promise<UnifiedPublicApiSnapshot> {
+    const root = makeTempDir(prefix);
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          allowImportingTsExtensions: true,
+          strict: true,
+          noEmit: true,
+        },
+        include: ["src/**/*.ts"],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(root, "package.json"), `{"name":"${prefix}","type":"module"}`, "utf8");
+    for (const [rel, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(root, rel), content, "utf8");
+    }
+    const adapter = createTypeScriptLanguageAdapter();
+    const detected = await adapter.detector.detectProjects({ workspaceRootAbs: root });
+    expect(detected.ok).toBe(true);
+    if (!detected.ok || detected.value[0] === undefined) throw new Error("detect failed");
+    const opened = await adapter.analysis.openSession({
+      workspaceRootAbs: root,
+      projectUnit: detected.value[0],
+    });
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) throw new Error("open failed");
+    try {
+      const snap = await opened.value.capturePublicApi();
+      expect(snap.ok).toBe(true);
+      if (!snap.ok) throw new Error("capture failed");
+      return snap.value;
+    } finally {
+      await opened.value.dispose();
+    }
+  }
+
+  async function expectBreakingChanges(
+    baseline: UnifiedPublicApiSnapshot,
+    candidate: UnifiedPublicApiSnapshot,
+    expectedChangedNames: readonly string[],
+  ): Promise<void> {
+    const gate = await runPublicApiGate({
+      provider: {
+        captureBaseline: () => Promise.resolve(ok(baseline)),
+        captureCandidate: () => Promise.resolve(ok(candidate)),
+      },
+      policy: { failOnAddedExports: false },
+    });
+    expect(gate.status).toBe("failed");
+    expect(gate.reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+    if (gate.details.kind === "public_api") {
+      expect(gate.details.changed.map((e) => e.name).sort()).toEqual([...expectedChangedNames].sort());
+    }
+  }
+
+  function requireExport(
+    snapshot: UnifiedPublicApiSnapshot,
+    name: string,
+  ): UnifiedPublicApiSnapshot["exports"][number] {
+    const found = snapshot.exports.find((e) => e.name === name);
+    expect(found, name).toBeDefined();
+    if (found === undefined) throw new Error(`Missing export ${name}`);
+    return found;
+  }
+
+  it("detects `export type *` star re-exports across top-level, multi-hop barrels, namespaces, cycles, and mixed explicit exports (R2v4-01)", async () => {
+    const captureStar = (files: Readonly<Record<string, string>>): Promise<UnifiedPublicApiSnapshot> =>
+      captureMultiFileProject("fasc-ts-r2v4-star-", files);
+
+    const modSource = [
+      "export class MyClass { value = 1; }",
+      "export function compute(x: number): number { return x * 2; }",
+      "export interface Spec { id: string; }",
+      "",
+    ].join("\n");
+
+    // (1) Top-level `export *` -> `export type *`
+    const topBase = await captureStar({
+      "src/mod.ts": modSource,
+      "src/index.ts": 'export * from "./mod.ts";\n',
+    });
+    const topTypeStar = await captureStar({
+      "src/mod.ts": modSource,
+      "src/index.ts": 'export type * from "./mod.ts";\n',
+    });
+    expect(requireExport(topBase, "MyClass").category).toBe("value-and-type");
+    expect(requireExport(topBase, "compute").category).toBe("value");
+    expect(requireExport(topTypeStar, "MyClass").category).toBe("type");
+    expect(requireExport(topTypeStar, "compute").category).toBe("type");
+    expect(requireExport(topTypeStar, "compute").comparisonSignature).toMatch(/^type-only-value /);
+    await expectBreakingChanges(topBase, topTypeStar, ["MyClass", "compute"]);
+
+    // (2) Multi-hop barrel `export *` -> `export type *`
+    const hopBase = await captureStar({
+      "src/mod.ts": modSource,
+      "src/barrel.ts": 'export * from "./mod.ts";\n',
+      "src/index.ts": 'export * from "./barrel.ts";\n',
+    });
+    const hopTypeStar = await captureStar({
+      "src/mod.ts": modSource,
+      "src/barrel.ts": 'export type * from "./mod.ts";\n',
+      "src/index.ts": 'export * from "./barrel.ts";\n',
+    });
+    expect(requireExport(hopTypeStar, "MyClass").category).toBe("type");
+    expect(requireExport(hopTypeStar, "compute").category).toBe("type");
+    await expectBreakingChanges(hopBase, hopTypeStar, ["MyClass", "compute"]);
+
+    // (3) Namespace `export * as barrel` where `barrel.ts` changes `export *` -> `export type *`
+    const nsBase = await captureStar({
+      "src/mod.ts": modSource,
+      "src/barrel.ts": 'export * from "./mod.ts";\n',
+      "src/index.ts": 'export * as barrel from "./barrel.ts";\n',
+    });
+    const nsTypeStar = await captureStar({
+      "src/mod.ts": modSource,
+      "src/barrel.ts": 'export type * from "./mod.ts";\n',
+      "src/index.ts": 'export * as barrel from "./barrel.ts";\n',
+    });
+    const nsSig = requireExport(nsTypeStar, "barrel").comparisonSignature ?? "";
+    expect(nsSig).toContain("type MyClass:");
+    expect(nsSig).not.toContain("value-and-type MyClass:");
+    expect(nsSig).toContain("type-only-value compute:");
+    await expectBreakingChanges(nsBase, nsTypeStar, ["barrel"]);
+
+    // (4) Mixed `export type *` + explicit `export { MyClass }`: MyClass stays value-and-type, compute becomes type
+    const mixedSnap = await captureStar({
+      "src/mod.ts": modSource,
+      "src/index.ts": [
+        'export type * from "./mod.ts";',
+        'export { MyClass } from "./mod.ts";',
+        "",
+      ].join("\n"),
+    });
+    expect(requireExport(mixedSnap, "MyClass").category).toBe("value-and-type");
+    expect(requireExport(mixedSnap, "compute").category).toBe("type");
+    expect(requireExport(mixedSnap, "Spec").category).toBe("type");
+    await expectBreakingChanges(topBase, mixedSnap, ["compute"]);
+
+    // (5) Circular `export *` graph terminates cleanly without infinite recursion
+    const cyclicSnap = await captureStar({
+      "src/mod.ts": modSource,
+      "src/a.ts": 'export * from "./b.ts";\nexport type * from "./mod.ts";\n',
+      "src/b.ts": 'export * from "./a.ts";\nexport class LocalInB { ok = true; }\n',
+      "src/index.ts": 'export * from "./a.ts";\n',
+    });
+    expect(requireExport(cyclicSnap, "LocalInB").category).toBe("value-and-type");
+    expect(requireExport(cyclicSnap, "MyClass").category).toBe("type");
+    expect(requireExport(cyclicSnap, "compute").category).toBe("type");
+  });
+
+  it("preserves canonical value signatures for top-level type-only pure-value exports instead of collapsing to any (R2v4-02)", async () => {
+    const captureValType = (files: Readonly<Record<string, string>>): Promise<UnifiedPublicApiSnapshot> =>
+      captureMultiFileProject("fasc-ts-r2v4-valtype-", files);
+
+    const indexSource = [
+      'export type { compute, VERSION } from "./mod.ts";',
+      'import type { compute as importedCompute, VERSION as importedVersion } from "./mod.ts";',
+      "export { importedCompute, importedVersion };",
+      "",
+    ].join("\n");
+
+    const baseMod = [
+      "export function compute(x: number): number { return x * 2; }",
+      "export const VERSION = 1 as const;",
+      "",
+    ].join("\n");
+
+    const baseSnap = await captureValType({ "src/mod.ts": baseMod, "src/index.ts": indexSource });
+    for (const name of ["compute", "VERSION", "importedCompute", "importedVersion"]) {
+      const entry = baseSnap.exports.find((e) => e.name === name);
+      expect(entry?.category, name).toBe("type");
+      expect(entry?.comparisonIndeterminateReason, name).toBeNull();
+      expect(entry?.comparisonSignature, name).not.toBe("any");
+      expect(entry?.comparisonSignature, name).toMatch(/^type-only-value /);
+      expect(entry?.signature, name).not.toBe("any");
+    }
+
+    // Mutating pure-value signatures behind type-only exports MUST fail PublicApiGate.
+    const mutatedSnap = await captureValType({
+      "src/mod.ts": [
+        "export function compute(x: string): boolean { return x.length > 0; }",
+        'export const VERSION = "two" as const;',
+        "",
+      ].join("\n"),
+      "src/index.ts": indexSource,
+    });
+    await expectBreakingChanges(baseSnap, mutatedSnap, [
+      "VERSION",
+      "compute",
+      "importedCompute",
+      "importedVersion",
+    ]);
+
+    // Contrast runtime `export { compute, VERSION }` vs `export type { compute, VERSION }`.
+    const runtimeSnap = await captureValType({
+      "src/mod.ts": baseMod,
+      "src/index.ts": 'export { compute, VERSION } from "./mod.ts";\n',
+    });
+    const typeOnlySnap = await captureValType({
+      "src/mod.ts": baseMod,
+      "src/index.ts": 'export type { compute, VERSION } from "./mod.ts";\n',
+    });
+    expect(runtimeSnap.exports.find((e) => e.name === "compute")?.category).toBe("value");
+    expect(typeOnlySnap.exports.find((e) => e.name === "compute")?.category).toBe("type");
+    expect(runtimeSnap.exports.find((e) => e.name === "compute")?.comparisonSignature).not.toBe(
+      typeOnlySnap.exports.find((e) => e.name === "compute")?.comparisonSignature,
+    );
+    await expectBreakingChanges(runtimeSnap, typeOnlySnap, ["VERSION", "compute"]);
+
+    // Unresolved type-only export (neither Value nor Type) must fail closed, never collapse to "any".
+    const unresolvedSnap = await captureValType({
+      "src/index.ts": 'export type { Missing } from "./does-not-exist.ts";\n',
+    });
+    const missingEntry = unresolvedSnap.exports.find((e) => e.name === "Missing");
+    expect(missingEntry?.category).toBe("type");
+    expect(missingEntry?.comparisonSignature).toBeNull();
+    expect(missingEntry?.comparisonIndeterminateReason).not.toBeNull();
   });
 });

@@ -1329,4 +1329,113 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
       "import-type-reexport",
     );
   }, 240_000);
+
+  it("rolls back `export *` -> `export type *` and top-level type-only pure-value mutations in real Git worktree transactions (R2v4-01, R2v4-02)", async () => {
+    const createR2v4Fixture = (files: Readonly<Record<string, string>>): Fixture => {
+      const outer = makeTempDir("fasc-r2v4-e2e-");
+      const repoDir = path.join(outer, "repo");
+      const patchDir = path.join(outer, "patches");
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(patchDir, { recursive: true });
+      writeProjectFiles(repoDir, "", {
+        "package.json": JSON.stringify({
+          name: "r2v4-pkg",
+          version: "1.0.0",
+          private: true,
+          type: "module",
+          scripts: { test: "node --test tests/smoke.test.mjs" },
+        }),
+        ...files,
+        "tests/smoke.test.mjs": 'import { test } from "node:test";\ntest("smoke", () => {});\n',
+      });
+      initRepo(repoDir);
+      const app = createApplication({
+        storageMode: "file",
+        stateRoot: path.join(outer, "state"),
+        sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      });
+      return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+    };
+
+    const runReplaceAndAssertRollback = async (
+      files: Readonly<Record<string, string>>,
+      relPath: string,
+      newContent: string,
+      patchName: string,
+    ): Promise<void> => {
+      const fixture = createR2v4Fixture(files);
+      try {
+        const existing = fs.readFileSync(path.join(fixture.repoDir, relPath), "utf8");
+        const patchFile = path.join(fixture.patchDir, `${patchName}.json`);
+        fs.writeFileSync(
+          patchFile,
+          JSON.stringify({
+            mode: "refactor",
+            intent: "general_refactor",
+            operations: [
+              {
+                kind: "replace_full",
+                path: relPath,
+                expectedBeforeFingerprint: computeContentFingerprint(existing),
+                content: newContent,
+              },
+            ],
+          }),
+          "utf8",
+        );
+        const run = await runCliCapture(fixture.app, [
+          "refactor", "patch", fixture.repoDir,
+          "--patch-file", patchFile,
+          "--allow-exec",
+          "--json",
+        ]);
+        expect(run.exitCode, `${patchName}:\n${run.stderr}\n${run.stdout}`).toBe(1);
+        const outcome = JSON.parse(run.stdout) as OutcomeShape;
+        expect(outcome.status, patchName).toBe("rolled_back");
+        expect(publicApiGate(outcome).reasonCode, patchName).toBe("BREAKING_PUBLIC_API_CHANGE");
+        expectRepoUntouched(fixture);
+      } finally {
+        await fixture.app.dispose();
+      }
+    };
+
+    // (a) R2v4-01: changing `export * from "./mod.ts"` -> `export type * from "./mod.ts"` MUST roll back.
+    await runReplaceAndAssertRollback(
+      {
+        "src/mod.ts": [
+          "export class MyClass { value = 1; }",
+          "export function compute(x: number): number { return x * 2; }",
+          "",
+        ].join("\n"),
+        "src/index.ts": 'export * from "./mod.ts";\n',
+      },
+      "src/index.ts",
+      'export type * from "./mod.ts";\n',
+      "star-to-type-star",
+    );
+
+    // (b) R2v4-02: mutating pure-value signatures behind `export type { compute, VERSION }` / `import type; export` MUST roll back.
+    await runReplaceAndAssertRollback(
+      {
+        "src/mod.ts": [
+          "export function compute(x: number): number { return x * 2; }",
+          "export const VERSION = 1 as const;",
+          "",
+        ].join("\n"),
+        "src/index.ts": [
+          'export type { compute, VERSION } from "./mod.ts";',
+          'import type { compute as c2, VERSION as v2 } from "./mod.ts";',
+          "export { c2, v2 };",
+          "",
+        ].join("\n"),
+      },
+      "src/mod.ts",
+      [
+        "export function compute(x: string): boolean { return x.length > 0; }",
+        'export const VERSION = "two" as const;',
+        "",
+      ].join("\n"),
+      "type-only-pure-value-mutation",
+    );
+  }, 180_000);
 });

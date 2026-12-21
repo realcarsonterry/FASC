@@ -47,8 +47,12 @@ export { resolveTsPublicSubpath };
  *   keeping explicit `public` equivalent to implicit), unifies top-level and namespace
  *   type-only alias chain detection (`export *` barrels and `import type; export`), and
  *   retains `type-only-value` contracts for value exports inside `export type * as ns`.
+ * - 1.6 (R2v4): unified module export type-only reachability detects `export type *` star
+ *   re-exports (top-level, multi-hop barrels, namespaces, cycles, mixed explicit exports),
+ *   and top-level type-only exports of pure values emit `type-only-value` canonical forms
+ *   (or fail closed when neither value nor type) instead of collapsing to `"any"`.
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.5";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.6";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;

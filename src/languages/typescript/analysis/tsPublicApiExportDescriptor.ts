@@ -12,7 +12,7 @@ import {
   canonicalizeTsType,
 } from "./tsTypeCanonicalizer.js";
 import type { CanonicalizeTsTypeOptions } from "./tsTypeCanonicalizer.js";
-import { isExportAliasTypeOnly } from "./tsNamespaceCanonicalizer.js";
+import { isModuleExportTypeOnly } from "./tsExportTypeOnly.js";
 
 const TYPE_FORMAT_FLAGS =
   ts.TypeFormatFlags.NoTruncation |
@@ -89,10 +89,13 @@ function resolveReExportSource(
 
 function classifyExportCategory(
   checker: ts.TypeChecker,
+  entryFile: SourceFile,
+  exportName: string,
   exportSymbol: MorphSymbol,
   resolvedSymbol: MorphSymbol,
 ): UnifiedPublicExportCategory {
-  if (isExportAliasTypeOnly(checker, exportSymbol.compilerSymbol)) {
+  const entryModuleSymbol = checker.getSymbolAtLocation(entryFile.compilerNode);
+  if (isModuleExportTypeOnly(checker, entryModuleSymbol, exportName, exportSymbol.compilerSymbol)) {
     return "type";
   }
   const flags = resolvedSymbol.getFlags();
@@ -237,6 +240,54 @@ export function resolveTargetSymbol(exportSymbol: MorphSymbol): MorphSymbol {
 
 const MODULE_NAMESPACE_FLAGS = ts.SymbolFlags.ValueModule | ts.SymbolFlags.NamespaceModule;
 
+function isUnresolvedAliasTarget(tsSymbol: ts.Symbol): boolean {
+  if ((tsSymbol.flags & ts.SymbolFlags.Alias) !== 0) {
+    return true;
+  }
+  const isUnknownTransient =
+    tsSymbol.flags === (ts.SymbolFlags.Property | ts.SymbolFlags.Transient) &&
+    tsSymbol.getName() === "unknown" &&
+    tsSymbol.valueDeclaration === undefined &&
+    (tsSymbol.getDeclarations()?.length ?? 0) === 0;
+  return isUnknownTransient;
+}
+
+function describeTypeCategoryExport(
+  checker: ts.TypeChecker,
+  exportName: string,
+  tsSymbol: ts.Symbol,
+  location: ts.Node,
+  options: CanonicalizeTsTypeOptions,
+): TypePair {
+  if (isUnresolvedAliasTarget(tsSymbol)) {
+    return {
+      display: `indeterminate ${exportName}`,
+      comparison: null,
+      indeterminateReason: `Type-only export '${exportName}' is unresolved and cannot be canonicalised safely.`,
+    };
+  }
+  if ((tsSymbol.flags & ts.SymbolFlags.Type) !== 0) {
+    return describeDeclaredType(checker, tsSymbol, location, options);
+  }
+  if ((tsSymbol.flags & ts.SymbolFlags.Value) !== 0) {
+    const valuePair = describeValueType(
+      checker,
+      checker.getTypeOfSymbolAtLocation(tsSymbol, location),
+      options,
+    );
+    return {
+      display: `type-only-value ${valuePair.display}`,
+      comparison: valuePair.comparison === null ? null : `type-only-value ${valuePair.comparison}`,
+      indeterminateReason: valuePair.indeterminateReason,
+    };
+  }
+  return {
+    display: `indeterminate ${exportName}`,
+    comparison: null,
+    indeterminateReason: `Type-only export '${exportName}' has neither value nor type representation and cannot be canonicalised safely.`,
+  };
+}
+
 export function describePublicExport(
   managedProject: ManagedTsProject,
   entryPath: WorkspacePath,
@@ -248,14 +299,14 @@ export function describePublicExport(
   const checker = managedProject.getTypeChecker().compilerObject;
   const tsSymbol = resolvedSymbol.compilerSymbol;
   const firstDecl = resolvedSymbol.getDeclarations()[0]?.compilerNode ?? entryFile.compilerNode;
-  const category = classifyExportCategory(checker, exportSymbol, resolvedSymbol);
+  const category = classifyExportCategory(checker, entryFile, exportName, exportSymbol, resolvedSymbol);
   const canonicalOptions = createCanonicalOptions(managedProject);
 
   let pair: TypePair;
   if ((tsSymbol.flags & MODULE_NAMESPACE_FLAGS) !== 0) {
     pair = describeModuleNamespace(checker, tsSymbol, firstDecl, canonicalOptions, category === "type");
   } else if (category === "type") {
-    pair = describeDeclaredType(checker, tsSymbol, firstDecl, canonicalOptions);
+    pair = describeTypeCategoryExport(checker, exportName, tsSymbol, firstDecl, canonicalOptions);
   } else if (category === "value-and-type") {
     pair = combinePairs(
       describeValueType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), canonicalOptions),

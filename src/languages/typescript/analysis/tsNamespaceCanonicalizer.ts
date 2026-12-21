@@ -6,6 +6,7 @@ import {
   resolveCanonicalSymbolName,
 } from "./tsTypeMemberCanonicalizer.js";
 import type { CanonicalContext, RenderTypeFn } from "./tsTypeMemberCanonicalizer.js";
+import { isModuleExportTypeOnly } from "./tsExportTypeOnly.js";
 
 /**
  * Canonicalisation of declared type-alias symbols (with declaration-level type parameters)
@@ -62,48 +63,6 @@ export function renderDeclaredSymbolType(
     return `<${params.join(", ")}> = ${body}`;
   }
   return body;
-}
-
-const MAX_ALIAS_HOPS = 32;
-
-function isTypeOnlyAliasDeclaration(decl: ts.Declaration): boolean {
-  if (ts.isExportSpecifier(decl)) {
-    if (decl.isTypeOnly) return true;
-    const exportDecl = decl.parent.parent;
-    return ts.isExportDeclaration(exportDecl) && exportDecl.isTypeOnly;
-  }
-  if (ts.isNamespaceExport(decl)) {
-    return ts.isExportDeclaration(decl.parent) && decl.parent.isTypeOnly;
-  }
-  if (ts.isImportSpecifier(decl)) {
-    if (decl.isTypeOnly) return true;
-    const importClause = decl.parent.parent;
-    return ts.isImportClause(importClause) && importClause.isTypeOnly;
-  }
-  if (ts.isNamespaceImport(decl)) {
-    return ts.isImportClause(decl.parent) && decl.parent.isTypeOnly;
-  }
-  if (ts.isImportClause(decl)) {
-    return decl.isTypeOnly;
-  }
-  return false;
-}
-
-export function isExportAliasTypeOnly(checker: ts.TypeChecker, exportSymbol: ts.Symbol): boolean {
-  let current: ts.Symbol | undefined = exportSymbol;
-  const seen = new Set<ts.Symbol>();
-  for (let hop = 0; hop < MAX_ALIAS_HOPS && current !== undefined && !seen.has(current); hop += 1) {
-    seen.add(current);
-    if ((current.flags & ts.SymbolFlags.Alias) === 0) {
-      return false;
-    }
-    const decls = current.getDeclarations() ?? [];
-    if (decls.length > 0 && decls.every((decl) => isTypeOnlyAliasDeclaration(decl))) {
-      return true;
-    }
-    current = checker.getImmediateAliasedSymbol(current);
-  }
-  return false;
 }
 
 function formatNamespaceMemberEntry(
@@ -170,6 +129,7 @@ function renderResolvedNamespaceSymbol(
 
 function renderNamespaceMember(
   ctx: CanonicalContext,
+  moduleSymbol: ts.Symbol,
   exportSymbol: ts.Symbol,
   fallbackLocation: ts.Node,
   depth: number,
@@ -187,7 +147,8 @@ function renderNamespaceMember(
       `Namespace export '${exportName}' is an unresolved alias and cannot be canonicalised safely.`,
     );
   }
-  const memberTypeOnly = namespaceTypeOnly || isExportAliasTypeOnly(ctx.checker, exportSymbol);
+  const memberTypeOnly =
+    namespaceTypeOnly || isModuleExportTypeOnly(ctx.checker, moduleSymbol, exportName, exportSymbol);
   if (isModuleSymbol(resolved)) {
     const nested = renderModuleNamespace(ctx, resolved, depth + 1, renderType, memberTypeOnly);
     if (nested === null) return null;
@@ -240,7 +201,15 @@ export function renderModuleNamespace(
       .sort((left, right) => (left.getName() < right.getName() ? -1 : left.getName() > right.getName() ? 1 : 0));
     const members: string[] = [];
     for (const exp of exports) {
-      const rendered = renderNamespaceMember(ctx, exp, fallbackLocation, depth, renderType, typeOnly);
+      const rendered = renderNamespaceMember(
+        ctx,
+        moduleSymbol,
+        exp,
+        fallbackLocation,
+        depth,
+        renderType,
+        typeOnly,
+      );
       if (rendered === null) return null;
       members.push(rendered);
     }
