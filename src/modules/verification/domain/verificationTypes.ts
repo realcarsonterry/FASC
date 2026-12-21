@@ -27,6 +27,12 @@ import type {
   ExternalChecksGateDetails,
   ExternalChecksGatePolicy,
 } from "./externalChecksTypes.js";
+import type {
+  ApplicationAlternativeVerificationKind,
+  EnvPassThroughPurpose,
+  TestTarget,
+  VerificationProvenance,
+} from "./testTargetTypes.js";
 
 export type {
   ArchitectureFitnessDiffResult,
@@ -97,13 +103,17 @@ export type GateReasonCode =
   | "NO_TEST_RUNNER" | "DEFAULT_PLACEHOLDER" | "INVALID_PROJECT_MANIFEST"
   | "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE" | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "TEST_EXIT_NON_ZERO" | "TEST_TIMEOUT" | "TEST_ABORTED" | "TEST_RUNNER_UNAVAILABLE"
+  | "TEST_TARGET_UNVERIFIED" | "CANDIDATE_DRIFT"
   | "WORKSPACE_BOUNDARY_ERROR" | "SHORT_CIRCUITED" | "GATE_UNEXPECTED_ERROR";
 
 export type ExecutionAuthorizationScope =
   | "project_test_execution"
   | "executable_config_execution"
   | "project_test_and_executable_config"
-  | "local_toolchain_execution";
+  | "local_toolchain_execution"
+  | "candidate_build_execution"
+  | "managed_service_execution"
+  | "worktree_dependency_install";
 
 export interface ExecutionAuthorization {
   readonly granted: true;
@@ -112,6 +122,8 @@ export interface ExecutionAuthorization {
   readonly grantedBy: string;
   readonly reason?: string;
   readonly allowedExecutableConfigTools?: readonly string[];
+  readonly allowedEnvKeys?: readonly string[];
+  readonly allowedEnvTargets?: readonly EnvPassThroughPurpose[];
 }
 
 export interface GatePolicyRule {
@@ -123,7 +135,11 @@ export interface VerificationPolicy {
   readonly gates: Readonly<Record<VerificationGateId, GatePolicyRule>>;
   readonly failFast: boolean;
   readonly typecheck: { readonly failOnBaselineErrors: boolean };
-  readonly publicApi: { readonly failOnAddedExports: boolean };
+  readonly publicApi: {
+    readonly failOnAddedExports: boolean;
+    readonly allowApplicationAlternativeVerification?: boolean;
+    readonly applicationAlternativeVerification?: ApplicationAlternativeVerificationKind;
+  };
   readonly architectureFitness: ArchitectureFitnessGatePolicy;
   readonly externalChecks: ExternalChecksGatePolicy;
   readonly projectTests: {
@@ -272,6 +288,7 @@ export interface ProjectTestEnvironmentFingerprint {
   readonly nodeVersion: string;
   readonly allowedEnvKeys: readonly string[];
   readonly overrideEnvKeys: readonly string[];
+  readonly passedEnvKeys?: readonly string[];
 }
 
 export interface ProjectTestGateDetails {
@@ -290,6 +307,8 @@ export interface ProjectTestGateDetails {
   readonly stdoutSummary: string;
   readonly stderrSummary: string;
   readonly environmentFingerprint: ProjectTestEnvironmentFingerprint | null;
+  readonly testTarget?: TestTarget;
+  readonly provenance?: VerificationProvenance;
 }
 
 export type VerificationGateDetails =
@@ -346,4 +365,5 @@ export interface VerificationReport {
   readonly summary: VerificationReportSummary;
   readonly actionableFeedback: readonly VerificationFeedbackItem[];
   readonly limitations: readonly string[];
+  readonly provenance?: VerificationProvenance;
 }

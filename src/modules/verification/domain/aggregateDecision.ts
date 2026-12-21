@@ -1,3 +1,4 @@
+import { evaluateApplicationAlternativeVerification } from "./testTargetPolicy.js";
 import type {
   DecisionAggregationResult,
   ExecutionAuthorization,
@@ -44,6 +45,27 @@ export function isLocalToolchainAuthorized(
 ): boolean {
   const scopes = collectAuthorizationScopes(authorization);
   return scopes.includes("local_toolchain_execution");
+}
+
+export function isCandidateBuildAuthorized(
+  authorization: ExecutionAuthorization | undefined,
+): boolean {
+  const scopes = collectAuthorizationScopes(authorization);
+  return scopes.includes("candidate_build_execution");
+}
+
+export function isManagedServiceAuthorized(
+  authorization: ExecutionAuthorization | undefined,
+): boolean {
+  const scopes = collectAuthorizationScopes(authorization);
+  return scopes.includes("managed_service_execution");
+}
+
+export function isDependencyInstallAuthorized(
+  authorization: ExecutionAuthorization | undefined,
+): boolean {
+  const scopes = collectAuthorizationScopes(authorization);
+  return scopes.includes("worktree_dependency_install");
 }
 
 export function isExecutableConfigAuthorized(
@@ -161,6 +183,8 @@ export function aggregateVerificationDecision(
     }
   }
 
+  const alternativeCaveats: string[] = [];
+
   for (const gateId of requiredGates) {
     const report = reportMap.get(gateId);
     if (report === undefined) {
@@ -169,6 +193,17 @@ export function aggregateVerificationDecision(
     }
     if (report.status === "needs_approval") {
       approvalPendingGates.push(gateId);
+    } else if (
+      gateId === "public_api" &&
+      report.status === "skipped" &&
+      report.reasonCode === "PUBLIC_API_APPLICATION_MODE"
+    ) {
+      const alt = evaluateApplicationAlternativeVerification(policy, reportMap);
+      if (alt.satisfied && alt.caveat !== null) {
+        alternativeCaveats.push(alt.caveat);
+      } else {
+        inconclusiveOrMissingGates.push(gateId);
+      }
     } else if (report.status === "skipped" || report.status === "inconclusive") {
       inconclusiveOrMissingGates.push(gateId);
     }
@@ -188,6 +223,6 @@ export function aggregateVerificationDecision(
     blockingGates,
     approvalPendingGates,
     inconclusiveOrMissingGates,
-    optionalCaveats: collectOptionalCaveats(policy, reportMap),
+    optionalCaveats: [...collectOptionalCaveats(policy, reportMap), ...alternativeCaveats],
   };
 }

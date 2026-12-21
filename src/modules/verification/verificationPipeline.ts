@@ -86,9 +86,20 @@ function collectGateDetailLimitations(gates: readonly VerificationGateReport[]):
   for (const gate of gates) {
     if (gate.details.kind === "external_checks") {
       items.push(...gate.details.limitations);
+    } else if (gate.details.kind === "project_tests" && gate.details.provenance !== undefined) {
+      items.push(...gate.details.provenance.limitations);
     }
   }
   return items;
+}
+
+function extractReportProvenance(gates: readonly VerificationGateReport[]) {
+  for (const gate of gates) {
+    if (gate.details.kind === "project_tests" && gate.details.provenance !== undefined) {
+      return gate.details.provenance;
+    }
+  }
+  return undefined;
 }
 
 export async function runVerificationPipeline(
@@ -146,6 +157,7 @@ export async function runVerificationPipeline(
     ]),
   ];
 
+  const provenance = extractReportProvenance(reports);
   return {
     schemaVersion: "1.0",
     decision: aggregation.decision,
@@ -155,5 +167,6 @@ export async function runVerificationPipeline(
     summary: summarizeGateStatuses(reports),
     actionableFeedback: buildActionableFeedback(reports),
     limitations,
+    ...(provenance !== undefined ? { provenance } : {}),
   };
 }

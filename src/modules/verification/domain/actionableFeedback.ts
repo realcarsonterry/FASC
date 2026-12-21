@@ -136,7 +136,11 @@ function extractProjectTestFeedback(
   const suggestedFix =
     gate.reasonCode === "TEST_TIMEOUT"
       ? "Investigate hanging async handles or slow loops in the failing test suite."
-      : "Fix the behavioral regression reported by the project test suite without weakening or deleting existing tests.";
+      : gate.reasonCode === "CANDIDATE_DRIFT"
+        ? "Prevent project tests from modifying protected candidate source files inside the worktree."
+        : gate.reasonCode === "TEST_TARGET_UNVERIFIED"
+          ? "Configure a managed-service profile that echoes instanceId and candidateFingerprint on its ready probe and ensure tests direct requests to BASE/PORT."
+          : "Fix the behavioral regression reported by the project test suite without weakening or deleting existing tests.";
 
   items.push({
     gateId: "project_tests",

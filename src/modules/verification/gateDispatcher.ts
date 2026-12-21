@@ -21,6 +21,7 @@ import type {
   ExternalChecksProviderPort,
   ProcessRunnerPort,
   ProjectTestCommandResolverPort,
+  ProjectTestProvenanceContext,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
 } from "./ports.js";
@@ -41,6 +42,7 @@ export interface RunVerificationPipelineInput {
   readonly externalChecksProvider?: ExternalChecksProviderPort;
   readonly testCommandResolver?: ProjectTestCommandResolverPort;
   readonly processRunner?: ProcessRunnerPort;
+  readonly testProvenanceContext?: ProjectTestProvenanceContext;
   readonly additionalLimitations?: readonly string[];
 }
 
@@ -59,6 +61,39 @@ function missingProviderReport(
     reasonCode,
     summary: `Gate '${gateId}' is enabled but no ${providerLabel} was provided.`,
     durationMs: 0,
+  });
+}
+
+function extractProvenanceOptions(prov: ProjectTestProvenanceContext | undefined) {
+  if (prov === undefined) return {};
+  return {
+    ...(prov.testTarget !== undefined ? { testTarget: prov.testTarget } : {}),
+    ...(prov.passEnvKeys !== undefined ? { passEnvKeys: prov.passEnvKeys } : {}),
+    ...(prov.candidateFingerprint !== undefined ? { candidateFingerprint: prov.candidateFingerprint } : {}),
+    ...(prov.toolchainFingerprint !== undefined ? { toolchainFingerprint: prov.toolchainFingerprint } : {}),
+    ...(prov.policyFingerprint !== undefined ? { policyFingerprint: prov.policyFingerprint } : {}),
+    ...(prov.managedServiceOutcome !== undefined ? { managedServiceOutcome: prov.managedServiceOutcome } : {}),
+    ...(prov.candidateDriftTracker !== undefined ? { candidateDriftTracker: prov.candidateDriftTracker } : {}),
+  };
+}
+
+function dispatchProjectTestGate(
+  policy: VerificationPolicy,
+  input: RunVerificationPipelineInput,
+): Promise<VerificationGateReport> | VerificationGateReport {
+  if (input.testCommandResolver === undefined) {
+    return missingProviderReport("project_tests", "TEST_RUNNER_UNAVAILABLE", "ProjectTestCommandResolverPort");
+  }
+  return runProjectTestGate({
+    workspacePath: input.workspacePath,
+    ...(input.projectRootPath !== undefined ? { projectRootPath: input.projectRootPath } : {}),
+    testCommandResolver: input.testCommandResolver,
+    policy: policy.projectTests,
+    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
+    ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...(input.processRunner !== undefined ? { processRunner: input.processRunner } : {}),
+    ...extractProvenanceOptions(input.testProvenanceContext),
   });
 }
 
@@ -104,19 +139,7 @@ export async function executeSingleGate(
       policy: policy.externalChecks,
     });
   }
-  if (input.testCommandResolver === undefined) {
-    return missingProviderReport(gateId, "TEST_RUNNER_UNAVAILABLE", "ProjectTestCommandResolverPort");
-  }
-  return runProjectTestGate({
-    workspacePath: input.workspacePath,
-    ...(input.projectRootPath !== undefined ? { projectRootPath: input.projectRootPath } : {}),
-    testCommandResolver: input.testCommandResolver,
-    policy: policy.projectTests,
-    ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
-    ...(input.envOverrides !== undefined ? { envOverrides: input.envOverrides } : {}),
-    ...(input.signal !== undefined ? { signal: input.signal } : {}),
-    ...(input.processRunner !== undefined ? { processRunner: input.processRunner } : {}),
-  });
+  return dispatchProjectTestGate(policy, input);
 }
 
 export async function runGateSafely(

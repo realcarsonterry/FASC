@@ -1,6 +1,11 @@
 import type { ProjectTestCommandResolution } from "../../languages/contracts/public.js";
 import type { Result } from "../../shared/result.js";
 import type {
+  CandidateDriftCheckResult,
+  ManagedServicePreparationOutcome,
+  TestTarget,
+} from "./domain/testTargetTypes.js";
+import type {
   VerificationArchitectureFitnessSnapshot,
   VerificationDiagnosticsSnapshot,
   VerificationExternalChecksSnapshot,
@@ -83,4 +88,19 @@ export interface ProcessRunnerPort {
   run(
     options: ControlledProcessRequest,
   ): Promise<Result<ControlledProcessResult, ControlledProcessError>>;
+}
+
+export interface CandidateDriftTrackerPort {
+  captureBeforeTests(): MaybePromise<void>;
+  checkAfterTests(): MaybePromise<CandidateDriftCheckResult>;
+}
+
+export interface ProjectTestProvenanceContext {
+  readonly candidateFingerprint?: string;
+  readonly toolchainFingerprint?: string;
+  readonly policyFingerprint?: string;
+  readonly testTarget?: TestTarget;
+  readonly passEnvKeys?: readonly string[];
+  readonly managedServiceOutcome?: ManagedServicePreparationOutcome;
+  readonly candidateDriftTracker?: CandidateDriftTrackerPort;
 }

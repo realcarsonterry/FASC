@@ -4,10 +4,40 @@ export {
 } from "./domain/actionableFeedback.js";
 export {
   aggregateVerificationDecision,
+  isCandidateBuildAuthorized,
+  isDependencyInstallAuthorized,
   isExecutableConfigAuthorized,
   isLocalToolchainAuthorized,
+  isManagedServiceAuthorized,
   isValidExecutionAuthorization,
 } from "./domain/aggregateDecision.js";
+export {
+  MANAGED_SERVICE_RESERVED_ENV_KEYS,
+  collectManagedServiceReservedKeys,
+  evaluateApplicationAlternativeVerification,
+  isReservedFascControlKey,
+  normalizeEnvKeyForPlatform,
+  validatePassEnvKeys,
+} from "./domain/testTargetPolicy.js";
+export type {
+  AlternativeVerificationEvaluation,
+  PassEnvValidationError,
+  PassEnvValidationErrorCode,
+} from "./domain/testTargetPolicy.js";
+export type {
+  ApplicationAlternativeVerificationKind,
+  CandidateDriftCheckResult,
+  CandidateServiceHitEvidence,
+  CommandArgvSpec,
+  EnvPassThroughPurpose,
+  ManagedServicePreparationFailureCode,
+  ManagedServicePreparationOutcome,
+  ManagedServiceProfile,
+  ManagedServiceReadyProbeSpec,
+  TestTarget,
+  VerificationProvenance,
+  VerificationTargetBinding,
+} from "./domain/testTargetTypes.js";
 export { evaluateArchitectureFitnessDiff } from "./domain/architectureFitnessDiff.js";
 export {
   buildExternalDiagnosticKey,
@@ -95,6 +125,7 @@ export { runTypeCheckGate } from "./gates/typeCheckGate.js";
 export type { TypeCheckGateInput } from "./gates/typeCheckGate.js";
 export type {
   ArchitectureFitnessProviderPort,
+  CandidateDriftTrackerPort,
   ControlledProcessError,
   ControlledProcessRequest,
   ControlledProcessResult,
@@ -104,6 +135,7 @@ export type {
   ProcessRunnerPort,
   ProjectTestCommandResolverInput,
   ProjectTestCommandResolverPort,
+  ProjectTestProvenanceContext,
   PublicApiProviderPort,
   TypeDiagnosticsProviderPort,
 } from "./ports.js";
