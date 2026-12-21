@@ -6,8 +6,8 @@ import {
   patchPolicySchema,
 } from "../../contracts/public.js";
 import {
-  PUBLIC_API_SCOPE_MODE_VALUES,
   nonEmptyTrimmedString,
+  publicApiModeSchema,
   validatePublicApiScopeFields,
   workspacePathTransformSchema,
 } from "./common.js";
@@ -54,7 +54,7 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   testExecutionReason: z.string().optional(),
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(patchApprovalRecordWireSchema).optional(),
-  publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+  publicApiMode: publicApiModeSchema,
   entryFiles: z.array(z.string()).optional(),
 });
 
@@ -98,7 +98,7 @@ export const applyVerifiedPatchArgsSchema = z
   testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
     dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(patchApprovalRecordStrictSchema).optional(),
-    publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+    publicApiMode: publicApiModeSchema,
     entryFiles: z.array(workspacePathTransformSchema).optional(),
   })
   .superRefine(validatePublicApiScopeFields);

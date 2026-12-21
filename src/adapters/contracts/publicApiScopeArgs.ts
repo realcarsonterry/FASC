@@ -12,7 +12,7 @@ export const PUBLIC_API_SCOPE_MODES = [
 
 export type PublicApiScopeMode = (typeof PUBLIC_API_SCOPE_MODES)[number];
 
-export function isPublicApiScopeMode(raw: string): raw is PublicApiScopeMode {
+function isPublicApiScopeMode(raw: string): raw is PublicApiScopeMode {
   return (PUBLIC_API_SCOPE_MODES as readonly string[]).includes(raw);
 }
 
@@ -36,6 +36,61 @@ export interface RawPublicApiScopeInput {
 
 const MODE_LIST = PUBLIC_API_SCOPE_MODES.join("|");
 
+export interface PublicApiScopeCombinationIssue {
+  readonly field: "entryFiles" | "publicApiMode";
+  readonly message: string;
+}
+
+export interface PublicApiScopeCombinationLabels {
+  readonly modeLabel: string;
+  readonly entryLabel: string;
+  readonly conflictModeWord?: string;
+  readonly requiredEntrySuffix?: string;
+}
+
+const DEFAULT_COMBINATION_LABELS: Required<PublicApiScopeCombinationLabels> = {
+  modeLabel: "publicApiMode",
+  entryLabel: "entryFiles",
+  conflictModeWord: "publicApiMode",
+  requiredEntrySuffix: "entry",
+};
+
+/**
+ * Single source of truth for conflicting / unusable Public API scope combinations
+ * shared by both the CLI parser and the MCP Zod refinements.
+ */
+export function validatePublicApiScopeCombination(
+  mode: PublicApiScopeMode | undefined,
+  entryCount: number | undefined,
+  labels?: PublicApiScopeCombinationLabels,
+): PublicApiScopeCombinationIssue | null {
+  const { modeLabel, entryLabel, conflictModeWord, requiredEntrySuffix } = {
+    ...DEFAULT_COMBINATION_LABELS,
+    ...labels,
+  };
+
+  if (entryCount === 0) {
+    return {
+      field: "entryFiles",
+      message:
+        "An explicit empty entryFiles array is rejected: supply at least one entry file or omit the parameter.",
+    };
+  }
+  if (entryCount !== undefined && mode !== undefined && mode !== "explicit-entries") {
+    return {
+      field: "entryFiles",
+      message: `${entryLabel} conflicts with ${modeLabel} '${mode}'; entry files are only allowed with ${conflictModeWord} 'explicit-entries'.`,
+    };
+  }
+  if (mode === "explicit-entries" && entryCount === undefined) {
+    return {
+      field: "publicApiMode",
+      message: `${modeLabel} 'explicit-entries' requires at least one ${entryLabel} ${requiredEntrySuffix}.`,
+    };
+  }
+  return null;
+}
+
 /**
  * Rejects every conflicting / unusable combination before anything reaches the workflow:
  * an explicit empty array, a mode that conflicts with entry files, an unknown mode, and
@@ -49,12 +104,18 @@ export function parsePublicApiScopeArgs(raw: RawPublicApiScopeInput): PublicApiS
     return { ok: false, message: `--public-api-mode must be one of ${MODE_LIST}; got '${mode}'.` };
   }
 
-  if (rawEntries !== undefined && rawEntries.length === 0) {
-    return {
-      ok: false,
-      message:
-        "An explicit empty entryFiles array is rejected: supply at least one entry file or omit the parameter.",
-    };
+  const combinationIssue = validatePublicApiScopeCombination(
+    mode,
+    rawEntries === undefined ? undefined : rawEntries.length,
+    {
+      modeLabel: "--public-api-mode",
+      entryLabel: "--entry-files",
+      conflictModeWord: "mode",
+      requiredEntrySuffix: "<path>",
+    },
+  );
+  if (combinationIssue !== null) {
+    return { ok: false, message: combinationIssue.message };
   }
 
   if (rawEntries !== undefined) {
@@ -70,23 +131,11 @@ export function parsePublicApiScopeArgs(raw: RawPublicApiScopeInput): PublicApiS
       // Legacy `publicApiEntryFiles` shape, kept byte-compatible with prior releases.
       return { ok: true, value: { entryFiles: parsed } };
     }
-    if (mode !== "explicit-entries") {
-      return {
-        ok: false,
-        message: `--entry-files conflicts with --public-api-mode '${mode}'; entry files are only allowed with mode 'explicit-entries'.`,
-      };
-    }
     return { ok: true, value: { scope: { mode: "explicit-entries", entries: parsed } } };
   }
 
-  if (mode === undefined) {
+  if (mode === undefined || mode === "explicit-entries") {
     return { ok: true, value: {} };
-  }
-  if (mode === "explicit-entries") {
-    return {
-      ok: false,
-      message: "--public-api-mode explicit-entries requires at least one --entry-files <path>.",
-    };
   }
   return { ok: true, value: { scope: { mode } } };
 }

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  PUBLIC_API_SCOPE_MODES,
+  validatePublicApiScopeCombination,
+} from "../../contracts/public.js";
+import type { PublicApiScopeMode } from "../../contracts/public.js";
 import type { ApiScopeRequest } from "../../../languages/contracts/public.js";
 import { createWorkspacePath } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
@@ -22,53 +27,30 @@ export const workspacePathTransformSchema = z
     return parsed.value;
   });
 
-export const PUBLIC_API_SCOPE_MODE_VALUES = [
-  "auto",
-  "package-exports",
-  "explicit-entries",
-  "all-exports",
-  "application",
-] as const;
+export const publicApiModeSchema = z.enum(PUBLIC_API_SCOPE_MODES).optional();
 
 export interface PublicApiScopeFields {
-  readonly publicApiMode?: (typeof PUBLIC_API_SCOPE_MODE_VALUES)[number] | undefined;
+  readonly publicApiMode?: PublicApiScopeMode | undefined;
   readonly entryFiles?: readonly WorkspacePath[] | undefined;
 }
 
 /**
- * Rejects every conflicting or unusable Public API scope combination before the tool runs:
- * an explicit empty array, entry files combined with a non-explicit mode, and
- * `explicit-entries` without entries.
+ * Rejects every conflicting or unusable Public API scope combination before the tool runs,
+ * delegating directly to the single-source validator in `adapters/contracts/`.
  */
 export function validatePublicApiScopeFields(
   data: PublicApiScopeFields,
   ctx: z.RefinementCtx,
 ): void {
-  const mode = data.publicApiMode;
-  const entries = data.entryFiles;
-
-  if (entries !== undefined && entries.length === 0) {
+  const issue = validatePublicApiScopeCombination(
+    data.publicApiMode,
+    data.entryFiles === undefined ? undefined : data.entryFiles.length,
+  );
+  if (issue !== null) {
     ctx.addIssue({
       code: "custom",
-      path: ["entryFiles"],
-      message:
-        "An explicit empty entryFiles array is rejected: supply at least one entry file or omit the parameter.",
-    });
-    return;
-  }
-  if (entries !== undefined && mode !== undefined && mode !== "explicit-entries") {
-    ctx.addIssue({
-      code: "custom",
-      path: ["entryFiles"],
-      message: `entryFiles conflicts with publicApiMode '${mode}'; entry files are only allowed with publicApiMode 'explicit-entries'.`,
-    });
-    return;
-  }
-  if (mode === "explicit-entries" && entries === undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["publicApiMode"],
-      message: "publicApiMode 'explicit-entries' requires at least one entryFiles entry.",
+      path: [issue.field],
+      message: issue.message,
     });
   }
 }

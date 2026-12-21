@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  PUBLIC_API_SCOPE_MODE_VALUES,
   REFACTOR_OPERATIONS,
   nonEmptyTrimmedString,
+  publicApiModeSchema,
   validatePublicApiScopeFields,
   workspacePathTransformSchema,
 } from "./common.js";
@@ -137,7 +137,7 @@ export const applySafeRefactorWireSchema = z.strictObject({
   testExecutionReason: z.string().optional(),
   dependencyStrategy: dependencyStrategyWireSchema.optional(),
   approvedUnknowns: z.array(approvalRecordWireSchema).optional(),
-  publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+  publicApiMode: publicApiModeSchema,
   entryFiles: z.array(z.string()).optional(),
 });
 
@@ -208,7 +208,7 @@ export const applySafeRefactorArgsSchema = z
     testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
     dependencyStrategy: dependencyStrategyStrictSchema.optional(),
     approvedUnknowns: z.array(approvedUnknownStrictSchema).optional(),
-    publicApiMode: z.enum(PUBLIC_API_SCOPE_MODE_VALUES).optional(),
+    publicApiMode: publicApiModeSchema,
     entryFiles: z.array(workspacePathTransformSchema).optional(),
   })
   .superRefine((data, ctx) => {
