@@ -355,4 +355,86 @@ describe("InMemoryEvidenceStore and evidence sanitization", () => {
     expect(page.items[0]?.operation).toBe("verifiedPatch");
     expect(page.items[0]?.symbolId).toBeNull();
   });
+
+  it("redacts host workspace and worktree paths inside public_api added/removed/changed signatures (R2v-03)", () => {
+    const context = {
+      workspaceRoot: "C:\\Users\\Alice\\Repo\\demo",
+      worktreePath: "C:\\Users\\Alice\\AppData\\Local\\Temp\\fasc-wt-9",
+    };
+    const report: VerificationReport = {
+      schemaVersion: "1.0",
+      decision: "blocked",
+      decisionReason: "Public API breaking change",
+      policy: DEFAULT_REFACTOR_VERIFICATION_POLICY,
+      gates: [
+        {
+          gateId: "public_api",
+          status: "failed",
+          reasonCode: "BREAKING_PUBLIC_API_CHANGE",
+          summary: "Public API changed",
+          durationMs: 12,
+          warnings: [],
+          details: {
+            kind: "public_api",
+            mode: "diff",
+            candidateExportCount: 1,
+            scopeMode: "auto",
+            coverage: { protectedCount: 1, discoveredCount: 1, limitations: [] },
+            uncoveredExports: [],
+            added: [
+              {
+                entryFile: wp("src/index.ts"),
+                name: "addedNs",
+                category: "value",
+                signature: 'typeof import("C:/Users/Alice/AppData/Local/Temp/fasc-wt-9/src/a")',
+                comparisonSignature: '"C:/Users/Alice/AppData/Local/Temp/fasc-wt-9/src/a" { x: number; }',
+                comparisonIndeterminateReason: null,
+                identity: { projectId: "typescript:." as never, scopeId: "module:./src", qualifiedName: "addedNs" },
+                reExportSource: null,
+              },
+            ],
+            removed: [
+              {
+                entryFile: wp("src/index.ts"),
+                name: "removedNs",
+                category: "value",
+                signature: 'typeof import("C:/Users/Alice/Repo/demo/src/b")',
+                comparisonSignature: '"C:/Users/Alice/Repo/demo/src/b" { y: string; }',
+                comparisonIndeterminateReason: null,
+                identity: { projectId: "typescript:." as never, scopeId: "module:./src", qualifiedName: "removedNs" },
+                reExportSource: null,
+              },
+            ],
+            changed: [
+              {
+                entryFile: wp("src/index.ts"),
+                name: "paymentNs",
+                identity: { projectId: "typescript:." as never, scopeId: "module:./src", qualifiedName: "paymentNs" },
+                beforeCategory: "value",
+                afterCategory: "value",
+                beforeSignature: 'typeof import("C:/Users/Alice/Repo/demo/src/payment")',
+                afterSignature: 'typeof import("C:/Users/Alice/AppData/Local/Temp/fasc-wt-9/src/payment")',
+                beforeComparisonSignature: '"C:/Users/Alice/Repo/demo/src/payment" { pay: () => void; }',
+                afterComparisonSignature: '"C:/Users/Alice/AppData/Local/Temp/fasc-wt-9/src/payment" { pay: () => void; }',
+              },
+            ],
+            compilerMismatch: null,
+            incomparableReason: null,
+            incomparableDetail: null,
+          },
+        },
+      ],
+      summary: { totalGates: 1, passed: 0, failed: 1, skipped: 0, needsApproval: 0, inconclusive: 0 },
+      actionableFeedback: [],
+      limitations: [],
+    };
+
+    const sanitized = sanitizeEvidenceRecord(makeRecord("evd_pubapi_leak", { gateReport: report }), context);
+    const serialized = JSON.stringify(sanitized);
+    expect(serialized).not.toContain("Alice");
+    expect(serialized).not.toContain("fasc-wt-9");
+    expect(serialized).not.toMatch(/[a-zA-Z]:[\\/]/);
+    expect(serialized).toContain("<workspace>");
+    expect(serialized).toContain("<worktree>");
+  });
 });

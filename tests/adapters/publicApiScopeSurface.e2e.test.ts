@@ -907,4 +907,156 @@ describe("Public API scope parameters are callable from the real CLI and MCP ent
       await strictMoveReExport.app.dispose();
     }
   }, 180_000);
+
+  it("handles `export * as ns` and `as const` in real Git worktree transactions without false rollback or evidence path leakage (R2v-02, R2v-03, R2v-04)", async () => {
+    const createNsFixture = (): Fixture => {
+      const outer = makeTempDir("fasc-r2v-ns-");
+      const repoDir = path.join(outer, "repo");
+      const patchDir = path.join(outer, "patches");
+      fs.mkdirSync(repoDir, { recursive: true });
+      fs.mkdirSync(patchDir, { recursive: true });
+      writeProjectFiles(repoDir, "", {
+        "package.json": JSON.stringify({
+          name: "r2v-ns-pkg",
+          version: "1.0.0",
+          private: true,
+          type: "module",
+          scripts: { test: "node --test tests/smoke.test.mjs" },
+        }),
+        "src/payment.ts": [
+          "export function pay(cents: number): number { return cents; }",
+          "export interface Receipt { id: string; }",
+          "",
+        ].join("\n"),
+        "src/index.ts": [
+          'export * as paymentNs from "./payment.ts";',
+          'export const cfg = { a: 1, b: "x" } as const;',
+          "",
+        ].join("\n"),
+        "tests/smoke.test.mjs": 'import { test } from "node:test";\ntest("smoke", () => {});\n',
+      });
+      initRepo(repoDir);
+      const app = createApplication({
+        storageMode: "file",
+        stateRoot: path.join(outer, "state"),
+        sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      });
+      return { repoDir, patchDir, app, initialSha: runGit(repoDir, ["rev-parse", "HEAD"]) };
+    };
+
+    const writeReplacePatch = (fixture: Fixture, relPath: string, content: string, name: string): string => {
+      const existing = fs.readFileSync(path.join(fixture.repoDir, relPath), "utf8");
+      const patchFile = path.join(fixture.patchDir, `${name}.json`);
+      fs.writeFileSync(
+        patchFile,
+        JSON.stringify({
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: relPath,
+              expectedBeforeFingerprint: computeContentFingerprint(existing),
+              content,
+            },
+          ],
+        }),
+        "utf8",
+      );
+      return patchFile;
+    };
+
+    // (a) Harmless comment inside `export * as paymentNs` target MUST commit cleanly across worktree paths.
+    const commentFixture = createNsFixture();
+    try {
+      const patchFile = writeReplacePatch(
+        commentFixture,
+        "src/payment.ts",
+        [
+          "// harmless documentation comment",
+          "export function pay(cents: number): number { return cents; }",
+          "export interface Receipt { id: string; }",
+          "",
+        ].join("\n"),
+        "harmless-comment",
+      );
+      const run = await runCliCapture(commentFixture.app, [
+        "refactor", "patch", commentFixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, `${run.stderr}\n${run.stdout}`).toBe(0);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("committed");
+      expect(publicApiGate(outcome).status).toBe("passed");
+    } finally {
+      await commentFixture.app.dispose();
+    }
+
+    // (b) Deleting `export interface Receipt` from namespace target MUST roll back AND evidence must leak zero host/worktree paths.
+    const breakNsFixture = createNsFixture();
+    try {
+      const patchFile = writeReplacePatch(
+        breakNsFixture,
+        "src/payment.ts",
+        "export function pay(cents: number): number { return cents; }\n",
+        "delete-ns-interface",
+      );
+      const run = await runCliCapture(breakNsFixture.app, [
+        "refactor", "patch", breakNsFixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape & { readonly evidenceId?: string };
+      expect(outcome.status).toBe("rolled_back");
+      expect(publicApiGate(outcome).reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expectRepoUntouched(breakNsFixture);
+
+      expect(typeof outcome.evidenceId).toBe("string");
+      const evd = await breakNsFixture.app.getEvidence({ evidenceId: outcome.evidenceId ?? "" });
+      expect(evd.ok).toBe(true);
+      if (evd.ok) {
+        const serialized = JSON.stringify(evd.value);
+        const repoPosix = breakNsFixture.repoDir.replace(/\\/g, "/");
+        const sandboxPosix = path.join(path.dirname(breakNsFixture.repoDir), "sandbox").replace(/\\/g, "/");
+        expect(serialized).not.toContain(breakNsFixture.repoDir);
+        expect(serialized).not.toContain(repoPosix);
+        expect(serialized).not.toContain(sandboxPosix);
+        expect(serialized).not.toMatch(/[a-zA-Z]:[\\/]/);
+      }
+    } finally {
+      await breakNsFixture.app.dispose();
+    }
+
+    // (c) Dropping `as const` readonly-ness MUST roll back with BREAKING_PUBLIC_API_CHANGE.
+    const breakConstFixture = createNsFixture();
+    try {
+      const patchFile = writeReplacePatch(
+        breakConstFixture,
+        "src/index.ts",
+        [
+          'export * as paymentNs from "./payment.ts";',
+          'export const cfg: { a: 1; b: "x" } = { a: 1, b: "x" };',
+          "",
+        ].join("\n"),
+        "drop-as-const",
+      );
+      const run = await runCliCapture(breakConstFixture.app, [
+        "refactor", "patch", breakConstFixture.repoDir,
+        "--patch-file", patchFile,
+        "--allow-exec",
+        "--json",
+      ]);
+      expect(run.exitCode, run.stderr).toBe(1);
+      const outcome = JSON.parse(run.stdout) as OutcomeShape;
+      expect(outcome.status).toBe("rolled_back");
+      expect(publicApiGate(outcome).reasonCode).toBe("BREAKING_PUBLIC_API_CHANGE");
+      expectRepoUntouched(breakConstFixture);
+    } finally {
+      await breakConstFixture.app.dispose();
+    }
+  }, 180_000);
 });

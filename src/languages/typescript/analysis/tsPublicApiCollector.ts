@@ -35,8 +35,12 @@ export { resolveTsPublicSubpath };
  * - 1.2 (B2/B3): canonicalizer encodes tuple `readonly`, element flags (`?`, `...`, variadic)
  *   and `readonly` arrays; file-derived scopes carry the `module:` namespace prefix so real
  *   package exports keys and file-derived subpaths can never collide or mask each other.
+ * - 1.3 (R2v): canonicalizer structurally expands workspace classes/generic classes/generic
+ *   interfaces/generic type aliases, includes value+type exports of `export * as ns` modules
+ *   with host-path-free workspace module labels, and tracks semantic `readonly` on mapped types
+ *   and `as const` objects.
  */
-export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.2";
+export const TS_PUBLIC_API_IDENTITY_VERSION = "ts-identity-1.3";
 
 const TEST_DIRECTORY_PATTERN = /(^|\/)(tests?|__tests__)\//;
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|mts|cts)$/;
@@ -74,7 +78,7 @@ function recordExportBindingCoverage(
   }
   const target = resolvedSymbol.compilerSymbol;
   acc.coveredSymbols.add(target);
-  if ((target.flags & ts.SymbolFlags.ValueModule) !== 0) {
+  if ((target.flags & (ts.SymbolFlags.ValueModule | ts.SymbolFlags.NamespaceModule)) !== 0) {
     for (const decl of resolvedSymbol.getDeclarations()) {
       const modPath = managedProject.resolveWorkspacePath(decl.getSourceFile());
       if (modPath !== null) {

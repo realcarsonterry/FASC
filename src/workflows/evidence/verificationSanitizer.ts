@@ -2,10 +2,13 @@ import type {
   ArchitectureFitnessGateDetails,
   ExternalChecksGateDetails,
   ProjectTestGateDetails,
+  PublicApiExportChange,
+  PublicApiGateDetails,
   TypeCheckGateDetails,
   VerificationFeedbackItem,
   VerificationGateDetails,
   VerificationGateReport,
+  VerificationPublicApiExportEntry,
   VerificationReport,
 } from "../../modules/verification/public.js";
 import { sanitizeTextForEvidence } from "./pathRedactor.js";
@@ -133,6 +136,98 @@ function sanitizeActionableFeedback(
   }));
 }
 
+function sanitizeNullableText(
+  value: string | null,
+  context?: PathSanitizationContext,
+): string | null {
+  return value !== null ? sanitizeTextForEvidence(value, context) : null;
+}
+
+function sanitizePublicApiEntry(
+  entry: VerificationPublicApiExportEntry,
+  context?: PathSanitizationContext,
+): VerificationPublicApiExportEntry {
+  return {
+    entryFile: entry.entryFile,
+    name: sanitizeTextForEvidence(entry.name, context),
+    category: entry.category,
+    signature: sanitizeTextForEvidence(entry.signature, context),
+    comparisonSignature: sanitizeNullableText(entry.comparisonSignature, context),
+    comparisonIndeterminateReason: sanitizeNullableText(entry.comparisonIndeterminateReason, context),
+    identity: {
+      projectId: entry.identity.projectId,
+      scopeId: sanitizeTextForEvidence(entry.identity.scopeId, context),
+      qualifiedName: sanitizeTextForEvidence(entry.identity.qualifiedName, context),
+    },
+    reExportSource:
+      entry.reExportSource === null
+        ? null
+        : {
+            fromFile: entry.reExportSource.fromFile,
+            externalSpecifier: sanitizeNullableText(entry.reExportSource.externalSpecifier, context),
+            originalName: sanitizeTextForEvidence(entry.reExportSource.originalName, context),
+          },
+  };
+}
+
+function sanitizePublicApiChange(
+  change: PublicApiExportChange,
+  context?: PathSanitizationContext,
+): PublicApiExportChange {
+  return {
+    entryFile: change.entryFile,
+    name: sanitizeTextForEvidence(change.name, context),
+    identity: {
+      projectId: change.identity.projectId,
+      scopeId: sanitizeTextForEvidence(change.identity.scopeId, context),
+      qualifiedName: sanitizeTextForEvidence(change.identity.qualifiedName, context),
+    },
+    beforeCategory: change.beforeCategory,
+    afterCategory: change.afterCategory,
+    beforeSignature: sanitizeTextForEvidence(change.beforeSignature, context),
+    afterSignature: sanitizeTextForEvidence(change.afterSignature, context),
+    beforeComparisonSignature: sanitizeNullableText(change.beforeComparisonSignature, context),
+    afterComparisonSignature: sanitizeNullableText(change.afterComparisonSignature, context),
+  };
+}
+
+function sanitizePublicApiDetails(
+  details: PublicApiGateDetails,
+  context?: PathSanitizationContext,
+): PublicApiGateDetails {
+  return {
+    kind: "public_api",
+    mode: details.mode,
+    candidateExportCount: details.candidateExportCount,
+    scopeMode: details.scopeMode,
+    coverage:
+      details.coverage === null
+        ? null
+        : {
+            ...details.coverage,
+            limitations: details.coverage.limitations.map((item) =>
+              sanitizeTextForEvidence(item, context),
+            ),
+            ...(details.coverage.uncoveredExports !== undefined
+              ? {
+                  uncoveredExports: details.coverage.uncoveredExports.map((item) =>
+                    sanitizeTextForEvidence(item, context),
+                  ),
+                }
+              : {}),
+          },
+    uncoveredExports: details.uncoveredExports.map((item) =>
+      sanitizeTextForEvidence(item, context),
+    ),
+    added: details.added.map((entry) => sanitizePublicApiEntry(entry, context)),
+    removed: details.removed.map((entry) => sanitizePublicApiEntry(entry, context)),
+    changed: details.changed.map((change) => sanitizePublicApiChange(change, context)),
+    compilerMismatch: details.compilerMismatch,
+    incomparableReason: details.incomparableReason,
+    incomparableDetail: sanitizeNullableText(details.incomparableDetail, context),
+  };
+}
+
 function sanitizeGateDetails(
   details: VerificationGateDetails,
   context?: PathSanitizationContext,
@@ -141,34 +236,7 @@ function sanitizeGateDetails(
     case "typecheck":
       return sanitizeTypeCheckDetails(details, context);
     case "public_api":
-      return {
-        kind: "public_api",
-        mode: details.mode,
-        candidateExportCount: details.candidateExportCount,
-        scopeMode: details.scopeMode,
-        coverage:
-          details.coverage === null
-            ? null
-            : {
-                ...details.coverage,
-                limitations: details.coverage.limitations.map((item) =>
-                  sanitizeTextForEvidence(item, context),
-                ),
-                ...(details.coverage.uncoveredExports !== undefined
-                  ? { uncoveredExports: [...details.coverage.uncoveredExports] }
-                  : {}),
-              },
-        uncoveredExports: [...details.uncoveredExports],
-        added: [...details.added],
-        removed: [...details.removed],
-        changed: [...details.changed],
-        compilerMismatch: details.compilerMismatch,
-        incomparableReason: details.incomparableReason,
-        incomparableDetail:
-          details.incomparableDetail !== null
-            ? sanitizeTextForEvidence(details.incomparableDetail, context)
-            : null,
-      };
+      return sanitizePublicApiDetails(details, context);
     case "architecture_fitness":
       return sanitizeArchitectureFitnessDetails(details, context);
     case "external_checks":

@@ -6,7 +6,12 @@ import type {
 } from "../../contracts/public.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { ManagedTsProject } from "../runtime/managedTsProject.js";
-import { canonicalizeTsType } from "./tsTypeCanonicalizer.js";
+import {
+  canonicalizeTsDeclaredSymbol,
+  canonicalizeTsModuleNamespace,
+  canonicalizeTsType,
+} from "./tsTypeCanonicalizer.js";
+import type { CanonicalizeTsTypeOptions } from "./tsTypeCanonicalizer.js";
 
 const TYPE_FORMAT_FLAGS =
   ts.TypeFormatFlags.NoTruncation |
@@ -154,17 +159,60 @@ interface TypePair {
   readonly indeterminateReason: string | null;
 }
 
-function describeType(
+function createCanonicalOptions(managedProject: ManagedTsProject): CanonicalizeTsTypeOptions {
+  return {
+    resolveSourceFilePath(sourceFile: ts.SourceFile): WorkspacePath | null {
+      const resolved = managedProject.boundary.toWorkspacePath(sourceFile.fileName);
+      if (!resolved.ok) {
+        return null;
+      }
+      return managedProject.getSourceFile(resolved.value) !== null ? resolved.value : null;
+    },
+    sanitizeText: (text: string) => managedProject.sanitizeText(text),
+  };
+}
+
+function describeValueType(
   checker: ts.TypeChecker,
   tsType: ts.Type,
-  location: ts.Node,
-  structuralDisplay: boolean,
+  options: CanonicalizeTsTypeOptions,
 ): TypePair {
-  const canonical = canonicalizeTsType(checker, tsType);
+  const canonical = canonicalizeTsType(checker, tsType, options);
   return {
-    display: structuralDisplay
-      ? formatStructuralType(checker, tsType, location)
-      : checker.typeToString(tsType, undefined, TYPE_FORMAT_FLAGS),
+    display: checker.typeToString(tsType, undefined, TYPE_FORMAT_FLAGS),
+    comparison: canonical.value,
+    indeterminateReason: canonical.indeterminateReason,
+  };
+}
+
+function describeDeclaredType(
+  checker: ts.TypeChecker,
+  tsSymbol: ts.Symbol,
+  location: ts.Node,
+  options: CanonicalizeTsTypeOptions,
+): TypePair {
+  const tsType = checker.getDeclaredTypeOfSymbol(tsSymbol);
+  const canonical = canonicalizeTsDeclaredSymbol(checker, tsSymbol, options);
+  return {
+    display: formatStructuralType(checker, tsType, location),
+    comparison: canonical.value,
+    indeterminateReason: canonical.indeterminateReason,
+  };
+}
+
+function describeModuleNamespace(
+  checker: ts.TypeChecker,
+  tsSymbol: ts.Symbol,
+  location: ts.Node,
+  options: CanonicalizeTsTypeOptions,
+): TypePair {
+  const canonical = canonicalizeTsModuleNamespace(checker, tsSymbol, options);
+  const display =
+    (tsSymbol.flags & ts.SymbolFlags.Value) !== 0
+      ? checker.typeToString(checker.getTypeOfSymbolAtLocation(tsSymbol, location), undefined, TYPE_FORMAT_FLAGS)
+      : `namespace ${tsSymbol.getName()}`;
+  return {
+    display,
     comparison: canonical.value,
     indeterminateReason: canonical.indeterminateReason,
   };
@@ -197,6 +245,8 @@ export function resolveTargetSymbol(exportSymbol: MorphSymbol): MorphSymbol {
   return exportSymbol.getAliasedSymbol() ?? exportSymbol;
 }
 
+const MODULE_NAMESPACE_FLAGS = ts.SymbolFlags.ValueModule | ts.SymbolFlags.NamespaceModule;
+
 export function describePublicExport(
   managedProject: ManagedTsProject,
   entryPath: WorkspacePath,
@@ -208,17 +258,20 @@ export function describePublicExport(
   const tsSymbol = resolvedSymbol.compilerSymbol;
   const firstDecl = resolvedSymbol.getDeclarations()[0]?.compilerNode ?? entryFile.compilerNode;
   const category = classifyExportCategory(entryFile, exportName, resolvedSymbol);
+  const canonicalOptions = createCanonicalOptions(managedProject);
 
   let pair: TypePair;
-  if (category === "type") {
-    pair = describeType(checker, checker.getDeclaredTypeOfSymbol(tsSymbol), firstDecl, true);
+  if ((tsSymbol.flags & MODULE_NAMESPACE_FLAGS) !== 0) {
+    pair = describeModuleNamespace(checker, tsSymbol, firstDecl, canonicalOptions);
+  } else if (category === "type") {
+    pair = describeDeclaredType(checker, tsSymbol, firstDecl, canonicalOptions);
   } else if (category === "value-and-type") {
     pair = combinePairs(
-      describeType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), firstDecl, false),
-      describeType(checker, checker.getDeclaredTypeOfSymbol(tsSymbol), firstDecl, true),
+      describeValueType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), canonicalOptions),
+      describeDeclaredType(checker, tsSymbol, firstDecl, canonicalOptions),
     );
   } else {
-    pair = describeType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), firstDecl, false);
+    pair = describeValueType(checker, checker.getTypeOfSymbolAtLocation(tsSymbol, firstDecl), canonicalOptions);
   }
 
   return {
