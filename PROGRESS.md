@@ -40,6 +40,7 @@
 | M25 | 统一 L2 `external_checks` 净新增门禁（Lint / Security / 团队原生架构规则） | 已完成 | 355 模块 0 架构违规（`ArchitectureFitnessGate` 保持 100% 纯 Tier 0、`src/integrations/` 仅由 `composition/` 经 `public.ts` 导入）、88 文件 351 项测试全绿（+18 项 M25 单测/Mock CLI/真实 Git 仓 E2E）、全部新建与重构生产文件 ≤ 230 有效行、`.dependency-cruiser.{cjs,js,mjs}` 未授权 0 spawn 拦截并强制透传部分跳过 `limitations` 至顶层报告、6 检查器全禁写目标仓缓存 |
 | M26 | Opt-in L2 只读死代码体检与第 7 类架构技术债 `dead_code_bloat` | 已完成 | 360 模块 0 架构违规、92 文件 359 项测试全绿（+8 项 M26 纯领域/Mock CLI/混合仓 CLI+MCP+readCache E2E）、全部新建与修改生产文件 ≤ 226 有效行、默认 `assess` 0 死代码子进程调用且未开启时既有 6 类报告逐键零变化、可执行 `knip.{ts,js,mjs,cjs}` 配置未授权 0 spawn 拦截、MCP 14 工具不变且 `readCache` 严格隔离 `includeDeadCode` 开关 |
 | M27 | v2.2 覆盖率门禁加固、全链路 E2E 验收与生产收口 | 已完成 | 360 模块 0 架构违规、93 文件 363 passed \| 1 skipped（场景 4 本机无 `oxlint`/`ruff`/`golangci-lint` 诚实跳过）、V8 覆盖率全局 85.90% 行 / 92.60% 函数且 10 核心目录门槛全绿（`sarif` 88.01% / `integrations` 97.44% / `verification` 92.85%）、全仓静态/安全体检全绿、本仓 Dogfooding 0 cycles / 0 unknowns / 0 module cycles、`npm pack --dry-run --json` 洁净打包 1383 文件（845.7 KB） |
+| M30.07 | 验证跨进程互斥与异常恢复（任务 07：切片 30.6 / 34.5 故障注入 + B5 + R2-02，D-21 / U-02） | 已完成 | 407 模块 0 架构违规、ESLint/typecheck/build 全 0；写锁协调根与 `FASC_STATE_DIR` 分离并锚定规范 `git-common-dir`（不同 `FASC_STATE_DIR`/路径别名/关联 Worktree 互斥，异仓并行，不可用协调根 fail-closed `LOCK_COORDINATION_UNAVAILABLE`）；每把锁携带唯一 `lockToken`（无 `O_CREAT` `open("r+")` 校验心跳与释放，被接管旧进程零误覆盖/零误删，`unknown_owner` 绝不自动删除）；新增 2 份跨进程竞争与故障注入集成套件（SIGKILL 接管/延迟心跳/AbortSignal 取消/子进程超时/磁盘写失败/提交前 HEAD 漂移/提交后清理失败保真 `committed_with_cleanup_warning`）；R2-02 单所有权 `TreeSitterRuntime.dispose()`/`LanguageAdapter.dispose?()` 接入 `Application.dispose()`；B5 根治 `runProcess` 未等 `killProcessTree` 结束即 resolve、MCP stdio 未监听 `stdin` EOF 优雅关闭与 CLI 静态急加载 `adapters/mcp`；默认并发 `npm test` 111 文件 536 passed \| 1 skipped（退出码 0，154.68s，0 超时/0 EPERM）；`test:coverage` 111 文件 536 passed \| 1 skipped（退出码 0，443.25s；全局 84.87% S / 72.06% B / 93.54% F / 86.64% L，10 核心目录门槛全绿） |
 | M30.06 | 把依赖、编译器和验证计划接到同一预检（任务 06：切片 30.1 / 30.2 / 30.3，D-06 / D-07） | 已完成 | 406 模块 0 架构违规、ESLint/typecheck/build 全 0；新增 3 份聚焦测试文件（+14 项正负单测/集成/CLI+MCP E2E），覆盖三项依赖能力、pnpm/monorepo/受信内 vs 越界 Windows Junction（模拟 realpath/lstat，沙箱无 OS Junction 写权限单列待验）、Go 缓存、TS5107 存量 diff 与 `tsconfig.json` 配置指针、`TOOLCHAIN_INCOMPARABLE`、独立 `local_toolchain_execution` 0-spawn 拦截与授权本地 `tsc`、统一 Tier 0 `doctor --explain-gates` + MCP `open_workspace(explainGates)` + `preflightCheck` 单源复用；`npm run test:coverage` 109 文件 525 passed \| 1 skipped（退出码 0，481.58s；全局 84.78% S / 71.89% B / 93.48% F / 86.57% L，10 核心目录门槛全绿）；默认并发 `npm test` 108/109 文件 524 passed \| 1 skipped（1 例既有 B5 Windows `pythonAnalysis.integration.test.ts:330` 30s 超时/EPERM，单跑 10/10 通过） |
 | R2v4 定向返修 | R2v4 新检出 2 项 P2 问题定向返修（`R2v4-01`、`R2v4-02` + `ts-identity-1.6`） | 待复验 | 391 模块 0 架构违规、ESLint/typecheck/build 全 0；2 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增单源 `tsExportTypeOnly.ts` 统一判定别名链与有界防环 `export type *` 星号重导出可达性，接入顶层入口与命名空间成员；`describeTypeCategoryExport` 对顶层纯值符号 type-only 导出保值输出 `type-only-value` 且对无值无类型/未解析别名 fail-closed 绝不坍缩为 `"any"`；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.6` + `factContextFingerprint` 缓存失效）；全部新建/修改生产文件 ≤ 305 有效行；默认并发 `npm test` 106 文件 511 passed \| 1 skipped（退出码 0，153.57s）；`test:coverage` 106 文件 511 passed \| 1 skipped（退出码 0，402.85s；全局 84.67% S / 72.08% B / 93.25% F / 86.50% L，10 核心目录门槛全绿） |
 | R2v3 定向返修 | R2v3 新检出 3 项问题定向返修（`R2v3-01` P1、`R2v3-02` P2、`R2v3-03` P2 + `ts-identity-1.5`） | 已完成（由 R2v4 定向返修收口） | 390 模块 0 架构违规、ESLint/typecheck/build 全 0；3 项全部先补 fail-to-pass 回归复现（含真实 Git Worktree CLI 写事务静默 `committed` 复现）再修根因（新增 `getConstructSignatureVisibilityPrefix` 编码构造器 `private`/`protected` 并保持显式/隐式 `public` 等价；`describePublicExport` 复用 `isExportAliasTypeOnly` 统一沿整条别名链判定 `export *` barrel 与 `import type; export` 并移除重复的 `isExportedAsTypeOnly`；`renderTypeOnlyValueFallback` 统一保留 `type-only-value` 契约以保护 `export type * as ns` 下游 `typeof` 并与 `coveredNamespaceModules` 声明一致；`TS_PUBLIC_API_IDENTITY_VERSION` 升至 `ts-identity-1.5` + `factContextFingerprint` 缓存失效）；全部修改生产文件 ≤ 267 有效行；默认并发 `npm test` 106 文件 508 passed \| 1 skipped（退出码 0，145.98s）；`test:coverage` 106 文件 508 passed \| 1 skipped（退出码 0，393.74s；全局 84.70% S / 72.08% B / 93.22% F / 86.55% L，10 核心目录门槛全绿；首跑仅出现 1 次无关 Windows `projectTestGate.test.ts` `afterEach` `fs.rmSync` EPERM，复跑全绿） |
@@ -52,6 +53,42 @@
 | M28.2 | 让 CLI 和 MCP 共用可发现的 Patch 契约（任务 02：切片 28.3 / 28.4 / 31.1 / 31.2） | 已完成 | 370 模块 0 架构违规、98 文件 427 passed \| 1 skipped；新增 `src/adapters/contracts/`（唯一入口契约真相源）+ `src/workflows/patch-fingerprint/`（只读指纹用例）；`fasc schema patch [--example]` / `fasc patch fingerprint` 与 MCP `describe_patch_contract` / `get_patch_fingerprint`（14 → 16 工具，真实 `tools/list` 枚举确认）；7 个命中具体规则名的非法依赖夹具；D-08 `patch-invalid` 与 D-04 `ts-missing-entry-cli-phantom-option` 提升为常规回归 |
 | M28.1 | 冻结可复现基线与架构边界（任务 01：切片 28.1 / 28.2 / 28.4） | 任务 01 已完成；**A-01 返修已完成**（新增 8 组 `.js` 说明符 / 全局脚本 polyfill 夹具 + 8 条清单用例 + 8 份基线实测，定位 D-14 副作用导入 0 边的真实复现条件为「目标为全局脚本」，归属任务 10；详见下文「A-01 返修记录」） | 360 模块 0 架构违规（新增 4 条 `src/adapters/contracts/` 预冻结守卫，零违规）、96 文件 397 passed \| 1 skipped（+3 文件 +34 测试）、V8 覆盖率全局 86.08% 行 / 92.80% 函数；交付 19 个最小合成回归夹具用例 + 基线实测、8 项语言端口契约测试、旧模式 JSON 零漂移测试、冷/热测量脚本与初始基线、`ADR-0004` 语义冻结；零生产 `src/` 行为变更 |
 | R1 返修 | 独立审查 R1 登记的 6 条问题（R1-01 P1 + R1-02～R1-06 P2） | 已完成 | R1-01 选路线 (b) 并把可达入参违规映射为共享 `PatchInputIssue`（advertised Schema 未削弱）；R1-02 补 `describe_patch_contract` 异常兜底 + 抛错回归；R1-03 补 4 处编译期穷尽守卫 + `ARCHITECTURE.md` 必改清单；R1-04 U-02 如实登记 `NOT RUN`；R1-05 登记 `parsePatchOperations` 偏离；R1-06 移除无消费者导出 |
+
+---
+
+## M30.07 任务 07：验证跨进程互斥与异常恢复（30.6 / 34.5 故障注入 + B5 + R2-02，D-21 / U-02）
+
+> 起始提交 `37c6521`。围绕 D-21（跨进程写锁协调根与会话状态根分离）、U-02（竞争/崩溃/取消/超时/磁盘写失败/HEAD 漂移/提交后清理失败故障注入）、R2-02（裸语言适配器 Tree-sitter 资源所有权）与 B5（Windows 默认并发超时与 `EPERM` 根因修复）交付完整闭环。零新增跨业务模块依赖，未修改 `vitest.config.ts` / `testTimeout` / 覆盖率阈值 / `npm test` 并发脚本，未触碰 7 份未跟踪 Markdown 文档。
+
+### 三个切片交付摘要
+
+1. **切片 1（30.6 / D-21 — 跨进程写协调锁根与规范 Git 仓库身份分离）**：
+   - 修前双进程真实复现证实：`FASC_STATE_DIR` 不同或目标为关联 Git Worktree 时，两进程同时取得各自写锁（`holder: LOCKED` + `contender: LOCKED`）；旧持有者延迟心跳 `rename` 覆盖新锁（`expected: tx_new, actual: tx_old`）；未知格式锁超过 TTL 被误判为 `stale_dead_pid` 并自动删除。
+   - `src/platform/storage/stateDirectory.ts` 新增 `resolveLockCoordinationRoot()` 与测试隔离专用键 `FASC_LOCK_COORDINATION_DIR`，严格忽略 `FASC_STATE_DIR`；`computeRepoHash()` 在同平台路径存在时先经 `realpathSync.native` 规范化。
+   - `src/platform/storage/{lockRecordClassifier,lockFileIo,fileRepoWriteLock}.ts` 写入每句柄唯一 `lockToken`，心跳改用无 `O_CREAT` 的 `open("r+")` 校验 `(txId, pid, lockToken)` 原地更新（失权即停表），释放与 `forceReleaseStale` 严格核对所有权；未识别/损坏锁标为 `unknown_owner` 绝不自动删除；协调根阻塞/不可用（含 Windows 上父级为普通文件导致的 `ENOENT` 祖先检测）统一抛 `LockCoordinationUnavailableError`。
+   - `src/modules/sandbox/{repoPreflight,repoWriteLock,sandboxManager,sandboxInventory,sandboxMaintenanceOps,sandboxRevertOps,domain/transactionTypes}.ts` 引入 `resolveCanonicalRepoIdentity()`（`topLevelDir` 供 Git 工作树命令、`gitCommonDir` 供写锁），新增 `LOCK_COORDINATION_UNAVAILABLE` 错误码，保持 `REPO_WRITE_LOCKED` 兼容并在 MCP `patchTool.ts`/`refactorTool.ts` 统一对外返回 `WORKSPACE_BUSY`；错误信息与 `docs/worktree-recovery.md` / `docs/security-and-limitations.md` 明确跨版本并存停写迁移限制与非 OS 安全沙箱边界。
+2. **切片 2（34.5 / U-02 — 故障注入与异常恢复验证套件）**：
+   - 新增 `tests/modules/sandbox/crossProcessLockCoordination.integration.test.ts` 与 `tests/modules/sandbox/faultInjectionRecovery.integration.test.ts`，在真实 OS 进程与临时 Git 仓上反复验证：不同 `FASC_STATE_DIR`/路径别名/关联 Worktree 同仓互斥（含 MCP `WORKSPACE_BUSY`）、异仓并行、不可用协调根 fail-closed、未知所有者锁绝不自动删除、持锁进程 `SIGKILL` 后安全接管、被接管旧持有者延迟心跳/释放零破坏、`AbortSignal` 取消、子进程超时树强杀回收、磁盘写故障（`ENOSPC`）零主仓污染、提交前 `HEAD` 漂移 `MERGE_CONFLICT` 保真回滚、以及提交后清理失败返回 `committed_with_cleanup_warning`（绝不误报 `rolled_back`）并经 `recoverStaleResources` 恢复。
+3. **切片 3（R2-02 + B5 — 裸适配器单所有权释放与 Windows 超时/EPERM 根因治理）**：
+   - **R2-02**：`src/platform/treesitter/wasmRuntime.ts` 追踪活跃 `ManagedSyntaxTree` 并提供幂等 `dispose()`（释放后操作 fail-closed 返回 `RUNTIME_DISPOSED`，绝不重复释放已释放树）；`LanguageAdapter` 新增可选 `dispose?()`；裸 `createPythonLanguageAdapter()` / `createGoLanguageAdapter()` 仅释放自有 runtime、不触碰外部注入 runtime；`composition/createLanguageAdapters.ts` 新增 `buildManagedLanguageRegistry()` 供 `createApplication.ts` 共享单一 `TreeSitterRuntime` 并由 `app.dispose()` 统一幂等释放；真实子进程验证裸 Python/Go 适配器退出码 `0`（零 `libuv async.c:94` 断言）。
+   - **B5 根因与最小修复**：实测定位三项真实生产根因——(a) `src/platform/process/runProcess.ts` 在超时/取消路径中 `child.once("close")` 未等待在途 `killProcessTree` 完成即 resolve，导致 Windows 孙进程仍占临时目录触发 `projectTestGate.test.ts:70` `EPERM`；(b) `src/adapters/mcp/server.ts`（因 `@modelcontextprotocol/sdk` `StdioServerTransport` 不监听 `stdin` EOF）在客户端关闭 `stdin` 时从未触发 `handle.shutdown()` / `app.dispose()`，触发 `pythonAnalysis.integration.test.ts:330` 退出竞争与 `EPERM`；(c) `src/composition/cliEntry.ts` 顶层急加载 `adapters/mcp`（`@modelcontextprotocol/sdk` ~570ms），改为 `serveMcp` 按需动态加载后单次冷启动由 2391ms 降至 1753ms（-27%）。同时在 `tests/globalSetup.ts` 隔离 `FASC_LOCK_COORDINATION_DIR` 并在 `pythonAnalysis.integration.test.ts` 显式释放裸适配器与关闭活跃 MCP 客户端。
+
+### 门禁验证记录（最终候选实测）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `npm run lint:arch` | 0 | `✔ no dependency violations found (407 modules, 2576 dependencies cruised)` |
+| `npm run lint` | 0 | 0 problems（全部新建与修改生产文件 ≤ 350 有效行、函数 ≤ 70、复杂度 ≤ 15） |
+| `npm run typecheck` | 0 | `tsc --noEmit` 无输出 |
+| `npm run build` | 0 | `tsc -p tsconfig.build.json && node scripts/copy-wasm-assets.mjs` 无输出（先于测试执行） |
+| `npm test`（默认并发，未改动配置） | 0 | `Test Files 111 passed (111)` / `Tests 536 passed \| 1 skipped (537)`，154.68s（0 超时、0 EPERM；1 skipped 为既有 M27 场景 4 缺外部 linter 诚实跳过） |
+| `npm run test:coverage` | 0 | `Test Files 111 passed (111)` / `Tests 536 passed \| 1 skipped (537)`，443.25s；全局 Statements 84.87% (15561/18333) / Branches 72.06% (10613/14727) / Functions 93.54% (2767/2958) / Lines 86.64% (14881/17174)，10 核心目录门槛全绿 |
+
+### 风险边界与回退方法
+
+- **跨版本迁移限制**：旧版本 `fasc` 使用 `<stateRoot>/locks/<topLevelHash>.lock.json`，与当前版本并存时无法跨版本互斥；升级前必须停止全部活跃写事务。
+- **平台边界**：本轮全部双进程竞争、故障注入、R2-02 与 B5 门禁均在 Windows 宿主默认并发实测通过；Linux/macOS symlink 别名与 POSIX 进程组强杀分支保留既有覆盖，真实跨 OS 实机验证单列平台待验。
+- **回退方法**：按提交逆序 `git revert` 任务 07 的 lock/sandbox、fault-injection/tests、R2-02/B5 与 docs 分片提交即可无损回退；未触碰 7 份未跟踪 Markdown 文档。
 
 ---
 

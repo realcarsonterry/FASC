@@ -84,6 +84,7 @@ flowchart LR
   langAdapters --> tsLang["languages/typescript/public.ts"]
   langAdapters --> pyLang["languages/python/public.ts"]
   langAdapters --> goLang["languages/go/public.ts"]
+  langAdapters --> platTs["platform/treesitter"]
   wfPorts --> opengrep["integrations/opengrep/public.ts"]
   wfPorts --> wsPub["modules/workspace/public.ts"]
   wfPorts --> ctPub["modules/contracts/public.ts"]
@@ -259,6 +260,14 @@ flowchart LR
   - TS 默认走内置 Tier 0 静态检查（0 spawn）；仅在获 `local_toolchain_execution` 授权后经 `src/languages/typescript/verification/{tsLocalCompiler,tsLocalDiagnosticsParser}.ts` 通过受控 `platform/process/runProcess` 执行目标本地 `node_modules/typescript/bin/tsc`，且由 `workflows/shared/typecheckSourceSelector.ts` 保证写事务基线与候选严格同源。
   - `UnifiedDiagnosticsSnapshot` 新增 `comparability?: DiagnosticsComparabilityContext`（`toolchainSource` / `analyzerName` / `analyzerVersion` / `configFingerprintHash` / `dependencyContextHash`）；`typeCheckGate.ts` 在比较基线与候选前先调用 `checkTypeCheckComparability()`，任意项失配 fail-closed 返回 `inconclusive` + `TOOLCHAIN_INCOMPARABLE`。
   - 绝不静默忽略 `TS5107`：写事务同版本存量 `TS5107` 走既有存量 diff（`BASELINE_ERRORS_DISCLOSED`）；配置级无文件位置诊断显式指向相对 `tsconfig.json`（`position: null`，绝不伪造行号）；CLI `verify`/`refactor` 文本（`adapters/cli/typecheckFormatHelper.ts`）与 MCP / 脱敏证据统一展示 `toolchainSource`、`analyzerName@version`、诊断码与位置。
+
+### 3.6 跨进程写协调锁根分离、故障恢复与单所有权释放（M30 任务 07 / 切片 30.6、34.5、B5、R2-02）
+
+- **写锁协调根与会话状态根分离（30.6 / D-21）**：`src/platform/storage/stateDirectory.ts` 新增 `resolveLockCoordinationRoot()` 与专用测试覆盖键 `FASC_LOCK_COORDINATION_DIR`，严格忽略 `FASC_STATE_DIR`——同一 OS 用户的写锁默认落入 OS 用户级协调根（`<lockCoordinationRoot>/locks/<gitCommonDirHash>.lock.json`），而审计证据与只读快照缓存仍可按 `FASC_STATE_DIR` 分区。`src/composition/createStorageBackends.ts` 将两者分别注入。
+- **规范 Git 仓身份（`git-common-dir`）**：`src/modules/sandbox/repoPreflight.ts` 的 `resolveCanonicalRepoIdentity()` 保留 `git rev-parse --show-toplevel`（供工作树 Git 操作）与 `git rev-parse --git-common-dir`（经 `realpathSync.native` 规范化后供所有写锁操作），确保同一仓在不同 `FASC_STATE_DIR`、路径别名（相对/大小写/symlink）或关联 Git Worktree（`git worktree add`）下竞争同一把写锁（`modules/sandbox` 与 `executeSafeRefactorStep` 保持 `REPO_WRITE_LOCKED`，MCP 写入工具统一对外映射为 `WORKSPACE_BUSY`），不同仓库仍并行不互斥。
+- **所有权令牌、防误删与 fail-closed**：`src/platform/storage/{lockFileIo,fileRepoWriteLock,lockRecordClassifier}.ts` 为每条新锁写入唯一 `lockToken`；心跳续期改用无 `O_CREAT` 的 `open("r+")` 校验 `(txId, pid, lockToken)` 后原地更新，失去所有权即刻停表，杜绝被合法接管后的旧进程覆盖或释放新持有者锁；损坏/未识别锁分类为 `unknown_owner` 且**绝不自动删除**；协调根不可用时通过 `LOCK_COORDINATION_UNAVAILABLE` fail-closed 拒写。与旧版本并存时无法跨版本互斥，须停写升级；所有文档与提示明确隔离目录与子进程**不构成 OS 级安全沙箱**。
+- **单所有权适配器与 Tree-sitter 释放（R2-02）**：`src/platform/treesitter/wasmRuntime.ts` 追踪活跃 `ManagedSyntaxTree` 并提供幂等 `dispose()`（释放后操作 fail-closed 返回 `RUNTIME_DISPOSED`，绝不重复释放已释放树）；`LanguageAdapter` 新增可选 `dispose?()`，裸 Python/Go 适配器仅释放自有 runtime、不触碰外部注入 runtime；`composition/createLanguageAdapters.ts` 的 `buildManagedLanguageRegistry()` 为默认 Python/Go 适配器共享单一 `TreeSitterRuntime` 并接入 `Application.dispose()` 统一幂等释放。
+- **子进程树与 MCP stdio 退出确定性（B5）**：`src/platform/process/runProcess.ts` 在超时/取消路径等待在途 `killProcessTree` 完成后再 resolve，避免 Windows 孙进程尚未释放临时目录句柄即触发 `EPERM`；`src/adapters/mcp/server.ts` 监听 `process.stdin` 的 `end`/`close` 触发优雅 `shutdown()` 与 `Application.dispose()`；`src/composition/cliEntry.ts` 按需加载 `adapters/mcp` 以降低非 MCP 命令启动开销。
 
 ---
 
