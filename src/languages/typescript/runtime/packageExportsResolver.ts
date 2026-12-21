@@ -280,6 +280,12 @@ function resolveSubpathEntries(params: {
 }): readonly PackageSubpathEntry[] {
   const subpathEntries: PackageSubpathEntry[] = [];
   for (const { subpath, leaves } of params.subpathLeaves) {
+    if (subpath.includes("*")) {
+      params.limitations.push(
+        `package.json exports key '${subpath}' uses a wildcard pattern that cannot be statically resolved.`,
+      );
+      continue;
+    }
     const files = resolveKeyFiles({
       subpath,
       leaves,

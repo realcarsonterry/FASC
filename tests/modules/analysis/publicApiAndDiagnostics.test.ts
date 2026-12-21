@@ -538,6 +538,40 @@ describe("analysis/public API snapshot and compiler diagnostics", () => {
     }
   });
 
+  it("fails closed with PUBLIC_API_SCOPE_INDETERMINATE when a package.json exports subpath key contains a wildcard '*' even if its target does not (R2v-05)", async () => {
+    const root = createTempWorkspace("refact-pkg-wildcard-key-", {
+      "package.json": JSON.stringify({
+        name: "wildcard-key-lib",
+        version: "1.0.0",
+        private: true,
+        type: "module",
+        exports: {
+          "./*": "./src/index.ts",
+        },
+      }),
+      "src/index.ts": "export const value = 1;\n",
+    });
+
+    for (const mode of ["auto", "package-exports", "all-exports"] as const) {
+      const res = await capturePublicApi({ targetPath: root }, { scope: { mode } });
+      expect(res.ok, `wildcard-key:${mode}`).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe("PUBLIC_API_SCOPE_INDETERMINATE");
+        expect(res.error.message).toContain("./*");
+        expect(res.error.message).toContain("--public-api-mode explicit-entries");
+      }
+    }
+
+    const indexPath = createWorkspacePath("src/index.ts");
+    expect(indexPath.ok).toBe(true);
+    if (!indexPath.ok) return;
+    const explicit = await capturePublicApi(
+      { targetPath: root },
+      { scope: { mode: "explicit-entries", entries: [indexPath.value] } },
+    );
+    expect(explicit.ok).toBe(true);
+  });
+
   it("reports zero diagnostics on healthy fixture and captures exact TS error code and 1-based position on injected type error", async () => {
     const clean = await collectTypeDiagnostics({ targetPath: FIXTURE_DIR });
     expect(clean.ok).toBe(true);
