@@ -166,7 +166,11 @@ async function analyzeIsolatedProject(
       return buildErrorProjectEntry(unit, analyzed.error.code, analyzed.error.message);
     }
 
-    await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analyzed.value.snapshot);
+    const snapshotToCache =
+      cached?.builtinDiagnostics !== undefined && analyzed.value.snapshot.builtinDiagnostics === undefined
+        ? { ...analyzed.value.snapshot, builtinDiagnostics: cached.builtinDiagnostics }
+        : analyzed.value.snapshot;
+    await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, snapshotToCache);
     return buildOkProjectEntry(unit, analyzed.value.viewGraph, analyzed.value.snapshot.unknowns);
   } catch (error: unknown) {
     return buildErrorProjectEntry(
@@ -209,10 +213,16 @@ function mergeUnknownReports(
   const orderedEntries = [...entries].sort(
     (l, r) => (l.language === "javascript" ? 1 : 0) - (r.language === "javascript" ? 1 : 0),
   );
+  const coveredNonJsFiles = new Set<string>();
 
   for (const entry of orderedEntries) {
     if (entry.status !== "ok") continue;
+    const isJs = entry.language === "javascript";
+    if (!isJs) {
+      for (const file of entry.dependencyGraph.files) coveredNonJsFiles.add(file.path);
+    }
     for (const item of entry.unknowns.items) {
+      if (isJs && coveredNonJsFiles.has(item.file)) continue;
       const key = unknownDedupKey(item);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);

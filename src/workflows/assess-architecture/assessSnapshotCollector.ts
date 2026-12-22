@@ -210,8 +210,14 @@ function mergeUnknowns(
   };
   const limitations = new Set<string>(ANALYSIS_LIMITATIONS);
 
+  const coveredNonJsFiles = new Set<WorkspacePath>();
   for (const snap of orderSnapshotsByPrecedence(snapshots)) {
+    const isJs = snap.unit.language === "javascript";
+    if (!isJs) {
+      for (const file of snap.graph.files) coveredNonJsFiles.add(file.path);
+    }
     for (const item of snap.unknowns.items) {
+      if (isJs && coveredNonJsFiles.has(item.file)) continue;
       const key = unknownKey(item);
       if (seen.has(key)) continue;
       seen.add(key);

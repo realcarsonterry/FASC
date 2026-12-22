@@ -92,6 +92,39 @@ interface MergeAccumulator {
   anyIncomplete: boolean;
 }
 
+function accumulateCyclesAndSelfLoops(
+  acc: MergeAccumulator,
+  entry: Extract<ProjectUnitAnalysisEntry, { readonly status: "ok" }>,
+): void {
+  const g = entry.dependencyGraph;
+  const remappedCycleIds = new Map<string, string>();
+  for (const cycle of g.cycles) {
+    const sig = cycleSignature(cycle);
+    const existing = acc.cycleMap.get(sig);
+    if (existing !== undefined) {
+      remappedCycleIds.set(cycle.id, existing.id);
+    } else {
+      const mergedId = `${entry.projectId}:${cycle.id}`;
+      acc.cycleMap.set(sig, { ...cycle, id: mergedId });
+      remappedCycleIds.set(cycle.id, mergedId);
+    }
+  }
+  for (const loop of g.selfLoops ?? []) {
+    if (acc.selfLoopMap.has(loop.file)) continue;
+    const remapped =
+      loop.nestedInCycleId !== undefined
+        ? (remappedCycleIds.get(loop.nestedInCycleId) ?? `${entry.projectId}:${loop.nestedInCycleId}`)
+        : undefined;
+    acc.selfLoopMap.set(loop.file, {
+      file: loop.file,
+      edgeCount: loop.edgeCount,
+      runtimeEdgeCount: loop.runtimeEdgeCount,
+      typeOnlyEdgeCount: loop.typeOnlyEdgeCount,
+      ...(remapped !== undefined ? { nestedInCycleId: remapped } : {}),
+    });
+  }
+}
+
 function accumulateEntry(
   acc: MergeAccumulator,
   entry: Extract<ProjectUnitAnalysisEntry, { readonly status: "ok" }>,
@@ -102,15 +135,7 @@ function accumulateEntry(
     if (!acc.fileMap.has(file.path)) acc.fileMap.set(file.path, file);
   }
   for (const edge of g.edges) mergeEdgeIntoMap(acc.edgeMap, edge, view);
-  for (const cycle of g.cycles) {
-    const sig = cycleSignature(cycle);
-    if (!acc.cycleMap.has(sig)) {
-      acc.cycleMap.set(sig, { ...cycle, id: `${entry.projectId}:${cycle.id}` });
-    }
-  }
-  for (const loop of g.selfLoops ?? []) {
-    if (!acc.selfLoopMap.has(loop.file)) acc.selfLoopMap.set(loop.file, loop);
-  }
+  accumulateCyclesAndSelfLoops(acc, entry);
   for (const edge of g.packageEdges ?? []) {
     acc.packageEdges.push({ ...edge, projectId: entry.projectId });
   }

@@ -296,4 +296,96 @@ describe("R4 rework regressions (R4-01 through R4-08)", () => {
       await app.dispose();
     }
   }, 60_000);
+
+  it("R4v rework: deduplicates cross-rawCategory TS/JS unknowns, blocks python:. patching same-root .js (R4v-01), remaps multi-project selfLoop nestedInCycleId (R4v-02), and handles switch fallthrough shadowing (R4v-03)", async () => {
+    const outer = makeTempDir("fasc-r4v-rework-");
+    const mixedDir = path.join(outer, "mixed-r4v");
+    const pyJsDir = path.join(outer, "py-js-same-root");
+    writeFiles(mixedDir, {
+      "package.json": JSON.stringify({ name: "r4v-mixed", type: "module" }),
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          allowJs: true,
+          noEmit: true,
+        },
+        include: ["src/**/*"],
+      }),
+      "src/legacy.js": [
+        "import './nope.js';",
+        "export const a = Reflect.get({}, 'x');",
+        "export const b = new Proxy({}, {});",
+        "export const c = eval('1');",
+        "",
+      ].join("\n"),
+      "src/x.ts": "import { x } from './x.js';\nimport { y } from './y.js';\nexport const x = y + 1;\nexport const u = x;\n",
+      "src/y.ts": "import { x } from './x.js';\nexport const y = x + 1;\n",
+      "public/js/widget.js": [
+        "export function switchFallthrough(n) {",
+        "  switch (n) { case 1: const require = (p) => p; case 2: return require('./fake-fallthrough'); }",
+        "}",
+        "export const w = eval('2');",
+        "",
+      ].join("\n"),
+    });
+
+    const jsHelper = "export const helper = 1;\n";
+    writeFiles(pyJsDir, {
+      "pyproject.toml": '[project]\nname = "pyjs"\nversion = "0.1.0"\n',
+      "package.json": JSON.stringify({ name: "pyjs", type: "module" }),
+      "app.py": "def run():\n    return 1\n",
+      "helper.js": jsHelper,
+    });
+    initGitRepo(pyJsDir);
+
+    const app = createApplication({
+      storageMode: "memory",
+      sandboxOptions: { managedTempRoot: path.join(outer, "sandbox") },
+      lockCoordinationRoot: path.join(outer, "coord"),
+    });
+    try {
+      // R4-03 + R4v-02 + R4v-03: 4 unknowns in src/legacy.js + 1 eval in public/js/widget.js = 5 total (NOT 8!)
+      const analyzed = await app.analyzeWorkspace({ targetPath: mixedDir, view: "files" });
+      expect(analyzed.ok).toBe(true);
+      if (!analyzed.ok) return;
+      expect(analyzed.value.unknowns.summary.total).toBe(5);
+      // R4v-03: switch fallthrough const require produces 0 js_unresolved_require
+      expect(
+        analyzed.value.unknowns.items.some((u) => u.rawCategory === "js_unresolved_require"),
+      ).toBe(false);
+      // R4v-02: selfLoops[].nestedInCycleId must match a real prefixed id in cycles[]
+      const xSelf = analyzed.value.dependencyGraph.selfLoops?.find((s) => s.file === "src/x.ts");
+      const cycleIds = new Set(analyzed.value.dependencyGraph.cycles.map((c) => c.id));
+      expect(xSelf?.nestedInCycleId).toBeDefined();
+      expect(xSelf?.nestedInCycleId && cycleIds.has(xSelf.nestedInCycleId)).toBe(true);
+
+      // R4v-01: python:. MUST NOT be allowed to patch same-root helper.js
+      const pyPatch = await app.executeSafeRefactorStep({
+        targetPath: pyJsDir,
+        projectId: "python:.",
+        dryRun: true,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: toWp("helper.js"),
+              expectedBeforeFingerprint: sha256Norm(jsHelper),
+              content: "export const {{{ BROKEN\n",
+            },
+          ],
+        },
+      });
+      expect(pyPatch.status).toBe("blocked");
+      if (pyPatch.status === "blocked") {
+        expect(pyPatch.reason.code).toBe("CROSS_PROJECT_PATCH_BLOCKED");
+      }
+    } finally {
+      await app.dispose();
+    }
+  }, 60_000);
 });

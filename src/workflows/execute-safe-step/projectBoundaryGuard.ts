@@ -206,7 +206,7 @@ function resolveOwnerWithExplicitProject(
   if (
     explicitUnit !== undefined &&
     owner.language === "javascript" &&
-    explicitUnit.language !== "javascript" &&
+    explicitUnit.language === "typescript" &&
     explicitUnit.rootPath === owner.rootPath &&
     isPathInsideProjectRoot(filePath, explicitUnit.rootPath)
   ) {

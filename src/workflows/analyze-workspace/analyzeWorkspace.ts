@@ -120,7 +120,11 @@ async function analyzeProjectWithCache(
     return err({ code: analysis.error.code, message: analysis.error.message });
   }
 
-  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analysis.value.snapshot);
+  const snapshotToCache =
+    cached?.builtinDiagnostics !== undefined && analysis.value.snapshot.builtinDiagnostics === undefined
+      ? { ...analysis.value.snapshot, builtinDiagnostics: cached.builtinDiagnostics }
+      : analysis.value.snapshot;
+  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, snapshotToCache);
   return ok({
     dependencyGraph: analysis.value.viewGraph,
     unknowns: projectUnknownScanReport(analysis.value.snapshot.unknowns, unknownsOptions),

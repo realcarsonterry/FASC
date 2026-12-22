@@ -96,6 +96,14 @@ function collectFunctionScopeBindings(node: ts.SignatureDeclarationBase): Set<st
   return names;
 }
 
+function collectCaseBlockBindings(node: ts.CaseBlock): Set<string> {
+  const names = new Set<string>();
+  for (const clause of node.clauses) {
+    for (const stmt of clause.statements) collectStatementBindings(stmt, names);
+  }
+  return names;
+}
+
 export function collectJsScopeBindings(node: ts.Node): Set<string> | null {
   if (ts.isSourceFile(node)) {
     const names = new Set<string>();
@@ -103,10 +111,13 @@ export function collectJsScopeBindings(node: ts.Node): Set<string> | null {
     collectHoistedVarBindings(node, names);
     return names;
   }
-  if (ts.isBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+  if (ts.isBlock(node)) {
     const names = new Set<string>();
     for (const stmt of node.statements) collectStatementBindings(stmt, names);
     return names;
+  }
+  if (ts.isCaseBlock(node)) {
+    return collectCaseBlockBindings(node);
   }
   if (ts.isFunctionLike(node)) {
     return collectFunctionScopeBindings(node);
