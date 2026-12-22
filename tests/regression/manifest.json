@@ -638,8 +638,8 @@
         "edgeCount": 2,
         "cycleCount": 0,
         "edges": [
-          "app/main.go -> lib/lib.go [runtime]",
-          "app/main.go -> util/util.go [runtime]"
+          "app/main.go -> lib [runtime]",
+          "app/main.go -> util [runtime]"
         ]
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-build-tag\"",
@@ -647,6 +647,7 @@
       "notes": [
         "lib/ignored.go is excluded from every real build by //go:build ignore; lib/lib.go defines the imported symbol.",
         "Promoted to a mandatory regular regression by task 03: build participation is decided centrally in the Go runtime and build-constrained files are excluded from the dependency graph and the public API snapshot.",
+        "Task 10 (slice 32.4): Go package imports now emit honest file -> package edges ('app/main.go -> lib', 'app/main.go -> util') instead of pretending representativeFileByPackageDir ('lib/lib.go') is an exact file-to-file reference.",
         "Frozen baseline at 1c2a168: the edge resolves to app/main.go -> lib/ignored.go, exposing both the missing build-constraint filter and the package-to-first-alphabetical-file mapping."
       ]
     },
@@ -654,7 +655,7 @@
       "caseId": "go-build-tag-control",
       "role": "control",
       "pairCaseId": "go-build-tag",
-      "scenario": "反例：无构建标签歧义时包导入必须解析到正确文件（排除「Go 边解析完全失效」的误诊）",
+      "scenario": "反例：无构建标签歧义时包导入必须产出诚实的 file -> package 边（排除「Go 边解析完全失效」的误诊）",
       "originalBenchmarkId": "D-13",
       "faultClassification": "not_a_defect",
       "supportScope": "go / full_control_plane / Tier 0 static analysis",
@@ -667,14 +668,14 @@
         "edgeCount": 2,
         "cycleCount": 0,
         "edges": [
-          "app/main.go -> lib/lib.go [runtime]",
-          "app/main.go -> util/util.go [runtime]"
+          "app/main.go -> lib [runtime]",
+          "app/main.go -> util [runtime]"
         ]
       },
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"go-build-tag-control\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "01" },
       "notes": [
-        "With no build-constrained file in the package, both imports must resolve to the defining file."
+        "With no build-constrained file in the package, both imports must produce honest file -> package edges ('app/main.go -> lib', 'app/main.go -> util'; updated in Task 10 slice 32.4 from representativeFileByPackageDir)."
       ]
     },
     {
@@ -731,7 +732,7 @@
     },
     {
       "caseId": "ts-mixed-value-and-type-import",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-mixed-value-and-type-import-control",
       "scenario": "同文件混合值导入与类型导入被拆成两条边",
       "originalBenchmarkId": "D-14",
@@ -751,8 +752,8 @@
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
         "The same module is imported twice: once for a value and once for a type.",
-        "Correct behaviour: the pair must be merged into a single runtime edge (or explicitly modelled as a multigraph), not double counted.",
-        "Ownership corrected during task 05 (M29) acceptance audit: D-14 belongs to task 10 per the FASC-AGENT-PROMPTS.md task table (task 05 = D-01/D-04/D-15; task 10 = D-11/D-13/D-14/D-19) and plan slices 32.1/32.2. The original ownerTask 05 was a task-01 transcription error; expected/role/assertions are unchanged."
+        "Promoted by task 10 (slices 32.1/32.2): raw facts retain both runtime and type-only edges with ImportDetail; default/files graph view deduplicates endpoints into a single runtime edge (with edgeKinds in explicit 'files' view).",
+        "Frozen baseline at 1c2a168 preserved untouched as historical evidence of double-counting (edgeCount: 2)."
       ]
     },
     {
@@ -863,7 +864,7 @@
     },
     {
       "caseId": "ts-side-effect-import-js-global-script",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-side-effect-import-js-specifier",
       "scenario": "副作用导入指向无顶层 import/export 的 polyfill（全局脚本）时依赖边完全丢失",
       "originalBenchmarkId": "D-14",
@@ -882,15 +883,13 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-global-script\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
-        "A-01 finding: the REAL D-14 reproduction condition is NOT the `.js` specifier form. It is the target file having no top-level import/export, which makes TypeScript classify it as a global script instead of an ES module.",
-        "Frozen baseline at 1c2a168: edgeCount 0 and edges [] — exactly the D-14 symptom (`import './poly0.js'` returns 0 edges).",
-        "Correct behaviour: a side-effect import must always produce a dependency edge; otherwise the polyfill is reported as unreachable/unreferenced and can be deleted by a later refactor.",
-        "The pair control ts-side-effect-import-js-specifier differs ONLY in the target being an ES module (it exports a const), and produces the edge — this isolates the defect to module-ness resolution, not to side-effect extraction or `.js` resolution."
+        "Promoted by task 10 (slice 32.2): tsModuleSpecifierResolver resolves side-effect imports targeting global-script .ts files via ts.resolveModuleName without fabricating edges by string concatenation.",
+        "Frozen baseline at 1c2a168 preserved untouched as historical evidence (edgeCount: 0)."
       ]
     },
     {
       "caseId": "ts-side-effect-import-js-global-script-three",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-side-effect-import-js-specifier",
       "scenario": "三条副作用导入全部指向全局脚本 polyfill 时三条依赖边全部丢失",
       "originalBenchmarkId": "D-14",
@@ -913,13 +912,13 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-js-global-script-three\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
-        "Faithful reproduction of the ORIGINAL `ts-side-effect-3` benchmark symptom (three side-effect imports, 0 edges).",
-        "Frozen baseline at 1c2a168: edgeCount 0 and edges []."
+        "Promoted by task 10 (slice 32.2): all 3 side-effect imports to global-script polyfills now emit runtime edges with sideEffectOnly=true in facts view.",
+        "Frozen baseline at 1c2a168 preserved untouched as historical evidence (edgeCount: 0)."
       ]
     },
     {
       "caseId": "ts-side-effect-import-ts-global-script",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-side-effect-import",
       "scenario": "说明符无关性证据：显式 .ts 说明符 + 全局脚本 polyfill 同样丢边",
       "originalBenchmarkId": "D-14",
@@ -938,14 +937,13 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-side-effect-import-ts-global-script\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
-        "Decisive A-01 evidence that the specifier form is NOT the cause: the identical global-script polyfill imported with the explicit `.ts` specifier (allowImportingTsExtensions) ALSO yields 0 edges at baseline 1c2a168.",
-        "Conclusion: task 01's `.ts`-extension fixtures did not mask the D-14 side-effect defect through specifier fidelity; they masked it because their polyfill targets exported a const, making them ES modules.",
-        "The pair control ts-side-effect-import uses the same `.ts` specifier with an ES-module target and produces the edge."
+        "Promoted by task 10 (slice 32.2): explicit .ts specifier targeting global-script polyfill now produces the runtime edge.",
+        "Frozen baseline at 1c2a168 preserved untouched as historical evidence (edgeCount: 0)."
       ]
     },
     {
       "caseId": "ts-mixed-value-and-type-import-js-specifier",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "ts-mixed-value-and-type-import-js-specifier-control",
       "scenario": "同文件混合值导入与类型导入（.js 说明符）被拆成两条边",
       "originalBenchmarkId": "D-14",
@@ -964,10 +962,8 @@
       "evidenceCommand": "npx vitest run tests/regression/regressionBaseline.test.ts -t \"ts-mixed-value-and-type-import-js-specifier\"",
       "ciPromotion": { "mustMoveToRegularCi": true, "afterTask": "10" },
       "notes": [
-        "A-01 fidelity variant of the ORIGINAL `ts-value-and-type` benchmark form: `import { value } from './target.js'` plus `import type { Shape } from './target.js'` under NodeNext with NO allowImportingTsExtensions.",
-        "Frozen baseline at 1c2a168: edgeCount 2 with [runtime] + [type-only] — IDENTICAL to the `.ts`-specifier fixture. The 2-edge conclusion therefore does NOT depend on the specifier form.",
-        "Correct behaviour: merge into a single runtime edge (or model the graph explicitly as a multigraph with a type-kind set).",
-        "Owner task 10 (plan 32.1/32.2 owns file-projection edge de-duplication); the pre-existing `.ts`-specifier entry ts-mixed-value-and-type-import originally listed ownerTask 05 (task-01 transcription error) and was corrected to 10 during the task 05 (M29) acceptance audit."
+        "Promoted by task 10 (slices 32.1/32.2): NodeNext .js specifier mixed value+type import now merges to 1 runtime edge in default/files view while preserving both raw edges in 'facts' view.",
+        "Frozen baseline at 1c2a168 preserved untouched as historical evidence (edgeCount: 2)."
       ]
     },
     {

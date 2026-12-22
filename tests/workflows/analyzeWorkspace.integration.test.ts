@@ -84,10 +84,30 @@ describe("analyzeWorkspace integration", () => {
       },
     ]);
 
+    // Default file-level projection deduplicates mixed value+type endpoints (D-14 / M32),
+    // while explicit `facts` and `files` views expose both raw edges and edgeKinds.
     const godToLegacyEdges = report.dependencyGraph.edges.filter(
       (edge) => edge.from === "src/godService.ts" && edge.to === "src/legacyTypes.ts",
     );
-    expect(godToLegacyEdges.map((edge) => edge.kind)).toEqual(["runtime", "type-only"]);
+    expect(godToLegacyEdges.map((edge) => edge.kind)).toEqual(["runtime"]);
+
+    const factsReport = await app.analyzeWorkspace({ targetPath: MESSY_MONOLITH_DIR, view: "facts" });
+    expect(factsReport.ok).toBe(true);
+    if (factsReport.ok) {
+      const godToLegacyFacts = factsReport.value.dependencyGraph.edges.filter(
+        (edge) => edge.from === "src/godService.ts" && edge.to === "src/legacyTypes.ts",
+      );
+      expect(godToLegacyFacts.map((edge) => edge.kind)).toEqual(["runtime", "type-only"]);
+    }
+    const filesReport = await app.analyzeWorkspace({ targetPath: MESSY_MONOLITH_DIR, view: "files" });
+    expect(filesReport.ok).toBe(true);
+    if (filesReport.ok) {
+      const godToLegacyFile = filesReport.value.dependencyGraph.edges.filter(
+        (edge) => edge.from === "src/godService.ts" && edge.to === "src/legacyTypes.ts",
+      );
+      expect(godToLegacyFile).toHaveLength(1);
+      expect(godToLegacyFile[0]?.edgeKinds).toEqual(["runtime", "type-only"]);
+    }
 
     const dynamicImportFindings = report.unknowns.items.filter(
       (item) => item.category === "dynamic_import" && item.file === "src/dynamicLoader.ts",

@@ -226,6 +226,7 @@ const CACHED_SNAPSHOT_ALLOWED = [
   ...CACHED_SNAPSHOT_REQUIRED,
   "architectureFitness",
   "builtinDiagnostics",
+  "rawFacts",
   "relatedTestsByFile",
 ];
 
@@ -394,7 +395,8 @@ describe("frozen v2.2 JSON schema drift (schemaVersion 1.0)", () => {
   it("keeps every persisted schema version constant at its frozen value", () => {
     expect(EVIDENCE_SCHEMA_VERSION).toBe("1.0");
     expect(ANALYSIS_SNAPSHOT_CACHE_SCHEMA_VERSION).toBe("1.0");
-    expect(ANALYSIS_SNAPSHOT_ANALYZER_VERSION).toBe("2.1.0");
+    // Bumped 2.1.0 -> 2.2.0 in Task 10 (slice 32.6) to invalidate pre-M32 caches lacking rawFacts/packageDependencies.
+    expect(ANALYSIS_SNAPSHOT_ANALYZER_VERSION).toBe("2.2.0");
   });
 
   it("keeps the cold/hot initial baseline portable and structurally frozen", () => {

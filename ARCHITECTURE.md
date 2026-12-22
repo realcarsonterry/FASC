@@ -294,6 +294,19 @@ flowchart LR
   - **`modules/patching`**：零依赖 `modules/analysis`，仅通过 `patchPolicy.ts` `validateApprovedDeleteScope` 与 `ApplyVerifiedPatchInput.{approvedDeleteFingerprints, requiredDeleteApprovalPaths}` 在落盘前再次强制已批准删除范围与 `allowDeleteFiles` / 文件指纹策略。
   - **入口唯一真相源**：`src/adapters/contracts/approvalArgs.ts`（经 `adapters/contracts/public.ts` 导出）统一定义 `deleteApprovalScopeWireSchema` / `deleteApprovalScopeStrictSchema`，供 CLI `--approve-unknown`（`adapters/cli/{schemas,refactorArgs,refactorFormatter}.ts`）与 MCP `apply_verified_patch.approvedUnknowns`（`adapters/mcp/{schemas/patchSchemas,tools/patchTool}.ts`，保持 16 工具不变）共享。
 
+### 3.9 多语言依赖事实、四图视图、告警截断安全与缓存一致（M32 任务 10 / 切片 32.1、32.2、32.4～32.6，D-11 / D-13 / D-14 / D-19）
+
+- **可选导入细节与一等包边（32.1）**：`src/languages/contracts/rawAnalysisFacts.ts`（经 `languages/contracts/public.ts` 导出）增量定义 `ImportDetail { form, sideEffectOnly, relativeDepth?, position }`、`RawPackageDependencyFact { fromPackage, toPackage, sourceFile, detail? }` 与 `GraphView = "facts" | "files" | "runtime" | "packages"`；`RawFileDependencyFact.detail?` 与 `RawProjectAnalysisFacts.packageDependencies?` 向后兼容增量提供。
+- **三语言事实修正（32.2 / 32.4 / 32.5）**：
+  - **TypeScript**：`tsModuleSpecifierResolver.ts` + `tsDependencyFactExtractor.ts` + `tsImportUnknownScanner.ts` 完整覆盖 NodeNext `.js`→`.ts` 全局脚本副作用导入（`ts-side-effect-1/3`）、路径别名、字面量动态 `import()`（`form: "dynamic"`）与混合 value+type 原始多重边；禁止盲目字符串拼边，未解析内部依赖产出 `unresolved_import`；
+  - **Go**：`goImportFactExtractor.ts` 严格复用任务 03 `GoBuildSelection` 产出一等包边 `packageDependencies`（`file -> package` / `package -> package`），彻底废弃把 `representativeFileByPackageDir` 冒充精确文件级引用的行为并显式标注 `fileLevelImpactIncomplete: true`；`goAnalysisSession.ts` 在隐式默认条件下披露 `cgoEnabled` 与宿主默认限制；
+  - **Python**：`pythonImportFactExtractor.ts` 为每条导入补充 `relativeDepth`（相对导入层级 / 绝对导入 `0`）与动态导入/属性位置。
+- **四视图分离与 `unknowns` 截断安全（32.4 / 32.5）**：
+  - `src/modules/analysis/domain/graphViews.ts`（`projectDependencyGraphView`）严格分离 `facts`（原始多重边 + `detail`）、`files`（按端点去重并保留 `edgeKinds`）、`runtime`（去除纯 `type-only` 边）与 `packages`（一等包图），并单列 `selfLoops`（含 `nestedInCycleId`）与多节点 SCC；缺失请求粒度时 fail-closed 返回 `GRAPH_VIEW_UNAVAILABLE`（绝不静默替代），未传 `view` 时保持旧默认 JSON 键集向后兼容。
+  - `src/modules/analysis/domain/unknowns.ts` 新增 `projectUnknownScanReport` 与 `summarizeUnknownsByCategoryAndDirectory`（仅用于 CLI `--unknowns-limit` / `--only-blocking` 与 MCP `get_dependency_summary` / `list_unknowns` 展示投影）；审批、删除风险画像与适应度门禁永远读取全量未截断 unknowns。
+  - `src/adapters/contracts/graphViewArgs.ts` 为 CLI 与 MCP 的 `view` / `unknownsLimit` 共享真相源（MCP 保持 16 工具不变）。
+- **持久化与 MCP 缓存一致性（32.6）**：`ANALYSIS_SNAPSHOT_ANALYZER_VERSION` 升至 `"2.2.0"` 以使旧缓存自动失效；`CachedProjectAnalysisSnapshot` 增量存储 `rawFacts`，各视图与 unknowns 展示投影均在缓存命中**之后**派生，避免写入截断数据或跨视图串读；MCP `readCache` 作用域经 `buildCanonicalCacheScope` 显式纳入 `view`/`unknownsLimit`/`onlyBlocking` 与 `analysisContextFingerprintDigest`。
+
 ---
 
 ## 4. 双门禁与排除说明

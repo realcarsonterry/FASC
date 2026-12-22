@@ -149,10 +149,10 @@ describe("Go build selection drives files, packages, edges and cache keys", () =
     const windowsHot = await analyzeWith(repoDir, stateDir, WINDOWS_TAGGED_CONDITIONS);
     const linuxAgain = await analyzeWith(repoDir, stateDir, LINUX_CONDITIONS);
 
-    expect(edgesOf(linuxCold)).toEqual(["app/main.go -> lib/a_linux.go [runtime]"]);
+    expect(edgesOf(linuxCold)).toEqual(["app/main.go -> lib [runtime]"]);
     expect(edgesOf(windowsCold)).toEqual([
-      "app/main.go -> extra/extra.go [runtime]",
-      "app/main.go -> lib/b.go [runtime]",
+      "app/main.go -> extra [runtime]",
+      "app/main.go -> lib [runtime]",
     ]);
 
     expect(filesOf(linuxCold)).toContain("lib/a_linux.go");
