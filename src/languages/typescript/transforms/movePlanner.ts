@@ -259,6 +259,7 @@ function assembleTransformPlan(params: {
     candidate,
     consumerScan.affectedConsumers,
   );
+  const movedPrivateSymbols = candidate.semanticAnalysis.movedPrivateBindings.map((b) => b.name);
   const payload: MoveSymbolPlanPayload = {
     schemaVersion: "1.0",
     operation: "moveSymbol",
@@ -279,6 +280,11 @@ function assembleTransformPlan(params: {
     reExport,
     importUpdates: consumerScan.importUpdates,
     fileChanges,
+    ...(movedPrivateSymbols.length > 0 ? { movedPrivateSymbols } : {}),
+    ...(candidate.closure !== undefined ? { closure: candidate.closure } : {}),
+    ...(candidate.allowPlainClass !== undefined
+      ? { allowPlainClass: candidate.allowPlainClass }
+      : {}),
   };
   return {
     ...payload,

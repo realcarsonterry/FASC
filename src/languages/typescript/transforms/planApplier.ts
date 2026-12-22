@@ -76,6 +76,8 @@ function computeAllRewritesInMemory(
         symbolId: plan.symbolId,
         targetPath: plan.targetFile,
         expectedSourceFingerprint: plan.sourceFingerprint,
+        ...(plan.closure !== undefined ? { closure: plan.closure } : {}),
+        ...(plan.allowPlainClass !== undefined ? { allowPlainClass: plan.allowPlainClass } : {}),
       });
       if (!candidateResult.ok) {
         return candidateResult;
@@ -85,7 +87,10 @@ function computeAllRewritesInMemory(
         candidate: candidateResult.value,
         plan,
       });
-      return ok({ rewrittenFiles, beforeBytesByFile, totalWorkspaceFilesBefore });
+      if (!rewrittenFiles.ok) {
+        return rewrittenFiles;
+      }
+      return ok({ rewrittenFiles: rewrittenFiles.value, beforeBytesByFile, totalWorkspaceFilesBefore });
     }
 
     const renameRewrites = computeRenameRewritesInMemory({ managedProject, plan });
@@ -119,6 +124,8 @@ export function planMoveSymbol(
         ...(input.expectedSourceFingerprint !== undefined
           ? { expectedSourceFingerprint: input.expectedSourceFingerprint }
           : {}),
+        ...(input.closure !== undefined ? { closure: input.closure } : {}),
+        ...(input.allowPlainClass !== undefined ? { allowPlainClass: input.allowPlainClass } : {}),
       });
       if (!candidateResult.ok) {
         return candidateResult;

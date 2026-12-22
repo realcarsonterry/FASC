@@ -154,6 +154,15 @@ async function handleRefactorMove(
     symbolId: args.symbol,
     targetFile: args.to,
     preserveReExport: args.preserveReExport,
+    ...(args.includePrivateClosure
+      ? {
+          closure: {
+            includePrivateDependencies: true,
+            maxSymbols: args.closureMaxSymbols ?? 10,
+          },
+        }
+      : {}),
+    ...(args.allowPlainClass ? { allowPlainClass: true } : {}),
   });
 }
 
@@ -242,7 +251,19 @@ export function registerRefactorCommand(
       .command("move")
       .description("Safely move a supported top-level TypeScript symbol inside a Git worktree transaction.")
       .requiredOption("--to <targetFile>", "Workspace-relative target TypeScript file path")
-      .option("--no-reexport", "Do not leave a compatibility re-export in the source file"),
+      .option("--no-reexport", "Do not leave a compatibility re-export in the source file")
+      .option(
+        "--include-private-closure",
+        "Explicitly move provably exclusive private helper dependencies with the target symbol",
+      )
+      .option(
+        "--closure-max-symbols <n>",
+        "Maximum number of exclusive private dependencies to include with --include-private-closure (default 10)",
+      )
+      .option(
+        "--allow-plain-class",
+        "Explicitly allow moving a plain top-level class declaration (rejects decorators, abstract classes, and impure static blocks)",
+      ),
   ).action(async (workspace: string, options: RawRefactorMoveOptions) => {
     setExitCode(await handleRefactorMove(app, io, workspace, options));
   });

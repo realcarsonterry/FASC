@@ -128,6 +128,16 @@ const approvedUnknownStrictSchema = z.strictObject({
   approvedAt: nonEmptyTrimmedString("approvedAt").optional(),
 });
 
+const moveClosureOptionsWireSchema = z.strictObject({
+  includePrivateDependencies: z.boolean(),
+  maxSymbols: z.number(),
+});
+
+const moveClosureOptionsStrictSchema = z.strictObject({
+  includePrivateDependencies: z.boolean(),
+  maxSymbols: z.number().int().positive().max(50),
+});
+
 export const applySafeRefactorWireSchema = z.strictObject({
   workspacePath: z.string(),
   projectId: z.string().optional(),
@@ -136,6 +146,8 @@ export const applySafeRefactorWireSchema = z.strictObject({
   symbolId: z.string(),
   targetFile: z.string().optional(),
   preserveReExport: z.boolean().optional(),
+  closure: moveClosureOptionsWireSchema.optional(),
+  allowPlainClass: z.boolean().optional(),
   newName: z.string().optional(),
   dryRun: z.boolean().optional(),
   expectedRevision: z.string().optional(),
@@ -161,6 +173,8 @@ function validateOperationSpecificFields(
     readonly operation: (typeof REFACTOR_OPERATIONS)[number];
     readonly targetFile?: string | undefined;
     readonly preserveReExport?: boolean | undefined;
+    readonly closure?: { readonly includePrivateDependencies: boolean; readonly maxSymbols: number } | undefined;
+    readonly allowPlainClass?: boolean | undefined;
     readonly newName?: string | undefined;
   },
   ctx: z.RefinementCtx,
@@ -204,6 +218,20 @@ function validateOperationSpecificFields(
       message: "preserveReExport is only allowed when operation is 'moveSymbol'.",
     });
   }
+  if (data.closure !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["closure"],
+      message: "closure is only allowed when operation is 'moveSymbol'.",
+    });
+  }
+  if (data.allowPlainClass !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["allowPlainClass"],
+      message: "allowPlainClass is only allowed when operation is 'moveSymbol'.",
+    });
+  }
 }
 
 export const applySafeRefactorArgsSchema = z
@@ -215,6 +243,8 @@ export const applySafeRefactorArgsSchema = z
     symbolId: nonEmptyTrimmedString("symbolId"),
     targetFile: nonEmptyTrimmedString("targetFile").optional(),
     preserveReExport: z.boolean().optional(),
+    closure: moveClosureOptionsStrictSchema.optional(),
+    allowPlainClass: z.boolean().optional(),
     newName: z.string().min(1, "newName must be a non-empty string.").optional(),
     dryRun: z.boolean().optional(),
     expectedRevision: nonEmptyTrimmedString("expectedRevision").optional(),

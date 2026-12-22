@@ -11,6 +11,7 @@ export const SUPPORTED_MOVE_SYMBOL_KINDS = [
 ] as const;
 
 export type SupportedMoveSymbolKind = (typeof SUPPORTED_MOVE_SYMBOL_KINDS)[number];
+export type MovableSymbolKind = SupportedMoveSymbolKind | "class";
 
 export const SUPPORTED_RENAME_SYMBOL_KINDS = [
   "function",
@@ -66,7 +67,11 @@ export type RefactoringErrorCode =
   | "TRANSFORM_UNSUPPORTED"
   | "SYMLINK_ESCAPE"
   | "OUTSIDE_PROJECT_BOUNDARY"
-  | "UNSAFE_DYNAMIC_USAGE";
+  | "UNSAFE_DYNAMIC_USAGE"
+  | "COMMENT_OWNERSHIP_UNCLEAR"
+  | "SHARED_PRIVATE_DEPENDENCY"
+  | "CLOSURE_LIMIT_EXCEEDED"
+  | "CIRCULAR_INITIALIZATION_BLOCKED";
 
 export interface RefactoringSourcePosition {
   readonly line: number;
@@ -97,6 +102,11 @@ export interface RefactoringError {
   readonly evidence?: RefactoringErrorEvidence;
 }
 
+export interface MoveClosureOptions {
+  readonly includePrivateDependencies: boolean;
+  readonly maxSymbols: number;
+}
+
 export interface PlanMoveSymbolInput {
   readonly workspaceRoot: string;
   readonly tsconfigPath?: WorkspacePath;
@@ -105,6 +115,8 @@ export interface PlanMoveSymbolInput {
   readonly targetPath: string;
   readonly preserveReExport?: boolean;
   readonly expectedSourceFingerprint?: string;
+  readonly closure?: MoveClosureOptions;
+  readonly allowPlainClass?: boolean;
 }
 
 export interface PlanRenameSymbolInput {
@@ -183,7 +195,7 @@ export interface MoveSymbolPlanPayload {
   readonly projectConfigPath?: WorkspacePath;
   readonly symbolId: SymbolId;
   readonly symbolName: string;
-  readonly symbolKind: SupportedMoveSymbolKind;
+  readonly symbolKind: MovableSymbolKind;
   readonly isTypeOnlySymbol: boolean;
   readonly wasExported: boolean;
   readonly preserveReExport: boolean;
@@ -197,6 +209,9 @@ export interface MoveSymbolPlanPayload {
   readonly reExport: PlannedReExport | null;
   readonly importUpdates: readonly PlannedImportUpdate[];
   readonly fileChanges: readonly PlannedFileChange[];
+  readonly movedPrivateSymbols?: readonly string[];
+  readonly closure?: MoveClosureOptions;
+  readonly allowPlainClass?: boolean;
 }
 
 export interface MoveSymbolTransformPlan extends MoveSymbolPlanPayload {

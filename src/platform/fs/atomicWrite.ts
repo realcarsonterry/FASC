@@ -32,16 +32,21 @@ export function detectLineEnding(content: string): "\r\n" | "\n" {
 }
 
 export function preserveLineEndings(newContent: string, originalContent: string): string {
-  const normalized = newContent.replace(/\r\n/g, "\n");
-  return detectLineEnding(originalContent) === "\r\n"
-    ? normalized.replace(/\n/g, "\r\n")
-    : normalized;
+  const hasOriginalBom = originalContent.startsWith("\uFEFF");
+  const cleanNew = newContent.startsWith("\uFEFF") ? newContent.slice(1) : newContent;
+  const normalized = cleanNew.replace(/\r\n/g, "\n");
+  const withEol =
+    detectLineEnding(originalContent) === "\r\n"
+      ? normalized.replace(/\n/g, "\r\n")
+      : normalized;
+  return hasOriginalBom ? `\uFEFF${withEol}` : withEol;
 }
 
 export function computeContentFingerprint(content: string): string {
-  // Normalize CRLF -> LF so fingerprints stay consistent across Git worktree checkouts
-  // when Windows core.autocrlf converts line endings without changing source semantics.
-  const normalized = content.replace(/\r\n/g, "\n");
+  // Normalize UTF-8 BOM and CRLF -> LF so fingerprints stay consistent across
+  // TypeScript/ts-morph source loading (which strips BOM) and Windows core.autocrlf.
+  const withoutBom = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  const normalized = withoutBom.replace(/\r\n/g, "\n");
   return crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 

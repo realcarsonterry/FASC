@@ -1,6 +1,7 @@
 import type { SymbolKind } from "../../../shared/symbolId.js";
 import { SUPPORTED_MOVE_SYMBOL_KINDS } from "../../contracts/public.js";
 import type {
+  MovableSymbolKind,
   MoveSymbolPlanPayload,
   RefactoringErrorCode,
   RenameSymbolPlanPayload,
@@ -202,7 +203,7 @@ export function isSupportedRenameSymbolKind(kind: SymbolKind): kind is Supported
   return SUPPORTED_RENAME_KIND_SET.has(kind);
 }
 
-export function isTypeOnlySymbolKind(kind: SupportedMoveSymbolKind): boolean {
+export function isTypeOnlySymbolKind(kind: MovableSymbolKind): boolean {
   return kind === "interface" || kind === "type";
 }
 
@@ -235,6 +236,11 @@ function serializeMovePlanPayload(payload: MoveSymbolPlanPayload): string {
     reExport: payload.reExport,
     importUpdates: payload.importUpdates,
     fileChanges: payload.fileChanges,
+    ...(payload.movedPrivateSymbols !== undefined
+      ? { movedPrivateSymbols: payload.movedPrivateSymbols }
+      : {}),
+    ...(payload.closure !== undefined ? { closure: payload.closure } : {}),
+    ...(payload.allowPlainClass !== undefined ? { allowPlainClass: payload.allowPlainClass } : {}),
   });
 }
 

@@ -121,13 +121,10 @@ export function createRefactoringWriter(
 }
 
 function resolveContentForWrite(
-  plan: TransformPlan,
+  _plan: TransformPlan,
   file: RewrittenFileOutput,
   snapshots: ReadonlyMap<WorkspacePath, PreWriteFileSnapshot>,
 ): string {
-  if (plan.operation !== "moveSymbol") {
-    return file.content;
-  }
   const snapshot = snapshots.get(file.workspacePath);
   if (snapshot === undefined || !snapshot.existed || snapshot.originalContent === null) {
     return file.content;

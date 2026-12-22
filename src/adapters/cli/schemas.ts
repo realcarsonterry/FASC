@@ -185,6 +185,14 @@ export const refactorMoveCommandArgsSchema = sharedRefactorCommandArgsSchema
   .extend({
     to: z.string().trim().min(1, "Target file (--to) must be a non-empty string."),
     preserveReExport: z.boolean().default(true),
+    includePrivateClosure: z.boolean().default(false),
+    closureMaxSymbols: z.coerce
+      .number()
+      .int("closure-max-symbols must be an integer.")
+      .positive("closure-max-symbols must be a positive integer.")
+      .max(50, "closure-max-symbols must be <= 50.")
+      .optional(),
+    allowPlainClass: z.boolean().default(false),
   })
   .superRefine(validateRefactorDependencyOptions);
 

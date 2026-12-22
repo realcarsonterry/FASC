@@ -87,7 +87,7 @@ function checkTargetImportConflict(
   return null;
 }
 
-function checkTargetSymbolConflict(
+export function checkTargetSymbolConflict(
   targetSourceFile: SourceFile,
   targetPath: WorkspacePath,
   symbolId: string,

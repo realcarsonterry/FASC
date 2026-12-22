@@ -214,6 +214,10 @@ async function prepareNativeTransform(
           ...(input.transform.preserveReExport !== undefined
             ? { preserveReExport: input.transform.preserveReExport }
             : {}),
+          ...(input.transform.closure !== undefined ? { closure: input.transform.closure } : {}),
+          ...(input.transform.allowPlainClass !== undefined
+            ? { allowPlainClass: input.transform.allowPlainClass }
+            : {}),
         })
       : input.transform.kind === "renameSymbol"
         ? await provider.planRenameSymbol({

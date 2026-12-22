@@ -48,6 +48,7 @@ function applySpansDescending(
   originalText: string,
   fileEdits: readonly PlannedRenameEdit[],
 ): Result<string, RefactoringError> {
+  const hasBom = originalText.startsWith("\uFEFF");
   const usesCrlf = originalText.includes("\r\n");
   const normalized = usesCrlf ? originalText.replace(/\r\n/g, "\n") : originalText;
   const ascending = [...fileEdits].sort((a, b) => a.start - b.start);
@@ -87,7 +88,8 @@ function applySpansDescending(
       updated = updated.slice(0, edit.start) + edit.replacementText + updated.slice(edit.end);
     }
   }
-  return ok(usesCrlf ? updated.replace(/\n/g, "\r\n") : updated);
+  const withEol = usesCrlf ? updated.replace(/\n/g, "\r\n") : updated;
+  return ok(hasBom && !withEol.startsWith("\uFEFF") ? `\uFEFF${withEol}` : withEol);
 }
 
 export function computeRenameRewritesInMemory(input: {

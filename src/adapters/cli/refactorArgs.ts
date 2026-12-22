@@ -40,6 +40,9 @@ export interface RawSharedRefactorOptions {
 export interface RawRefactorMoveOptions extends RawSharedRefactorOptions {
   readonly to?: unknown;
   readonly reexport?: unknown;
+  readonly includePrivateClosure?: unknown;
+  readonly closureMaxSymbols?: unknown;
+  readonly allowPlainClass?: unknown;
 }
 
 export interface RawRefactorRenameOptions extends RawSharedRefactorOptions {
@@ -125,6 +128,9 @@ export function parseMoveArgs(
     ...buildSharedRawPayload(rawWorkspace, rawOptions),
     to: rawOptions.to,
     preserveReExport: rawOptions.reexport !== false,
+    includePrivateClosure: Boolean(rawOptions.includePrivateClosure),
+    closureMaxSymbols: rawOptions.closureMaxSymbols,
+    allowPlainClass: Boolean(rawOptions.allowPlainClass),
   });
   if (!parsed.success) {
     const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");

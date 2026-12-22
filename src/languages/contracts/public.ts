@@ -106,6 +106,8 @@ export type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
   ImportExtensionStyle,
+  MovableSymbolKind,
+  MoveClosureOptions,
   MoveSymbolPlanPayload,
   MoveSymbolTransformPlan,
   MoveSymbolTransformReceipt,

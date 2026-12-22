@@ -5,6 +5,8 @@ import type {
   SourceFile,
   Statement,
 } from "ts-morph";
+import { formatImportOrExportStatementLine } from "./styleAndCommentFidelity.js";
+import type { LocalFileStyle } from "./styleAndCommentFidelity.js";
 
 export interface NamedImportSpecRequest {
   readonly specifier: string;
@@ -101,6 +103,7 @@ export function ensureExportedDeclarationText(
 export function addOrMergeNamedImport(
   sourceFile: SourceFile,
   request: NamedImportSpecRequest,
+  style?: LocalFileStyle,
 ): void {
   const existingDecls = sourceFile
     .getImportDeclarations()
@@ -138,16 +141,20 @@ export function addOrMergeNamedImport(
     return;
   }
 
-  sourceFile.addImportDeclaration({
+  const added = sourceFile.addImportDeclaration({
     moduleSpecifier: request.specifier,
     isTypeOnly: request.isTypeOnly,
     namedImports: [namedSpec],
   });
+  if (style !== undefined) {
+    added.replaceWithText(formatImportOrExportStatementLine(added.getText(), style));
+  }
 }
 
 export function addOrMergeDefaultOrNamespaceImport(
   sourceFile: SourceFile,
   request: DefaultOrNamespaceImportRequest,
+  style?: LocalFileStyle,
 ): void {
   const existingDecls = sourceFile
     .getImportDeclarations()
@@ -162,25 +169,27 @@ export function addOrMergeDefaultOrNamespaceImport(
     }
   }
 
-  if (request.kind === "default") {
-    sourceFile.addImportDeclaration({
-      moduleSpecifier: request.specifier,
-      isTypeOnly: request.isTypeOnly,
-      defaultImport: request.localName,
-    });
-    return;
+  const added =
+    request.kind === "default"
+      ? sourceFile.addImportDeclaration({
+          moduleSpecifier: request.specifier,
+          isTypeOnly: request.isTypeOnly,
+          defaultImport: request.localName,
+        })
+      : sourceFile.addImportDeclaration({
+          moduleSpecifier: request.specifier,
+          isTypeOnly: request.isTypeOnly,
+          namespaceImport: request.localName,
+        });
+  if (style !== undefined) {
+    added.replaceWithText(formatImportOrExportStatementLine(added.getText(), style));
   }
-
-  sourceFile.addImportDeclaration({
-    moduleSpecifier: request.specifier,
-    isTypeOnly: request.isTypeOnly,
-    namespaceImport: request.localName,
-  });
 }
 
 export function addOrMergeReExport(
   sourceFile: SourceFile,
   request: ReExportRequest,
+  style?: LocalFileStyle,
 ): void {
   const existingDecls = sourceFile
     .getExportDeclarations()
@@ -211,11 +220,14 @@ export function addOrMergeReExport(
     return;
   }
 
-  sourceFile.addExportDeclaration({
+  const added = sourceFile.addExportDeclaration({
     moduleSpecifier: request.specifier,
     isTypeOnly: request.isTypeOnly,
     namedExports: [namedSpec],
   });
+  if (style !== undefined) {
+    added.replaceWithText(formatImportOrExportStatementLine(added.getText(), style));
+  }
 }
 
 export function removeEmptyImportDeclaration(decl: ImportDeclaration): void {

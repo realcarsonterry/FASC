@@ -26,6 +26,8 @@ function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransfo
       symbolId: args.symbolId,
       targetFile: args.targetFile as string,
       preserveReExport: args.preserveReExport ?? true,
+      ...(args.closure !== undefined ? { closure: args.closure } : {}),
+      ...(args.allowPlainClass !== undefined ? { allowPlainClass: args.allowPlainClass } : {}),
     };
   }
   return {

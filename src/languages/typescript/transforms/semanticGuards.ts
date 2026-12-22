@@ -9,9 +9,10 @@ import type {
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import type { RefactoringError } from "../../contracts/public.js";
+import type { MoveClosureOptions, RefactoringError } from "../../contracts/public.js";
 import { collectLocalTopLevelBindings } from "./localBindings.js";
 import type { LocalTopLevelBinding } from "./localBindings.js";
+import { resolveExclusivePrivateClosure } from "./privateClosureAnalyzer.js";
 import {
   ASSIGNMENT_OPERATOR_KINDS,
   checkRuntimeAndSideEffectGuards,
@@ -60,6 +61,7 @@ export interface MovedSymbolLocalExportDependency {
 export interface SemanticGuardAnalysis {
   readonly importDependencies: readonly MovedSymbolImportDependency[];
   readonly exportedLocalDependencies: readonly MovedSymbolLocalExportDependency[];
+  readonly movedPrivateBindings: readonly LocalTopLevelBinding[];
 }
 
 function isIdentifierInTypePosition(node: Node): boolean {
@@ -283,6 +285,24 @@ function classifySingleIdentifier(
   return {};
 }
 
+function scanStatementDependencies(
+  ctx: IdentifierCheckContext,
+  statement: Statement,
+  allowedPrivateNames: ReadonlySet<string>,
+): { readonly error?: RefactoringError; readonly privateHits: readonly { binding: LocalTopLevelBinding; id: Identifier }[] } {
+  const privateHits: { binding: LocalTopLevelBinding; id: Identifier }[] = [];
+  const statementCtx: IdentifierCheckContext = { ...ctx, statement };
+  for (const id of statement.getDescendantsOfKind(SyntaxKind.Identifier)) {
+    if (isNonReferenceIdentifier(id)) continue;
+    const outcome = classifySingleIdentifier(statementCtx, id);
+    if (outcome.error !== undefined) return { error: outcome.error, privateHits };
+    if (outcome.privateHit !== undefined && !allowedPrivateNames.has(outcome.privateHit.binding.name)) {
+      privateHits.push(outcome.privateHit);
+    }
+  }
+  return { privateHits };
+}
+
 export function runSemanticGuards(input: {
   readonly sourceFile: SourceFile;
   readonly sourcePath: WorkspacePath;
@@ -290,11 +310,10 @@ export function runSemanticGuards(input: {
   readonly symbolName: string;
   readonly statement: Statement;
   readonly typeChecker: TypeChecker;
+  readonly closure?: MoveClosureOptions;
 }): Result<SemanticGuardAnalysis, RefactoringError> {
   const runtimeErr = checkRuntimeAndSideEffectGuards(input);
-  if (runtimeErr !== null) {
-    return err(runtimeErr);
-  }
+  if (runtimeErr !== null) return err(runtimeErr);
 
   const localBindings = collectLocalTopLevelBindings(input.sourceFile);
   const importDeps = new Map<string, MovedSymbolImportDependency>();
@@ -306,41 +325,47 @@ export function runSemanticGuards(input: {
     exportedLocalDeps,
   };
 
-  let firstPrivateHit: { binding: LocalTopLevelBinding; id: Identifier } | null = null;
-  for (const id of input.statement.getDescendantsOfKind(SyntaxKind.Identifier)) {
-    if (isNonReferenceIdentifier(id)) {
-      continue;
-    }
-    const outcome = classifySingleIdentifier(ctx, id);
-    if (outcome.error !== undefined) {
-      return err(outcome.error);
-    }
-    if (outcome.privateHit !== undefined && firstPrivateHit === null) {
-      firstPrivateHit = outcome.privateHit;
-    }
-  }
+  const primaryScan = scanStatementDependencies(ctx, input.statement, new Set());
+  if (primaryScan.error !== undefined) return err(primaryScan.error);
 
-  if (firstPrivateHit !== null) {
-    const chain = tracePrivateChain(
-      input.symbolName,
-      firstPrivateHit.binding,
+  let movedPrivateBindings: readonly LocalTopLevelBinding[] = [];
+  const firstPrivateHit = primaryScan.privateHits[0];
+  if (firstPrivateHit !== undefined) {
+    if (input.closure?.includePrivateDependencies !== true) {
+      const chain = tracePrivateChain(input.symbolName, firstPrivateHit.binding, localBindings, input.typeChecker);
+      return err({
+        code: "PRIVATE_DEPENDENCY_BLOCKED",
+        message: `Symbol '${input.symbolName}' depends on unexported private symbol '${firstPrivateHit.binding.name}'. Auto-exporting private helpers is forbidden in v1.`,
+        evidence: {
+          symbolId: input.symbolId,
+          file: input.sourcePath,
+          position: getNodePosition(input.sourceFile, firstPrivateHit.id),
+          dependencyChain: chain,
+        },
+      });
+    }
+    const closureRes = resolveExclusivePrivateClosure({
+      sourceFile: input.sourceFile,
+      sourcePath: input.sourcePath,
+      symbolId: input.symbolId,
+      primaryName: input.symbolName,
+      primaryStatement: input.statement,
+      initialPrivateHits: primaryScan.privateHits.map((h) => h.binding),
       localBindings,
-      input.typeChecker,
-    );
-    return err({
-      code: "PRIVATE_DEPENDENCY_BLOCKED",
-      message: `Symbol '${input.symbolName}' depends on unexported private symbol '${firstPrivateHit.binding.name}'. Auto-exporting private helpers is forbidden in v1.`,
-      evidence: {
-        symbolId: input.symbolId,
-        file: input.sourcePath,
-        position: getNodePosition(input.sourceFile, firstPrivateHit.id),
-        dependencyChain: chain,
-      },
+      typeChecker: input.typeChecker,
+      closureOptions: input.closure,
     });
+    if (!closureRes.ok) return closureRes;
+    movedPrivateBindings = closureRes.value.bindings;
+    const allowedSet = new Set([input.symbolName, ...closureRes.value.names]);
+    for (const priv of movedPrivateBindings) {
+      const subScan = scanStatementDependencies(ctx, priv.statement, allowedSet);
+      if (subScan.error !== undefined) return err(subScan.error);
+    }
   }
-
   return ok({
     importDependencies: [...importDeps.values()],
     exportedLocalDependencies: [...exportedLocalDeps.values()],
+    movedPrivateBindings,
   });
 }

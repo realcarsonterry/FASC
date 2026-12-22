@@ -1,5 +1,6 @@
 import type {
   ApiScopeRequest,
+  MoveClosureOptions,
   PublicExportRenamePolicy,
   RefactoringErrorCode,
   TransformPlan,
@@ -47,6 +48,8 @@ export type SafeRefactorTransformRequest =
       readonly symbolId: string;
       readonly targetFile: string;
       readonly preserveReExport?: boolean;
+      readonly closure?: MoveClosureOptions;
+      readonly allowPlainClass?: boolean;
     }
   | {
       readonly kind: "renameSymbol";
