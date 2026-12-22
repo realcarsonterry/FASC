@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { createWorkspacePath } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
-import { deleteApprovalScopeStrictSchema } from "../contracts/public.js";
+import {
+  deleteApprovalScopeStrictSchema,
+  graphViewSchema,
+  unknownsLimitSchema,
+} from "../contracts/public.js";
 
 const workspacePathSchema = z
   .string()
@@ -24,6 +28,14 @@ export const workspaceCommandArgsSchema = z.object({
 });
 
 export type WorkspaceCommandArgs = z.infer<typeof workspaceCommandArgsSchema>;
+
+export const analyzeCommandArgsSchema = workspaceCommandArgsSchema.extend({
+  view: graphViewSchema.optional(),
+  unknownsLimit: unknownsLimitSchema.optional(),
+  onlyBlocking: z.boolean().default(false),
+});
+
+export type AnalyzeCommandArgs = z.infer<typeof analyzeCommandArgsSchema>;
 
 const DOCTOR_DEPENDENCY_STRATEGIES = ["none", "node-path-readonly", "explicit-install"] as const;
 const DOCTOR_PACKAGE_MANAGERS = ["npm", "pnpm", "yarn"] as const;

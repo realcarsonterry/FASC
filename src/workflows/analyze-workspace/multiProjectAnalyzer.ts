@@ -1,14 +1,23 @@
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
-import { ANALYSIS_LIMITATIONS, HOTSPOT_SCORE_FORMULA } from "../../modules/analysis/public.js";
+import type { GraphView, ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import {
+  ANALYSIS_LIMITATIONS,
+  HOTSPOT_SCORE_FORMULA,
+  projectDependencyGraphView,
+  projectUnknownScanReport,
+} from "../../modules/analysis/public.js";
 import type {
   DependencyCycle,
   DependencyEdge,
   DependencyGraphReport,
   FileMetrics,
+  FileToPackageDependencyEdge,
+  PackageDependencyEdge,
   ResidualUnknown,
+  SelfLoopEvidence,
   UnknownCategory,
   UnknownScanReport,
   UnknownSeverity,
+  UnknownsProjectionOptions,
 } from "../../modules/analysis/public.js";
 import type { ContractDiscoveryReport } from "../../modules/contracts/public.js";
 import type { WorkspaceDescriptor, WorkspaceDoctorReport } from "../../modules/workspace/public.js";
@@ -63,6 +72,7 @@ async function captureSessionSnapshot(
   if (!graphResult.ok) return graphResult;
   const unknownsResult = await session.scanUnknowns();
   if (!unknownsResult.ok) return unknownsResult;
+  const rawFactsResult = session.extractRawFacts ? await session.extractRawFacts() : undefined;
   const fitResult = session.captureArchitectureFitness
     ? await session.captureArchitectureFitness(graphResult.value)
     : undefined;
@@ -72,6 +82,7 @@ async function captureSessionSnapshot(
   return ok({
     dependencyGraph: graphResult.value,
     unknowns: unknownsResult.value,
+    ...(rawFactsResult !== undefined && rawFactsResult.ok ? { rawFacts: rawFactsResult.value } : {}),
     ...(fitResult !== undefined && fitResult.ok ? { architectureFitness: fitResult.value } : {}),
     ...(testsResult !== undefined && testsResult.ok ? { relatedTestsByFile: testsResult.value } : {}),
   });
@@ -79,16 +90,17 @@ async function captureSessionSnapshot(
 
 function buildOkProjectEntry(
   unit: ProjectUnitDescriptor,
-  snapshot: CachedProjectAnalysisSnapshot,
+  dependencyGraph: DependencyGraphReport,
+  unknowns: UnknownScanReport,
 ): ProjectUnitAnalysisEntry {
   return {
     status: "ok",
     projectId: unit.projectId,
     language: unit.language,
     rootPath: unit.rootPath,
-    dependencyGraph: snapshot.dependencyGraph,
-    unknowns: snapshot.unknowns,
-    limitations: snapshot.unknowns.limitations,
+    dependencyGraph,
+    unknowns,
+    limitations: unknowns.limitations,
   };
 }
 
@@ -106,11 +118,27 @@ function buildErrorProjectEntry(
   };
 }
 
+function projectCachedGraph(
+  snapshot: CachedProjectAnalysisSnapshot,
+  view: GraphView | undefined,
+): Result<DependencyGraphReport, WorkflowError> {
+  if (view === undefined) return ok(snapshot.dependencyGraph);
+  if (snapshot.rawFacts === undefined) {
+    return err({
+      code: "GRAPH_VIEW_UNAVAILABLE",
+      message: `Cached analysis snapshot lacks raw facts for view '${view}'.`,
+    });
+  }
+  const projected = projectDependencyGraphView(snapshot.rawFacts, view);
+  return projected.ok ? ok(projected.value) : err(projected.error);
+}
+
 async function analyzeIsolatedProject(
   ports: AnalyzeWorkspacePorts,
   targetPath: string,
   workspace: WorkspaceDescriptor,
   unit: ProjectUnitDescriptor,
+  view: GraphView | undefined,
 ): Promise<ProjectUnitAnalysisEntry> {
   try {
     const cacheKey = buildProjectSnapshotCacheKey(
@@ -120,8 +148,11 @@ async function analyzeIsolatedProject(
       ports.analysisContextFingerprint?.(unit),
     );
     const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
-    if (cached !== null) {
-      return buildOkProjectEntry(unit, cached);
+    if (cached !== null && (view === undefined || cached.rawFacts !== undefined)) {
+      const projected = projectCachedGraph(cached, view);
+      return projected.ok
+        ? buildOkProjectEntry(unit, projected.value, cached.unknowns)
+        : buildErrorProjectEntry(unit, projected.error.code, projected.error.message);
     }
 
     const opened = await ports.openAnalysisSession({ targetPath, projectUnit: unit });
@@ -129,13 +160,20 @@ async function analyzeIsolatedProject(
       return buildErrorProjectEntry(unit, opened.error.code, opened.error.message);
     }
 
-    const analyzed = await runInManagedSession(opened.value, captureSessionSnapshot);
+    const analyzed = await runInManagedSession(opened.value, async (session) => {
+      const snap = await captureSessionSnapshot(session);
+      if (!snap.ok) return snap;
+      const viewGraph =
+        view !== undefined ? await session.analyzeDependencyGraph(view) : ok(snap.value.dependencyGraph);
+      if (!viewGraph.ok) return viewGraph;
+      return ok({ snapshot: snap.value, viewGraph: viewGraph.value });
+    });
     if (!analyzed.ok) {
       return buildErrorProjectEntry(unit, analyzed.error.code, analyzed.error.message);
     }
 
-    await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analyzed.value);
-    return buildOkProjectEntry(unit, analyzed.value);
+    await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analyzed.value.snapshot);
+    return buildOkProjectEntry(unit, analyzed.value.viewGraph, analyzed.value.snapshot.unknowns);
   } catch (error: unknown) {
     return buildErrorProjectEntry(
       unit,
@@ -147,13 +185,18 @@ async function analyzeIsolatedProject(
 
 function mergeDependencyGraphs(
   entries: readonly ProjectUnitAnalysisEntry[],
+  view: GraphView | undefined,
 ): DependencyGraphReport {
   const edges: DependencyEdge[] = [];
   const cycles: DependencyCycle[] = [];
   const files: FileMetrics[] = [];
+  const selfLoops: SelfLoopEvidence[] = [];
+  const packageEdges: PackageDependencyEdge[] = [];
+  const fileToPackageEdges: FileToPackageDependencyEdge[] = [];
   let runtimeEdgeCount = 0;
   let typeOnlyEdgeCount = 0;
   let filesInCyclesCount = 0;
+  let anyIncomplete = false;
 
   for (const entry of entries) {
     if (entry.status !== "ok") continue;
@@ -161,6 +204,16 @@ function mergeDependencyGraphs(
     edges.push(...g.edges);
     cycles.push(...g.cycles.map((c) => ({ ...c, id: `${entry.projectId}:${c.id}` })));
     files.push(...g.files);
+    if (g.selfLoops !== undefined) selfLoops.push(...g.selfLoops);
+    if (g.packageEdges !== undefined) {
+      packageEdges.push(...g.packageEdges.map((edge) => ({ ...edge, projectId: entry.projectId })));
+    }
+    if (g.fileToPackageEdges !== undefined) {
+      fileToPackageEdges.push(
+        ...g.fileToPackageEdges.map((edge) => ({ ...edge, projectId: entry.projectId })),
+      );
+    }
+    if (g.fileLevelImpactIncomplete === true) anyIncomplete = true;
     runtimeEdgeCount += g.summary.runtimeEdgeCount;
     typeOnlyEdgeCount += g.summary.typeOnlyEdgeCount;
     filesInCyclesCount += g.summary.filesInCyclesCount;
@@ -171,7 +224,8 @@ function mergeDependencyGraphs(
   );
 
   return {
-    graphGranularity: "file",
+    graphGranularity: view === "packages" ? "package" : "file",
+    ...(view !== undefined ? { view } : {}),
     hotspotFormula: HOTSPOT_SCORE_FORMULA,
     summary: {
       fileCount: files.length,
@@ -183,6 +237,10 @@ function mergeDependencyGraphs(
     },
     edges,
     cycles,
+    ...(view !== undefined || selfLoops.length > 0 ? { selfLoops } : {}),
+    ...(packageEdges.length > 0 ? { packageEdges } : {}),
+    ...(fileToPackageEdges.length > 0 ? { fileToPackageEdges } : {}),
+    ...(anyIncomplete ? { fileLevelImpactIncomplete: true } : {}),
     files,
     hotspots,
   };
@@ -244,7 +302,7 @@ export async function runMultiProjectAnalyze(
   const byProject: ProjectUnitAnalysisEntry[] = [];
   for (const unit of projects) {
     byProject.push(
-      await analyzeIsolatedProject(ports, input.targetPath, doctorReport.descriptor, unit),
+      await analyzeIsolatedProject(ports, input.targetPath, doctorReport.descriptor, unit, input.view),
     );
   }
 
@@ -260,8 +318,16 @@ export async function runMultiProjectAnalyze(
     contractSummary = discovered.value;
   }
 
-  const dependencyGraph = mergeDependencyGraphs(byProject);
-  const unknowns = mergeUnknownReports(byProject, contractSummary);
+  const dependencyGraph = mergeDependencyGraphs(byProject, input.view);
+  const fullUnknowns = mergeUnknownReports(byProject, contractSummary);
+  const unknownsOptions: UnknownsProjectionOptions | undefined =
+    input.unknownsLimit !== undefined || input.onlyBlocking === true
+      ? {
+          ...(input.unknownsLimit !== undefined ? { unknownsLimit: input.unknownsLimit } : {}),
+          ...(input.onlyBlocking === true ? { onlyBlocking: true } : {}),
+        }
+      : undefined;
+  const unknowns = projectUnknownScanReport(fullUnknowns, unknownsOptions);
   const succeededProjects = byProject.filter((entry) => entry.status === "ok").length;
   const failedEntries = byProject.filter((entry) => entry.status === "error");
 
@@ -272,7 +338,7 @@ export async function runMultiProjectAnalyze(
     totalFiles: dependencyGraph.summary.fileCount,
     totalEdges: dependencyGraph.summary.edgeCount,
     totalCycles: dependencyGraph.summary.cycleCount,
-    totalUnknowns: unknowns.summary.total,
+    totalUnknowns: fullUnknowns.summary.total,
     contractAssetCount: contractSummary.assets.length,
     contractImpactLinkCount: contractSummary.impactLinks.length,
   };

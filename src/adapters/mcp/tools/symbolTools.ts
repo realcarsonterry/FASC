@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { summarizeUnknownsByCategoryAndDirectory } from "../../../modules/analysis/public.js";
 import type { AnalyzeWorkspaceReport } from "../../../workflows/analyze-workspace/index.js";
 import { buildCanonicalCacheScope } from "../readCache.js";
 import {
@@ -132,6 +133,9 @@ function projectUnknownsPage(
   cached: boolean,
 ) {
   const filtered = report.unknowns.items.filter((item) => {
+    if (args.onlyBlocking === true && item.severity !== "blocking") {
+      return false;
+    }
     if (args.severity !== undefined && item.severity !== args.severity) {
       return false;
     }
@@ -144,12 +148,22 @@ function projectUnknownsPage(
   const offset = args.offset ?? 0;
   const limit = args.limit ?? DEFAULT_UNKNOWN_LIST_LIMIT;
   const items = filtered.slice(offset, offset + limit);
+  const { byDirectory, groups } = summarizeUnknownsByCategoryAndDirectory(filtered);
+  const truncatedCount = Math.max(0, filtered.length - (offset + items.length));
 
   return {
     schemaVersion: "1.0" as const,
     cached,
     workspace: report.workspace,
-    summary: report.unknowns.summary,
+    summary: {
+      ...report.unknowns.summary,
+      totalCount: report.unknowns.items.length,
+      matchedCount: filtered.length,
+      returnedCount: items.length,
+      truncatedCount,
+      byDirectory,
+      groups,
+    },
     total: filtered.length,
     offset,
     limit,

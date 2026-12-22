@@ -46,11 +46,17 @@ function appendCyclesSection(lines: string[], report: AnalyzeWorkspaceReport): v
 }
 
 function appendUnknownsSection(lines: string[], report: AnalyzeWorkspaceReport): void {
-  if (report.unknowns.items.length === 0) {
+  const { summary } = report.unknowns;
+  if (summary.truncatedCount !== undefined && summary.truncatedCount > 0) {
+    lines.push(
+      `Unknowns (showing ${summary.returnedCount ?? report.unknowns.items.length} of ${summary.matchedCount ?? summary.total}, total=${summary.totalCount ?? summary.total}, truncated=${summary.truncatedCount}):`,
+    );
+  } else if (report.unknowns.items.length === 0) {
     lines.push("Unknowns: none");
     return;
+  } else {
+    lines.push("Unknowns:");
   }
-  lines.push("Unknowns:");
   for (const item of report.unknowns.items) {
     lines.push(
       `  - [${item.severity.toUpperCase()}] ${item.category} ${item.file}:${item.position.line}:${item.position.column} — ${item.reason}`,

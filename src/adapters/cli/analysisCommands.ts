@@ -16,11 +16,17 @@ import {
 import { formatPlanReportText } from "./planFormatter.js";
 import { buildCliDependencyStrategy } from "./refactorArgs.js";
 import {
+  analyzeCommandArgsSchema,
   doctorCommandArgsSchema,
   planCommandArgsSchema,
   workspaceCommandArgsSchema,
 } from "./schemas.js";
-import type { DoctorCommandArgs, PlanCommandArgs, WorkspaceCommandArgs } from "./schemas.js";
+import type {
+  AnalyzeCommandArgs,
+  DoctorCommandArgs,
+  PlanCommandArgs,
+  WorkspaceCommandArgs,
+} from "./schemas.js";
 import { EXIT_OK, EXIT_OPERATIONAL_ERROR, EXIT_USAGE_ERROR } from "./types.js";
 import type { CliApplication, CliIo } from "./types.js";
 import { registerVerifyCommand } from "./verifyCommand.js";
@@ -175,19 +181,55 @@ async function handleDiscover(
   return EXIT_OK;
 }
 
+interface RawAnalyzeOptions {
+  readonly project?: string;
+  readonly tsconfig?: string;
+  readonly view?: string;
+  readonly unknownsLimit?: string;
+  readonly onlyBlocking?: boolean;
+  readonly json?: boolean;
+}
+
+function parseAnalyzeArgs(
+  rawWorkspace: unknown,
+  rawOptions: RawAnalyzeOptions,
+  io: CliIo,
+): AnalyzeCommandArgs | null {
+  const rawLimit =
+    rawOptions.unknownsLimit !== undefined ? Number(rawOptions.unknownsLimit) : undefined;
+  const parsed = analyzeCommandArgsSchema.safeParse({
+    workspace: rawWorkspace,
+    project: rawOptions.project,
+    tsconfig: rawOptions.tsconfig,
+    view: rawOptions.view,
+    unknownsLimit: rawLimit,
+    onlyBlocking: Boolean(rawOptions.onlyBlocking),
+    json: Boolean(rawOptions.json),
+  });
+  if (!parsed.success) {
+    const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${issueMessage}\n`);
+    return null;
+  }
+  return parsed.data;
+}
+
 async function handleAnalyze(
   app: CliApplication,
   io: CliIo,
   rawWorkspace: string,
-  rawOptions: { readonly project?: string; readonly tsconfig?: string; readonly json?: boolean },
+  rawOptions: RawAnalyzeOptions,
 ): Promise<number> {
-  const args = parseWorkspaceArgs(rawWorkspace, rawOptions, io);
+  const args = parseAnalyzeArgs(rawWorkspace, rawOptions, io);
   if (args === null) return EXIT_USAGE_ERROR;
 
   const input: AnalyzeWorkspaceInput = {
     targetPath: args.workspace,
     ...(args.project !== undefined ? { projectId: args.project } : {}),
     ...(args.tsconfig !== undefined ? { tsconfigPath: args.tsconfig } : {}),
+    ...(args.view !== undefined ? { view: args.view } : {}),
+    ...(args.unknownsLimit !== undefined ? { unknownsLimit: args.unknownsLimit } : {}),
+    ...(args.onlyBlocking ? { onlyBlocking: true } : {}),
   };
 
   const result = await app.analyzeWorkspace(input);
@@ -303,12 +345,13 @@ export function registerAnalysisCommands(
     .argument("<workspace>", "Path to target workspace")
     .option("--project <projectId>", "Explicit ProjectUnitId to target in multi-project workspaces")
     .option("--tsconfig <path>", "Workspace-relative tsconfig path")
+    .option("--view <view>", "Graph projection view: facts | files | runtime | packages")
+    .option("--unknowns-limit <n>", "Limit displayed unknowns (approval and fitness gates always read full unknowns)")
+    .option("--only-blocking", "Display only blocking unknowns (approval and fitness gates always read full unknowns)")
     .option("--json", "Output JSON report")
-    .action(
-      async (workspace: string, options: { project?: string; tsconfig?: string; json?: boolean }) => {
-        setExitCode(await handleAnalyze(app, io, workspace, options));
-      },
-    );
+    .action(async (workspace: string, options: RawAnalyzeOptions) => {
+      setExitCode(await handleAnalyze(app, io, workspace, options));
+    });
 
   program
     .command("plan")

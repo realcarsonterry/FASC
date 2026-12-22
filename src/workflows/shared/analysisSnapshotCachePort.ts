@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import type {
+  ProjectUnitDescriptor,
+  RawProjectAnalysisFacts,
+} from "../../languages/contracts/public.js";
 import type {
   ArchitectureFitnessSnapshot,
   DependencyGraphReport,
@@ -9,7 +12,7 @@ import type {
 import type { WorkspaceDescriptor, WorkspaceRevision } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 
-export const ANALYSIS_SNAPSHOT_ANALYZER_VERSION = "2.1.0";
+export const ANALYSIS_SNAPSHOT_ANALYZER_VERSION = "2.2.0";
 
 export interface ProjectSnapshotCacheKey {
   readonly workspaceId: string;
@@ -28,6 +31,7 @@ export interface ProjectSnapshotCacheKey {
 export interface CachedProjectAnalysisSnapshot {
   readonly dependencyGraph: DependencyGraphReport;
   readonly unknowns: UnknownScanReport;
+  readonly rawFacts?: RawProjectAnalysisFacts;
   readonly architectureFitness?: ArchitectureFitnessSnapshot;
   readonly relatedTestsByFile?: Readonly<Record<WorkspacePath, readonly WorkspacePath[]>>;
   readonly builtinDiagnostics?: TypeDiagnosticsReport | null;
@@ -58,6 +62,18 @@ function hasValidDiagnosticsShape(diag: unknown): boolean {
   return isObjectRecord(diag) && Array.isArray(diag["diagnostics"]);
 }
 
+function hasValidRawFactsShape(rawFacts: unknown): boolean {
+  if (rawFacts === undefined) return true;
+  return (
+    isObjectRecord(rawFacts) &&
+    typeof rawFacts["languageId"] === "string" &&
+    typeof rawFacts["projectId"] === "string" &&
+    Array.isArray(rawFacts["files"]) &&
+    Array.isArray(rawFacts["dependencies"]) &&
+    Array.isArray(rawFacts["unknowns"])
+  );
+}
+
 export function isValidCachedProjectAnalysisSnapshot(
   raw: unknown,
 ): raw is CachedProjectAnalysisSnapshot {
@@ -73,7 +89,11 @@ export function isValidCachedProjectAnalysisSnapshot(
   }
   const related = raw["relatedTestsByFile"];
   if (related !== undefined && !isObjectRecord(related)) return false;
-  return hasValidFitnessShape(raw["architectureFitness"]) && hasValidDiagnosticsShape(raw["builtinDiagnostics"]);
+  return (
+    hasValidRawFactsShape(raw["rawFacts"]) &&
+    hasValidFitnessShape(raw["architectureFitness"]) &&
+    hasValidDiagnosticsShape(raw["builtinDiagnostics"])
+  );
 }
 
 export function deriveSnapshotRevisionFingerprint(revision: WorkspaceRevision): string | null {

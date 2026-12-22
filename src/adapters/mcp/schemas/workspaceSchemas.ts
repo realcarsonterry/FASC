@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { graphViewSchema, unknownsLimitSchema } from "../../contracts/public.js";
 import {
   UNKNOWN_SEVERITIES,
   nonEmptyTrimmedString,
@@ -55,6 +56,9 @@ export const dependencySummaryWireSchema = z.strictObject({
   tsconfigPath: z.string().optional(),
   topHotspotsLimit: z.number().int().optional(),
   includeEdges: z.boolean().optional(),
+  view: graphViewSchema.optional(),
+  unknownsLimit: z.number().int().optional(),
+  onlyBlocking: z.boolean().optional(),
 });
 
 export const dependencySummaryArgsSchema = z.strictObject({
@@ -63,6 +67,9 @@ export const dependencySummaryArgsSchema = z.strictObject({
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   topHotspotsLimit: z.number().int().min(1).max(100).optional(),
   includeEdges: z.boolean().optional(),
+  view: graphViewSchema.optional(),
+  unknownsLimit: unknownsLimitSchema.optional(),
+  onlyBlocking: z.boolean().optional(),
 });
 
 export const listUnknownsWireSchema = z.strictObject({
@@ -70,6 +77,7 @@ export const listUnknownsWireSchema = z.strictObject({
   projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   severity: z.enum(UNKNOWN_SEVERITIES).optional(),
+  onlyBlocking: z.boolean().optional(),
   file: z.string().optional(),
   offset: z.number().int().optional(),
   limit: z.number().int().optional(),
@@ -80,6 +88,7 @@ export const listUnknownsArgsSchema = z.strictObject({
   projectId: nonEmptyTrimmedString("projectId").optional(),
   tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
   severity: z.enum(UNKNOWN_SEVERITIES).optional(),
+  onlyBlocking: z.boolean().optional(),
   file: workspacePathTransformSchema.optional(),
   offset: z.number().int().min(0).optional(),
   limit: z.number().int().min(1).max(500).optional(),

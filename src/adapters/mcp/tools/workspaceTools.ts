@@ -4,6 +4,7 @@ import type {
   AnalyzeWorkspaceReport,
   DoctorWorkspaceInput,
 } from "../../../workflows/analyze-workspace/index.js";
+import { buildCanonicalCacheScope } from "../readCache.js";
 import {
   formatToolError,
   formatToolSuccess,
@@ -144,21 +145,29 @@ function projectDependencySummary(
 ) {
   const topLimit = args.topHotspotsLimit ?? DEFAULT_TOP_HOTSPOTS_LIMIT;
   const includeEdges = args.includeEdges === true;
+  const graph = report.dependencyGraph;
   return {
     schemaVersion: "1.0" as const,
     cached,
     ...(report.projectScope !== undefined ? { projectScope: report.projectScope } : {}),
     workspace: report.workspace,
     health: report.health,
-    hotspotFormula: report.dependencyGraph.hotspotFormula,
-    summary: report.dependencyGraph.summary,
-    cycles: report.dependencyGraph.cycles,
-    topHotspots: report.dependencyGraph.hotspots.slice(0, topLimit),
+    ...(graph.view !== undefined ? { view: graph.view } : {}),
+    hotspotFormula: graph.hotspotFormula,
+    summary: graph.summary,
+    cycles: graph.cycles,
+    ...(graph.selfLoops !== undefined ? { selfLoops: graph.selfLoops } : {}),
+    ...(graph.packageEdges !== undefined ? { packageEdges: graph.packageEdges } : {}),
+    ...(graph.fileToPackageEdges !== undefined
+      ? { fileToPackageEdges: graph.fileToPackageEdges }
+      : {}),
+    ...(graph.fileLevelImpactIncomplete === true ? { fileLevelImpactIncomplete: true } : {}),
+    topHotspots: graph.hotspots.slice(0, topLimit),
     unknownsSummary: report.unknowns.summary,
     ...(report.workspaceSummary !== undefined ? { workspaceSummary: report.workspaceSummary } : {}),
     ...(report.byProject !== undefined ? { byProject: report.byProject } : {}),
     ...(report.contractSummary !== undefined ? { contractSummary: report.contractSummary } : {}),
-    ...(includeEdges ? { edges: report.dependencyGraph.edges } : {}),
+    ...(includeEdges ? { edges: graph.edges } : {}),
     limitations: report.limitations,
   };
 }
@@ -176,13 +185,21 @@ async function handleGetDependencySummary(
       targetPath: parsed.data.workspacePath,
       ...(parsed.data.projectId !== undefined ? { projectId: parsed.data.projectId } : {}),
       ...(parsed.data.tsconfigPath !== undefined ? { tsconfigPath: parsed.data.tsconfigPath } : {}),
+      ...(parsed.data.view !== undefined ? { view: parsed.data.view } : {}),
+      ...(parsed.data.unknownsLimit !== undefined ? { unknownsLimit: parsed.data.unknownsLimit } : {}),
+      ...(parsed.data.onlyBlocking === true ? { onlyBlocking: true } : {}),
     };
+    const scope = buildCanonicalCacheScope("analyzeWorkspace", {
+      view: parsed.data.view,
+      unknownsLimit: parsed.data.unknownsLimit,
+      onlyBlocking: parsed.data.onlyBlocking,
+    });
 
     const cachedResult = await executeCachedRead(ctx, {
       workspacePath: parsed.data.workspacePath,
       projectId: parsed.data.projectId,
       tsconfigPath: parsed.data.tsconfigPath,
-      scope: "analyzeWorkspace",
+      scope,
       signal,
       compute: () => ctx.app.analyzeWorkspace(analyzeInput),
     });

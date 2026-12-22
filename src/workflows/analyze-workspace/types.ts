@@ -1,5 +1,6 @@
 import type {
   ApiScopeRequest,
+  GraphView,
   LanguageCapabilityMatrix,
   ProjectUnitDescriptor,
 } from "../../languages/contracts/public.js";
@@ -84,6 +85,9 @@ export interface AnalyzeWorkspaceInput {
   readonly targetPath: string;
   readonly projectId?: string;
   readonly tsconfigPath?: string;
+  readonly view?: GraphView;
+  readonly unknownsLimit?: number;
+  readonly onlyBlocking?: boolean;
 }
 
 export interface WorkspaceAnalysisSummary {

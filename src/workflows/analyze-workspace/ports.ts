@@ -1,6 +1,8 @@
 import type {
+  GraphView,
   LanguageCapabilityMatrix,
   ProjectUnitDescriptor,
+  RawProjectAnalysisFacts,
 } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
@@ -40,7 +42,8 @@ export interface WorkspaceDoctorPort extends PreflightPlanPorts {
 }
 
 export interface AnalysisSessionPort {
-  analyzeDependencyGraph(): Promise<Result<DependencyGraphReport, AnalysisError>>;
+  analyzeDependencyGraph(view?: GraphView): Promise<Result<DependencyGraphReport, AnalysisError>>;
+  extractRawFacts?(): Promise<Result<RawProjectAnalysisFacts, AnalysisError>>;
   scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
   captureArchitectureFitness?(
     precomputedGraph?: DependencyGraphReport,

@@ -1,5 +1,13 @@
-import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
-import type { DependencyGraphReport, UnknownScanReport } from "../../modules/analysis/public.js";
+import type { GraphView, ProjectUnitDescriptor } from "../../languages/contracts/public.js";
+import {
+  projectDependencyGraphView,
+  projectUnknownScanReport,
+} from "../../modules/analysis/public.js";
+import type {
+  DependencyGraphReport,
+  UnknownScanReport,
+  UnknownsProjectionOptions,
+} from "../../modules/analysis/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
@@ -39,11 +47,28 @@ async function executeWithManagedSession<T>(
   }
 }
 
+function projectSnapshotForView(
+  snapshot: CachedProjectAnalysisSnapshot,
+  view: GraphView | undefined,
+): Result<DependencyGraphReport, WorkflowError> {
+  if (view === undefined) return ok(snapshot.dependencyGraph);
+  if (snapshot.rawFacts === undefined) {
+    return err({
+      code: "GRAPH_VIEW_UNAVAILABLE",
+      message: `Cached analysis snapshot does not contain raw facts needed to derive view '${view}'.`,
+    });
+  }
+  const projected = projectDependencyGraphView(snapshot.rawFacts, view);
+  return projected.ok ? ok(projected.value) : err(projected.error);
+}
+
 async function analyzeProjectWithCache(
   ports: AnalyzeWorkspacePorts,
   targetPath: string,
   workspace: WorkspaceDescriptor,
   projectUnit: ProjectUnitDescriptor,
+  view: GraphView | undefined,
+  unknownsOptions: UnknownsProjectionOptions | undefined,
 ): Promise<Result<{ readonly dependencyGraph: DependencyGraphReport; readonly unknowns: UnknownScanReport }, WorkflowError>> {
   const cacheKey = buildProjectSnapshotCacheKey(
     workspace,
@@ -52,8 +77,13 @@ async function analyzeProjectWithCache(
     ports.analysisContextFingerprint?.(projectUnit),
   );
   const cached = await readCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey);
-  if (cached !== null) {
-    return ok({ dependencyGraph: cached.dependencyGraph, unknowns: cached.unknowns });
+  if (cached !== null && (view === undefined || cached.rawFacts !== undefined)) {
+    const graphForView = projectSnapshotForView(cached, view);
+    if (!graphForView.ok) return graphForView;
+    return ok({
+      dependencyGraph: graphForView.value,
+      unknowns: projectUnknownScanReport(cached.unknowns, unknownsOptions),
+    });
   }
 
   const opened = await ports.openAnalysisSession({ targetPath, projectUnit });
@@ -66,26 +96,35 @@ async function analyzeProjectWithCache(
     if (!graphResult.ok) return graphResult;
     const unknownsResult = await session.scanUnknowns();
     if (!unknownsResult.ok) return unknownsResult;
+    const rawFactsResult = session.extractRawFacts ? await session.extractRawFacts() : undefined;
     const fitResult = session.captureArchitectureFitness
       ? await session.captureArchitectureFitness(graphResult.value)
       : undefined;
     const testsResult = session.discoverRelatedTests
       ? await session.discoverRelatedTests()
       : undefined;
+    const viewGraphResult =
+      view !== undefined ? await session.analyzeDependencyGraph(view) : ok(graphResult.value);
+    if (!viewGraphResult.ok) return viewGraphResult;
+
     const snapshot: CachedProjectAnalysisSnapshot = {
       dependencyGraph: graphResult.value,
       unknowns: unknownsResult.value,
+      ...(rawFactsResult !== undefined && rawFactsResult.ok ? { rawFacts: rawFactsResult.value } : {}),
       ...(fitResult !== undefined && fitResult.ok ? { architectureFitness: fitResult.value } : {}),
       ...(testsResult !== undefined && testsResult.ok ? { relatedTestsByFile: testsResult.value } : {}),
     };
-    return ok(snapshot);
+    return ok({ snapshot, viewGraph: viewGraphResult.value });
   });
   if (!analysis.ok) {
     return err({ code: analysis.error.code, message: analysis.error.message });
   }
 
-  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analysis.value);
-  return ok({ dependencyGraph: analysis.value.dependencyGraph, unknowns: analysis.value.unknowns });
+  await writeCachedProjectSnapshotSafely(ports.analysisSnapshotCache, cacheKey, analysis.value.snapshot);
+  return ok({
+    dependencyGraph: analysis.value.viewGraph,
+    unknowns: projectUnknownScanReport(analysis.value.snapshot.unknowns, unknownsOptions),
+  });
 }
 
 export async function runAnalyzeWorkspace(
@@ -126,11 +165,21 @@ export async function runAnalyzeWorkspace(
     return err({ code: projectResult.error.code, message: projectResult.error.message });
   }
 
+  const unknownsOptions: UnknownsProjectionOptions | undefined =
+    input.unknownsLimit !== undefined || input.onlyBlocking === true
+      ? {
+          ...(input.unknownsLimit !== undefined ? { unknownsLimit: input.unknownsLimit } : {}),
+          ...(input.onlyBlocking === true ? { onlyBlocking: true } : {}),
+        }
+      : undefined;
+
   const analysis = await analyzeProjectWithCache(
     ports,
     input.targetPath,
     doctorReport.descriptor,
     projectResult.value,
+    input.view,
+    unknownsOptions,
   );
   if (!analysis.ok) {
     return analysis;
