@@ -4,18 +4,14 @@ import type { ProjectRootPath } from "../../shared/languageId.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import { resolveProjectRoot } from "./projectRootResolver.js";
+import {
+  collectMarkedAncestors,
+  collectTrustedAncestorNodeModulesRoots,
+  isAnyTrustedRoot,
+  isReadableDirectory,
+} from "./trustedNodeRoots.js";
 import { createWorkspaceBoundary } from "./workspaceBoundary.js";
 
-const MONOREPO_ANCESTOR_MARKERS: readonly string[] = [
-  "package.json",
-  "pnpm-workspace.yaml",
-  "turbo.json",
-  "nx.json",
-  "lerna.json",
-  ".git",
-];
-
-const MAX_MONOREPO_ANCESTOR_DEPTH = 6;
 const IS_WIN32 = process.platform === "win32";
 
 export type NodeDependencyLookupSourceKind =
@@ -44,76 +40,12 @@ export interface NodeDependencyLookupError {
   readonly message: string;
 }
 
-function isReadableDirectory(dirPath: string): boolean {
-  try {
-    if (!fs.statSync(dirPath).isDirectory()) {
-      return false;
-    }
-    fs.accessSync(dirPath, fs.constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isPathInsideRoot(canonicalRoot: string, candidatePath: string): boolean {
-  const root = IS_WIN32 ? canonicalRoot.toLowerCase() : canonicalRoot;
-  const candidate = IS_WIN32 ? candidatePath.toLowerCase() : candidatePath;
-  const rel = path.relative(root, candidate);
-  return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${path.sep}`));
-}
-
-function isAnyTrustedRoot(trustedRoots: readonly string[], candidateRealPath: string): boolean {
-  return trustedRoots.some((root) => isPathInsideRoot(root, candidateRealPath));
-}
-
 function isLinkEntry(entryPath: string): boolean {
   try {
     return fs.lstatSync(entryPath).isSymbolicLink();
   } catch {
     return false;
   }
-}
-
-function hasMonorepoMarker(dirPath: string): boolean {
-  return MONOREPO_ANCESTOR_MARKERS.some((marker) => fs.existsSync(path.join(dirPath, marker)));
-}
-
-function collectMarkedAncestors(canonicalRepoRoot: string): readonly string[] {
-  const ancestors: string[] = [];
-  let current = path.dirname(canonicalRepoRoot);
-
-  for (let depth = 0; depth < MAX_MONOREPO_ANCESTOR_DEPTH; depth += 1) {
-    const parent = path.dirname(current);
-    if (parent === current) {
-      break;
-    }
-    if (hasMonorepoMarker(current)) {
-      try {
-        ancestors.push(fs.realpathSync.native(current));
-      } catch {
-        // Ignore unreadable ancestor directories.
-      }
-    }
-    current = parent;
-  }
-  return ancestors;
-}
-
-function collectTrustedAncestorNodeModulesRoots(ancestors: readonly string[]): readonly string[] {
-  const roots: string[] = [];
-  for (const ancestor of ancestors) {
-    const candidate = path.join(ancestor, "node_modules");
-    try {
-      const real = fs.realpathSync.native(candidate);
-      if (isPathInsideRoot(ancestor, real) && isReadableDirectory(real)) {
-        roots.push(real);
-      }
-    } catch {
-      // Ignore missing or unreadable ancestor node_modules.
-    }
-  }
-  return roots;
 }
 
 interface VerifiedNodeModulesEntry {

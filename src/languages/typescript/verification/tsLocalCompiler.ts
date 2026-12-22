@@ -23,6 +23,10 @@ import type {
   UnifiedDiagnosticsSnapshot,
 } from "../../contracts/public.js";
 import {
+  locateLocalTypeScriptCompiler,
+} from "./tsLocalCompilerLocator.js";
+import type { LocatedLocalCompiler } from "./tsLocalCompilerLocator.js";
+import {
   parseLocalTscDiagnosticsOutput,
   summarizeLocalTscDiagnostics,
 } from "./tsLocalDiagnosticsParser.js";
@@ -43,74 +47,6 @@ function initTsLanguageId(): LanguageId {
 
 const TS_LANGUAGE_ID = initTsLanguageId();
 
-interface LocatedLocalCompiler {
-  readonly tscScriptAbs: string;
-  readonly version: string;
-  readonly entryLabel: string;
-}
-
-function readPackageVersion(pkgJsonPath: string): string | null {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return null;
-    }
-    const version = (parsed as { version?: unknown }).version;
-    return typeof version === "string" && version.trim().length > 0 ? version.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function tryLocateInNodeModulesRoot(
-  nodeModulesRootAbs: string,
-  labelPrefix: string,
-): LocatedLocalCompiler | null {
-  const tscScriptAbs = path.join(nodeModulesRootAbs, "typescript", "bin", "tsc");
-  const pkgJsonPath = path.join(nodeModulesRootAbs, "typescript", "package.json");
-  try {
-    if (!fs.statSync(tscScriptAbs).isFile()) {
-      return null;
-    }
-    const realTsc = fs.realpathSync.native(tscScriptAbs);
-    const version = readPackageVersion(pkgJsonPath) ?? "unknown";
-    return {
-      tscScriptAbs: realTsc,
-      version,
-      entryLabel: `${labelPrefix}/typescript/bin/tsc`,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function locateLocalTypeScriptCompiler(params: {
-  readonly projectRootAbs: string;
-  readonly workspaceRootAbs: string;
-  readonly readonlyLookupRoots?: readonly string[];
-}): LocatedLocalCompiler | null {
-  const candidates: Array<{ readonly dir: string; readonly label: string }> = [
-    { dir: path.join(params.projectRootAbs, "node_modules"), label: "node_modules" },
-  ];
-  if (path.resolve(params.workspaceRootAbs) !== path.resolve(params.projectRootAbs)) {
-    candidates.push({
-      dir: path.join(params.workspaceRootAbs, "node_modules"),
-      label: "<repo>/node_modules",
-    });
-  }
-  for (const root of params.readonlyLookupRoots ?? []) {
-    candidates.push({ dir: root, label: "<readonly-deps>" });
-  }
-
-  for (const candidate of candidates) {
-    const found = tryLocateInNodeModulesRoot(candidate.dir, candidate.label);
-    if (found !== null) {
-      return found;
-    }
-  }
-  return null;
-}
-
 export async function inspectLocalTypeScriptCompilerStatic(
   input: ProbeToolchainInput,
 ): Promise<LocalToolchainStaticInfo> {
@@ -127,7 +63,16 @@ export async function inspectLocalTypeScriptCompilerStatic(
       : {}),
   });
 
-  if (located === null) {
+  if (located.kind === "rejected_escape") {
+    return {
+      detected: false,
+      toolName: "local_tsc",
+      version: null,
+      entryLabel: null,
+      detail: located.detail,
+    };
+  }
+  if (located.kind === "not_found") {
     return {
       detected: false,
       toolName: "local_tsc",
@@ -140,9 +85,9 @@ export async function inspectLocalTypeScriptCompilerStatic(
   return {
     detected: true,
     toolName: "local_tsc",
-    version: located.version,
-    entryLabel: located.entryLabel,
-    detail: `Local TypeScript ${located.version} detected at '${located.entryLabel}' (requires explicit 'local_toolchain_execution' authorization to execute).`,
+    version: located.compiler.version,
+    entryLabel: located.compiler.entryLabel,
+    detail: `Local TypeScript ${located.compiler.version} detected at '${located.compiler.entryLabel}' (requires explicit 'local_toolchain_execution' authorization to execute).`,
   };
 }
 
@@ -280,7 +225,15 @@ function resolveCompilerExecutionContext(
       ? { readonlyLookupRoots: input.readonlyLookupRoots }
       : {}),
   });
-  if (located === null) {
+  if (located.kind === "rejected_escape") {
+    return err({
+      code: "TOOLCHAIN_UNAVAILABLE",
+      languageId: TS_LANGUAGE_ID,
+      causeCode: "SYMLINK_ESCAPE",
+      message: located.detail,
+    });
+  }
+  if (located.kind === "not_found") {
     return err({
       code: "TOOLCHAIN_UNAVAILABLE",
       languageId: TS_LANGUAGE_ID,
@@ -297,7 +250,7 @@ function resolveCompilerExecutionContext(
   return ok({
     boundary: boundaryRes.value,
     projectRootAbs: projectRootRes.value,
-    located,
+    located: located.compiler,
     tsconfigWorkspacePath,
     tsconfigAbs,
   });

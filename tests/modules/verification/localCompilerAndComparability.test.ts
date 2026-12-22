@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../../../src/adapters/cli/runCli.js";
 import type { CliIo } from "../../../src/adapters/cli/types.js";
 import { createApplication } from "../../../src/composition/createApplication.js";
@@ -144,6 +144,7 @@ function makeComparableSnapshot(
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0, tempDirs.length)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -401,4 +402,95 @@ describe("M30 30.3 local TS compiler authorization, comparability & diagnostic t
       await app.dispose();
     }
   }, 60_000);
+
+  it("rejects node_modules/typescript/bin/tsc escaping trusted roots via realpath during both static probe and authorized execution with 0 spawn (R3-05)", async () => {
+    const outer = makeTempDir("fasc-local-tsc-escape-");
+    const repoDir = path.join(outer, "repo");
+    const evilOutsideDir = path.join(outer, "outside-evil", "typescript");
+    createTs5107Fixture(repoDir);
+    installLocalFakeTsc(repoDir, "5.5.3", "process.exit(0);\n");
+    fs.mkdirSync(path.join(evilOutsideDir, "bin"), { recursive: true });
+    fs.writeFileSync(path.join(evilOutsideDir, "package.json"), JSON.stringify({ name: "typescript", version: "5.5.3" }), "utf8");
+    fs.writeFileSync(path.join(evilOutsideDir, "bin", "tsc"), "process.exit(0);\n", "utf8");
+
+    const localTscAbs = path.resolve(repoDir, "node_modules", "typescript", "bin", "tsc");
+    const localTsPkgAbs = path.resolve(repoDir, "node_modules", "typescript");
+    const evilTscAbs = fs.realpathSync.native(path.join(evilOutsideDir, "bin", "tsc"));
+    const evilTsPkgAbs = fs.realpathSync.native(evilOutsideDir);
+
+    const originalRealpath = fs.realpathSync.native;
+    vi.spyOn(fs.realpathSync, "native").mockImplementation((rawPath: fs.PathLike, options?: unknown) => {
+      const resolved = path.resolve(String(rawPath));
+      if (resolved.toLowerCase() === localTscAbs.toLowerCase()) {
+        return evilTscAbs;
+      }
+      if (resolved.toLowerCase() === localTsPkgAbs.toLowerCase()) {
+        return evilTsPkgAbs;
+      }
+      return originalRealpath(rawPath, options as Parameters<typeof originalRealpath>[1]);
+    });
+
+    let spawnCount = 0;
+    const countingRunner: TsLocalCompilerProcessRunner = async () => {
+      spawnCount += 1;
+      return ok({
+        exitCode: 0,
+        signal: null,
+        stdout: "",
+        stderr: "",
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        outputTruncated: false,
+        timedOut: false,
+        aborted: false,
+        terminationReason: "completed",
+        durationMs: 1,
+      });
+    };
+
+    const adapter = createTypeScriptLanguageAdapter({
+      verification: { localCompilerRunner: countingRunner },
+    });
+    const projectUnit = {
+      projectId: DEFAULT_PROJECT_ID,
+      language: TYPESCRIPT_LANGUAGE_ID,
+      ecosystem: "node" as const,
+      rootPath: "." as const,
+      sourceRoots: [mustPath("src")],
+      configFiles: [mustPath("tsconfig.json")],
+      manifestPath: null,
+      graphGranularity: "file" as const,
+      displayName: "repo",
+      confidence: "high" as const,
+    };
+
+    try {
+      // 1) Static probe must reject escaped local tsc (detected: false + explicit escape detail)
+      const staticInfo = await adapter.verification.inspectLocalToolchainStatic?.({
+        projectRootAbs: repoDir,
+        projectUnit,
+      });
+      expect(staticInfo).toBeDefined();
+      expect(staticInfo?.detected).toBe(false);
+      expect(staticInfo?.detail).toMatch(/outside.*trusted|escape/i);
+      expect(spawnCount).toBe(0);
+
+      // 2) Authorized local typecheck execution must fail-closed with 0 spawn
+      const execRes = await adapter.verification.collectTypeDiagnostics({
+        workspaceRootAbs: repoDir,
+        projectRootAbs: repoDir,
+        projectUnit,
+        timeoutMs: 15_000,
+      });
+      expect(execRes.ok).toBe(false);
+      expect(spawnCount).toBe(0);
+      if (!execRes.ok) {
+        expect(execRes.error.code).toBe("TOOLCHAIN_UNAVAILABLE");
+        expect(execRes.error.causeCode).toBe("SYMLINK_ESCAPE");
+        expect(execRes.error.message).toMatch(/outside.*trusted|escape/i);
+      }
+    } finally {
+      await adapter.dispose?.();
+    }
+  });
 });
