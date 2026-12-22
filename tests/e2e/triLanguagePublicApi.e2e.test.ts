@@ -120,7 +120,9 @@ async function runGateForCapture(
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
-    if (dir !== undefined) fs.rmSync(dir, { recursive: true, force: true });
+    if (dir !== undefined) {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+    }
   }
 });
 
@@ -234,7 +236,7 @@ function requireUnit(
 }
 
 describe("Three-language synthetic mixed repo Public API verification (R2)", () => {
-  it("discovers TS, Python, and Go units independently and enforces frozen Public API contracts per language", async () => {
+  it("discovers TS, Python, and Go units independently and verifies standalone Public API capture", async () => {
     const root = createTriLanguageMonorepo();
     const app = createApplication({ storageMode: "memory" });
     try {
@@ -248,8 +250,25 @@ describe("Three-language synthetic mixed repo Public API verification (R2)", () 
       const goUnit = requireUnit(byLang, "go", "core-go");
 
       await verifyStandaloneUnits(app, root, [tsUnit, pyUnit, goUnit]);
+    } finally {
+      await app.dispose();
+    }
+  });
 
-      const treeSitterRuntime = createTreeSitterRuntime();
+  it("enforces frozen Public API contracts independently across TS, Python, and Go", async () => {
+    const root = createTriLanguageMonorepo();
+    const app = createApplication({ storageMode: "memory" });
+    const treeSitterRuntime = createTreeSitterRuntime();
+    try {
+      const discovered = await app.discoverWorkspace({ targetPath: root });
+      expect(discovered.ok, JSON.stringify(discovered)).toBe(true);
+      if (!discovered.ok) return;
+
+      const byLang = new Map(discovered.value.projects.map((unit) => [unit.language, unit]));
+      const tsUnit = requireUnit(byLang, "typescript", "web-ts");
+      const pyUnit = requireUnit(byLang, "python", "svc-py");
+      const goUnit = requireUnit(byLang, "go", "core-go");
+
       const tsAdapter = createTypeScriptLanguageAdapter();
       const pyAdapter = createPythonLanguageAdapter({ treeSitterRuntime });
       const goAdapter = createGoLanguageAdapter({ treeSitterRuntime });
@@ -278,6 +297,7 @@ describe("Three-language synthetic mixed repo Public API verification (R2)", () 
         tsBase: tsBase.value,
       });
     } finally {
+      treeSitterRuntime.dispose();
       await app.dispose();
     }
   });
