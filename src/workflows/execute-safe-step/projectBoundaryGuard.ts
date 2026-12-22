@@ -149,6 +149,26 @@ function evaluateContractImpact(
   };
 }
 
+function matchesPreferredLanguageForFile(
+  filePath: WorkspacePath,
+  language: ProjectUnitDescriptor["language"],
+): boolean {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx") || lower.endsWith(".mts") || lower.endsWith(".cts")) {
+    return language === "typescript";
+  }
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+    return language === "javascript";
+  }
+  if (lower.endsWith(".py") || lower.endsWith(".pyi")) {
+    return language === "python";
+  }
+  if (lower.endsWith(".go")) {
+    return language === "go";
+  }
+  return false;
+}
+
 function findOwningProjectUnit(
   filePath: WorkspacePath,
   projects: readonly ProjectUnitDescriptor[],
@@ -158,6 +178,16 @@ function findOwningProjectUnit(
     if (!isPathInsideProjectRoot(filePath, unit.rootPath)) continue;
     if (best === null || unit.rootPath.length > best.rootPath.length) {
       best = unit;
+      continue;
+    }
+    if (unit.rootPath.length === best.rootPath.length) {
+      const unitMatches = matchesPreferredLanguageForFile(filePath, unit.language);
+      const bestMatches = matchesPreferredLanguageForFile(filePath, best.language);
+      if (unitMatches && !bestMatches) {
+        best = unit;
+      } else if (!unitMatches && !bestMatches && best.language === "javascript" && unit.language !== "javascript") {
+        best = unit;
+      }
     }
   }
   return best;

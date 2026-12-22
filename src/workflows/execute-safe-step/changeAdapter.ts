@@ -268,14 +268,24 @@ export function createRefactoringChangeAdapter(
   return {
     buildFallbackTarget: buildFallbackEvidenceTarget,
     async prepare(input, projectUnit) {
+      const capabilities = ports.getLanguageCapabilities?.(projectUnit.language);
       if (input.transform.kind === "verifiedPatch") {
+        if (capabilities?.capabilities.verified_patch.status === "unsupported") {
+          return err({
+            code: "CAPABILITY_UNSUPPORTED",
+            message: `Language '${projectUnit.language}' does not support 'verified_patch' write transactions (read-only capability only).`,
+          });
+        }
         return prepareVerifiedPatchExecution(ports, input, input.transform, projectUnit);
       }
       const provider = resolveNativeTransformProvider(ports, projectUnit);
       if (provider === null) {
+        const supportsPatch = capabilities?.capabilities.verified_patch.status !== "unsupported";
         return err({
           code: "CAPABILITY_UNSUPPORTED",
-          message: `Language '${projectUnit.language}' does not support native '${input.transform.kind}'; use 'verifiedPatch' instead.`,
+          message: supportsPatch
+            ? `Language '${projectUnit.language}' does not support native '${input.transform.kind}'; use 'verifiedPatch' instead.`
+            : `Language '${projectUnit.language}' does not support native '${input.transform.kind}' or write transactions (read-only capability only).`,
         });
       }
       return prepareNativeTransform(provider, input, projectUnit);

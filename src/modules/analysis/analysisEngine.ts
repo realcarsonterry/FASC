@@ -56,7 +56,8 @@ export type AnalysisErrorCode =
   | "PUBLIC_API_SCOPE_ENTRY_REMOVED"
   | "PUBLIC_API_SCOPE_UNSUPPORTED"
   | "PUBLIC_API_APPLICATION_MODE"
-  | "GRAPH_VIEW_UNAVAILABLE";
+  | "GRAPH_VIEW_UNAVAILABLE"
+  | "CAPABILITY_UNSUPPORTED";
 
 export interface AnalysisError {
   readonly code: AnalysisErrorCode;
@@ -114,6 +115,7 @@ const KNOWN_ANALYSIS_ERROR_CODES = new Set<string>([
   "PUBLIC_API_SCOPE_UNSUPPORTED",
   "PUBLIC_API_APPLICATION_MODE",
   "GRAPH_VIEW_UNAVAILABLE",
+  "CAPABILITY_UNSUPPORTED",
 ]);
 
 function mapLanguagePortError(error: LanguagePortError): AnalysisError {
@@ -121,6 +123,8 @@ function mapLanguagePortError(error: LanguagePortError): AnalysisError {
     return { code: error.causeCode as AnalysisErrorCode, message: error.message };
   }
   switch (error.code) {
+    case "CAPABILITY_UNSUPPORTED":
+      return { code: "CAPABILITY_UNSUPPORTED", message: error.message };
     case "FILE_NOT_IN_PROJECT":
       return { code: "FILE_NOT_IN_PROJECT", message: error.message };
     case "SYMBOL_NOT_FOUND":

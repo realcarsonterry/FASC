@@ -4,6 +4,7 @@ export interface LanguageExtensionRule {
   readonly id: string;
   readonly displayName: string;
   readonly controlledLanguageId?: LanguageId;
+  readonly restrictedSupportLevel?: "readonly_graph";
 }
 
 export const STACK_SCAN_IGNORED_DIRS: ReadonlySet<string> = new Set([
@@ -30,10 +31,25 @@ export const EXTENSION_LANGUAGE_RULES: Readonly<Record<string, LanguageExtension
   ".tsx": { id: "typescript", displayName: "TypeScript", controlledLanguageId: "typescript" as LanguageId },
   ".mts": { id: "typescript", displayName: "TypeScript", controlledLanguageId: "typescript" as LanguageId },
   ".cts": { id: "typescript", displayName: "TypeScript", controlledLanguageId: "typescript" as LanguageId },
-  ".js": { id: "javascript", displayName: "JavaScript" },
+  ".js": {
+    id: "javascript",
+    displayName: "JavaScript",
+    controlledLanguageId: "javascript" as LanguageId,
+    restrictedSupportLevel: "readonly_graph",
+  },
   ".jsx": { id: "javascript", displayName: "JavaScript" },
-  ".mjs": { id: "javascript", displayName: "JavaScript" },
-  ".cjs": { id: "javascript", displayName: "JavaScript" },
+  ".mjs": {
+    id: "javascript",
+    displayName: "JavaScript",
+    controlledLanguageId: "javascript" as LanguageId,
+    restrictedSupportLevel: "readonly_graph",
+  },
+  ".cjs": {
+    id: "javascript",
+    displayName: "JavaScript",
+    controlledLanguageId: "javascript" as LanguageId,
+    restrictedSupportLevel: "readonly_graph",
+  },
   ".py": { id: "python", displayName: "Python", controlledLanguageId: "python" as LanguageId },
   ".pyi": { id: "python", displayName: "Python", controlledLanguageId: "python" as LanguageId },
   ".go": { id: "go", displayName: "Go", controlledLanguageId: "go" as LanguageId },

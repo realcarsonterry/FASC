@@ -64,8 +64,15 @@ async function openWorkspaceAndSession(
   }
 
   const doctor = workspaceResult.value;
+  const candidateProjects =
+    projectId === undefined && tsconfigPath === undefined && doctor.descriptor.projects.length >= 2
+      ? (() => {
+          const nonJs = doctor.descriptor.projects.filter((u) => u.language !== "javascript");
+          return nonJs.length > 0 ? nonJs : doctor.descriptor.projects;
+        })()
+      : doctor.descriptor.projects;
   const projectResult = resolveProjectUnit(
-    doctor.descriptor.projects,
+    candidateProjects,
     {
       ...(projectId !== undefined ? { projectId } : {}),
       ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),

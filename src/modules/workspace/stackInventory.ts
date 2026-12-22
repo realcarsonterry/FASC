@@ -25,7 +25,8 @@ const MAX_SAMPLE_PATHS = 3;
 interface LanguageCounter {
   readonly language: string;
   readonly displayName: string;
-  readonly controlledLanguageId: string | undefined;
+  controlledLanguageId: string | undefined;
+  restrictedSupportLevel: "readonly_graph" | undefined;
   count: number;
   readonly samplePaths: WorkspacePath[];
 }
@@ -42,9 +43,11 @@ function resolveSupportLevelForPath(
   filePath: WorkspacePath,
   projects: readonly ProjectUnitDescriptor[],
 ): SupportLevel {
-  return projects.some((unit) => isPathInsideProjectRoot(filePath, unit.rootPath))
+  const covering = projects.filter((unit) => isPathInsideProjectRoot(filePath, unit.rootPath));
+  if (covering.length === 0) return "inventory_only";
+  return covering.some((unit) => unit.language !== "javascript")
     ? "full_control_plane"
-    : "inventory_only";
+    : "readonly_graph";
 }
 
 function recordUnmanagedTopPath(
@@ -72,10 +75,15 @@ function recordFileLanguage(baseName: string, workspacePath: WorkspacePath, stat
       language: rule.id,
       displayName: rule.displayName,
       controlledLanguageId: rule.controlledLanguageId,
+      restrictedSupportLevel: "restrictedSupportLevel" in rule ? rule.restrictedSupportLevel : undefined,
       count: 0,
       samplePaths: [],
     };
     state.counters.set(rule.id, counter);
+  } else if (counter.controlledLanguageId === undefined && rule.controlledLanguageId !== undefined) {
+    counter.controlledLanguageId = rule.controlledLanguageId;
+    counter.restrictedSupportLevel =
+      "restrictedSupportLevel" in rule ? rule.restrictedSupportLevel : undefined;
   }
   counter.count += 1;
   if (counter.samplePaths.length < MAX_SAMPLE_PATHS) {
@@ -197,7 +205,7 @@ export function scanWorkspaceStackInventory(
       ratio: state.totalFiles > 0 ? Number((entry.count / state.totalFiles).toFixed(4)) : 0,
       supportLevel: (entry.controlledLanguageId !== undefined &&
       controlledLangs.has(entry.controlledLanguageId)
-        ? "full_control_plane"
+        ? (entry.restrictedSupportLevel ?? "full_control_plane")
         : "inventory_only") as SupportLevel,
       samplePaths: entry.samplePaths,
     }))
@@ -210,7 +218,7 @@ export function scanWorkspaceStackInventory(
   );
   const unmanagedPaths = [...state.unmanaged].sort(compareWorkspacePaths);
   const limitations: string[] = [
-    "Stack inventory is Tier 0 static file/manifest scanning only; languages marked 'inventory_only' are not eligible for automated refactoring.",
+    "Stack inventory is Tier 0 static file/manifest scanning only; languages marked 'inventory_only' or 'readonly_graph' are not eligible for automated refactoring.",
   ];
   if (state.truncated) {
     limitations.push(

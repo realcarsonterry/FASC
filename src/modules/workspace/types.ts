@@ -37,7 +37,7 @@ export type WorkspaceRevision =
       readonly degradedReason: WorkspaceRevisionDegradedReason;
     };
 
-export type SupportLevel = "full_control_plane" | "inventory_only";
+export type SupportLevel = "full_control_plane" | "readonly_graph" | "inventory_only";
 
 export interface LanguageDistributionEntry {
   readonly language: string;

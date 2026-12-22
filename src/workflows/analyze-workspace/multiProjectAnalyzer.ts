@@ -1,19 +1,12 @@
 import type { GraphView, ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import {
   ANALYSIS_LIMITATIONS,
-  HOTSPOT_SCORE_FORMULA,
   projectDependencyGraphView,
   projectUnknownScanReport,
 } from "../../modules/analysis/public.js";
 import type {
-  DependencyCycle,
-  DependencyEdge,
   DependencyGraphReport,
-  FileMetrics,
-  FileToPackageDependencyEdge,
-  PackageDependencyEdge,
   ResidualUnknown,
-  SelfLoopEvidence,
   UnknownCategory,
   UnknownScanReport,
   UnknownSeverity,
@@ -29,6 +22,7 @@ import {
   writeCachedProjectSnapshotSafely,
 } from "../shared/analysisSnapshotCachePort.js";
 import type { CachedProjectAnalysisSnapshot } from "../shared/analysisSnapshotCachePort.js";
+import { mergeDeduplicatedDependencyGraphs } from "./graphDeduplicator.js";
 import type { AnalysisSessionPort, AnalyzeWorkspacePorts } from "./ports.js";
 import type {
   AnalyzeWorkspaceInput,
@@ -183,69 +177,6 @@ async function analyzeIsolatedProject(
   }
 }
 
-function mergeDependencyGraphs(
-  entries: readonly ProjectUnitAnalysisEntry[],
-  view: GraphView | undefined,
-): DependencyGraphReport {
-  const edges: DependencyEdge[] = [];
-  const cycles: DependencyCycle[] = [];
-  const files: FileMetrics[] = [];
-  const selfLoops: SelfLoopEvidence[] = [];
-  const packageEdges: PackageDependencyEdge[] = [];
-  const fileToPackageEdges: FileToPackageDependencyEdge[] = [];
-  let runtimeEdgeCount = 0;
-  let typeOnlyEdgeCount = 0;
-  let filesInCyclesCount = 0;
-  let anyIncomplete = false;
-
-  for (const entry of entries) {
-    if (entry.status !== "ok") continue;
-    const g = entry.dependencyGraph;
-    edges.push(...g.edges);
-    cycles.push(...g.cycles.map((c) => ({ ...c, id: `${entry.projectId}:${c.id}` })));
-    files.push(...g.files);
-    if (g.selfLoops !== undefined) selfLoops.push(...g.selfLoops);
-    if (g.packageEdges !== undefined) {
-      packageEdges.push(...g.packageEdges.map((edge) => ({ ...edge, projectId: entry.projectId })));
-    }
-    if (g.fileToPackageEdges !== undefined) {
-      fileToPackageEdges.push(
-        ...g.fileToPackageEdges.map((edge) => ({ ...edge, projectId: entry.projectId })),
-      );
-    }
-    if (g.fileLevelImpactIncomplete === true) anyIncomplete = true;
-    runtimeEdgeCount += g.summary.runtimeEdgeCount;
-    typeOnlyEdgeCount += g.summary.typeOnlyEdgeCount;
-    filesInCyclesCount += g.summary.filesInCyclesCount;
-  }
-
-  const hotspots = [...files].sort((l, r) =>
-    r.hotspotScore !== l.hotspotScore ? r.hotspotScore - l.hotspotScore : l.path.localeCompare(r.path),
-  );
-
-  return {
-    graphGranularity: view === "packages" ? "package" : "file",
-    ...(view !== undefined ? { view } : {}),
-    hotspotFormula: HOTSPOT_SCORE_FORMULA,
-    summary: {
-      fileCount: files.length,
-      edgeCount: edges.length,
-      runtimeEdgeCount,
-      typeOnlyEdgeCount,
-      cycleCount: cycles.length,
-      filesInCyclesCount,
-    },
-    edges,
-    cycles,
-    ...(view !== undefined || selfLoops.length > 0 ? { selfLoops } : {}),
-    ...(packageEdges.length > 0 ? { packageEdges } : {}),
-    ...(fileToPackageEdges.length > 0 ? { fileToPackageEdges } : {}),
-    ...(anyIncomplete ? { fileLevelImpactIncomplete: true } : {}),
-    files,
-    hotspots,
-  };
-}
-
 function createEmptyCategoryCounts(): Record<UnknownCategory, number> {
   return {
     dynamic_import: 0,
@@ -318,7 +249,7 @@ export async function runMultiProjectAnalyze(
     contractSummary = discovered.value;
   }
 
-  const dependencyGraph = mergeDependencyGraphs(byProject, input.view);
+  const dependencyGraph = mergeDeduplicatedDependencyGraphs(byProject, input.view);
   const fullUnknowns = mergeUnknownReports(byProject, contractSummary);
   const unknownsOptions: UnknownsProjectionOptions | undefined =
     input.unknownsLimit !== undefined || input.onlyBlocking === true

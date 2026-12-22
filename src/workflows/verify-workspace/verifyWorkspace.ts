@@ -154,6 +154,46 @@ async function runVerificationForProject(params: {
   }
 }
 
+function selectProjectsSupportingVerification(
+  ports: VerifyWorkspacePorts,
+  projects: readonly ProjectUnitDescriptor[],
+  projectId: string | undefined,
+  tsconfigPath: string | undefined,
+): readonly ProjectUnitDescriptor[] {
+  if (projectId !== undefined || tsconfigPath !== undefined || projects.length < 2) {
+    return projects;
+  }
+  const supported = projects.filter((unit) => {
+    const caps = ports.getLanguageCapabilities?.(unit.language);
+    if (caps === undefined || caps === null) return true;
+    return (
+      caps.capabilities.gate_typecheck.status !== "unsupported" ||
+      caps.capabilities.gate_public_api.status !== "unsupported" ||
+      caps.capabilities.gate_project_tests.status !== "unsupported"
+    );
+  });
+  return supported.length > 0 ? supported : projects;
+}
+
+function checkVerificationSupported(
+  ports: VerifyWorkspacePorts,
+  projectUnit: ProjectUnitDescriptor,
+): VerifyWorkflowError | null {
+  const capabilities = ports.getLanguageCapabilities?.(projectUnit.language) ?? null;
+  if (
+    capabilities !== null &&
+    capabilities.capabilities.gate_typecheck.status === "unsupported" &&
+    capabilities.capabilities.gate_public_api.status === "unsupported" &&
+    capabilities.capabilities.gate_project_tests.status === "unsupported"
+  ) {
+    return {
+      code: "CAPABILITY_UNSUPPORTED",
+      message: `Language '${projectUnit.language}' only supports read-only dependency graph analysis; verification gates (typecheck, public_api, project_tests) are unsupported.`,
+    };
+  }
+  return null;
+}
+
 export async function runVerifyWorkspace(
   ports: VerifyWorkspacePorts,
   input: VerifyWorkspaceInput,
@@ -169,8 +209,14 @@ export async function runVerifyWorkspace(
   }
 
   const doctorReport = workspaceResult.value;
-  const projectResult = resolveProjectUnit(
+  const candidateProjects = selectProjectsSupportingVerification(
+    ports,
     doctorReport.descriptor.projects,
+    input.projectId,
+    input.tsconfigPath,
+  );
+  const projectResult = resolveProjectUnit(
+    candidateProjects,
     {
       ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
       ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
@@ -179,6 +225,11 @@ export async function runVerifyWorkspace(
   );
   if (!projectResult.ok) {
     return err({ code: projectResult.error.code, message: projectResult.error.message });
+  }
+
+  const unsupported = checkVerificationSupported(ports, projectResult.value);
+  if (unsupported !== null) {
+    return err(unsupported);
   }
 
   const opened = await ports.openAnalysisSession({

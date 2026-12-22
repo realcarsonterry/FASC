@@ -237,7 +237,7 @@ export function registerWorkspaceTools(server: McpServer, ctx: McpToolContext): 
     "discover_workspace",
     {
       description:
-        "Read-only. Performs Tier 0 static polyglot workspace discovery: all detected ProjectUnits, full-repo language composition & ratios, declarative stack fingerprints, honest supportLevel ('full_control_plane' vs 'inventory_only'), capabilities, deterministic cross-language contracts (OpenAPI/Protobuf/SQL), and unmanagedPaths. Never modifies files or executes target code.",
+        "Read-only. Performs Tier 0 static polyglot workspace discovery: all detected ProjectUnits, full-repo language composition & ratios, declarative stack fingerprints, honest supportLevel ('full_control_plane', 'readonly_graph', or 'inventory_only'), capabilities, deterministic cross-language contracts (OpenAPI/Protobuf/SQL), and unmanagedPaths. Never modifies files or executes target code.",
       inputSchema: discoverWorkspaceWireSchema,
       annotations: {
         readOnlyHint: true,
