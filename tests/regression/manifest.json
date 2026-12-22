@@ -533,7 +533,7 @@
     },
     {
       "caseId": "patch-distant-two-lines",
-      "role": "defect",
+      "role": "promoted",
       "pairCaseId": "patch-distant-two-lines-control",
       "scenario": "相隔很远的双行修改：150 行文件仅改首尾两行却按整文件计费",
       "originalBenchmarkId": "D-10",
@@ -569,7 +569,8 @@
       "notes": [
         "Only MARKER_A (line 1) and MARKER_B (line 150) change; the real change is 4 changed lines.",
         "Correct behaviour: replace_full must account changed lines with a real diff instead of prefix/suffix stripping, so blast radius stays 4 and files over ~1000 lines remain refactorable.",
-        "Frozen baseline at 1c2a168: planChangedLines is 300 (150 removed + 150 added) for a 4-line change."
+        "Frozen baseline at 1c2a168: planChangedLines is 300 (150 removed + 150 added) for a 4-line change.",
+        "Promoted to a mandatory regular regression by task 09 (M31 31.3): modules/patching/domain/changedLineDiff.ts computes bounded Myers line-level edit scripts (added + removed) uniformly for replace_full and edit_hunks in patchComputation.ts, so both yield planChangedLines=4 while full-file rewrites still count 2N and fail closed against the 600/2000 blast radius ceilings."
       ]
     },
     {

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyTextHunks,
-  countChangedLinesBetweenTexts,
-} from "../../../src/modules/patching/domain/hunkApplier.js";
+import { applyTextHunks } from "../../../src/modules/patching/domain/hunkApplier.js";
 import { createWorkspacePath } from "../../../src/shared/workspacePath.js";
 
 function wp(raw: string) {
@@ -14,7 +11,7 @@ function wp(raw: string) {
 }
 
 describe("hunkApplier", () => {
-  it("applies a unique exact match and counts changed lines accurately", () => {
+  it("applies a unique exact match without mixing in diff accounting", () => {
     const source = "export function add(a: number, b: number): number {\n  return a + b;\n}\n";
     const result = applyTextHunks(
       source,
@@ -29,7 +26,6 @@ describe("hunkApplier", () => {
     expect(result.value.content).toBe(
       "export function add(a: number, b: number): number {\n  const sum = a + b;\n  return sum;\n}\n",
     );
-    expect(result.value.changedLines).toBe(3);
   });
 
   it("applies multiple non-overlapping hunks in descending offset order regardless of input order", () => {
@@ -50,7 +46,6 @@ describe("hunkApplier", () => {
     expect(result.value.content).toBe(
       "const a = 10;\nconst b = 2;\nconst c = 30;\nconst c2 = 31;\nconst d = 4;\n",
     );
-    expect(result.value.changedLines).toBe(5);
   });
 
   it("preserves CRLF line endings when input file uses CRLF and hunks use LF", () => {
@@ -66,6 +61,14 @@ describe("hunkApplier", () => {
       return;
     }
     expect(result.value.content).toBe("line1\r\nline2a\r\nline2b\r\nline3\r\n");
+  });
+
+  it("rejects empty hunk list with EMPTY_PATCH", () => {
+    const result = applyTextHunks("const x = 1;\n", [], wp("src/a.ts"));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("EMPTY_PATCH");
+    }
   });
 
   it("rejects empty hunk anchor with EMPTY_HUNK_ANCHOR", () => {
@@ -114,11 +117,5 @@ describe("hunkApplier", () => {
     if (!result.ok) {
       expect(result.error.code).toBe("HUNK_OVERLAP");
     }
-  });
-
-  it("trims unchanged prefix/suffix context lines when counting changed lines", () => {
-    expect(countChangedLinesBetweenTexts("a\nb\nc\n", "a\nB\nc\n")).toBe(2);
-    expect(countChangedLinesBetweenTexts("", "a\nb\n")).toBe(2);
-    expect(countChangedLinesBetweenTexts("a\nb\n", "")).toBe(2);
   });
 });
