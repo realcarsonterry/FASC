@@ -338,7 +338,7 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
     }
   });
 
-  it("runs compiled dist/ CLI and MCP smoke tests against messy-python-monolith from an external cwd", async () => {
+  it("runs compiled dist/ CLI doctor and analyze smoke tests against messy-python-monolith from an external cwd", () => {
     expect(fs.existsSync(DIST_PYTHON_WASM)).toBe(true);
     const externalCwd = makeTempDir("fasc-py-ext-cwd-");
 
@@ -360,6 +360,20 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
       dependencyGraph: { cycles: Array<{ files: string[] }> };
     };
     expect(analyzeJson.dependencyGraph.cycles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("runs compiled dist/ CLI plan and slice smoke tests against messy-python-monolith from an external cwd", () => {
+    expect(fs.existsSync(DIST_PYTHON_WASM)).toBe(true);
+    const externalCwd = makeTempDir("fasc-py-ext-cwd-");
+
+    const runCli = (args: readonly string[]): unknown => {
+      const stdout = execFileSync(process.execPath, [DIST_CLI_ENTRY, ...args], {
+        cwd: externalCwd,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return JSON.parse(stdout) as unknown;
+    };
 
     const planJson = runCli(["plan", MESSY_PYTHON_DIR, "--json"]) as {
       plan: { workOrders: Array<{ recommendedMode: string }> };
@@ -382,6 +396,11 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
     expect(sliceJson.slice.file).toBe("src/messy_app/billing.py");
     expect(sliceJson.slice.projectConfigSummary.languageId).toBe("python");
     expect(sliceJson.slice.escapeHatchSummary.total).toBe(7);
+  });
+
+  it("runs compiled dist/ MCP stdio smoke tests against messy-python-monolith from an external cwd", async () => {
+    expect(fs.existsSync(DIST_PYTHON_WASM)).toBe(true);
+    const externalCwd = makeTempDir("fasc-py-ext-cwd-");
 
     // MCP stdio smoke test from external cwd without passing projectId
     const transport = new StdioClientTransport({

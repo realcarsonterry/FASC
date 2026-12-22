@@ -296,21 +296,18 @@ afterEach(() => {
 });
 
 describe("cross-process write lock coordination (M30 30.6 / D-21)", () => {
-  it("enforces mutual exclusion across different FASC_STATE_DIR, path aliases, and linked Git worktrees while allowing different repos in parallel", async () => {
+  it("enforces mutual exclusion across different FASC_STATE_DIR, path aliases, and linked Git worktrees until holder releases", async () => {
     const root = makeTempDir("fasc-306-coord-");
     const userHome = path.join(root, "user-home");
     const stateA = path.join(root, "state-a");
     const stateB = path.join(root, "state-b");
-    const stateC = path.join(root, "state-c");
     const managedTempRoot = path.join(root, "wt-root");
     const repoOne = path.join(root, "repo-one");
-    const repoTwo = path.join(root, "repo-two");
     const linkedWt = path.join(root, "repo-one-linked-wt");
     fs.mkdirSync(userHome, { recursive: true });
     fs.mkdirSync(managedTempRoot, { recursive: true });
 
     initTsGitRepo(repoOne, 1);
-    initTsGitRepo(repoTwo, 1);
     runGit(repoOne, ["worktree", "add", "-b", "feature/linked-wt", linkedWt, "HEAD"]);
 
     const holderWorker = path.join(root, "holder.mjs");
@@ -339,6 +336,73 @@ describe("cross-process write lock coordination (M30 30.6 / D-21)", () => {
       // Evidence for session B stays partitioned inside stateB!
       expect(fs.existsSync(path.join(stateB, "evidence"))).toBe(true);
 
+      // 2) Path alias (relative path with .. and Windows case variant) -> must contend on same lock.
+      const aliasTarget =
+        process.platform === "win32"
+          ? path.join(root.toUpperCase(), "repo-one", "..", "REPO-ONE")
+          : path.join(root, "repo-one", ".", "src", "..");
+      const aliasRes = await runPatchWorkerProcess({
+        workerPath: patchWorker,
+        targetPath: aliasTarget,
+        managedTempRoot,
+        env: buildIsolatedOsUserEnv(userHome, stateB),
+      });
+      expect(aliasRes.status).toBe("blocked");
+      expect(aliasRes.code).toBe("REPO_WRITE_LOCKED");
+
+      // 3) Linked Git worktree (`git worktree add`) -> shares git-common-dir, must contend on same lock!
+      const linkedWtRes = await runPatchWorkerProcess({
+        workerPath: patchWorker,
+        targetPath: linkedWt,
+        managedTempRoot,
+        env: buildIsolatedOsUserEnv(userHome, stateB),
+      });
+      expect(linkedWtRes.status).toBe("blocked");
+      expect(linkedWtRes.code).toBe("REPO_WRITE_LOCKED");
+    } finally {
+      await holder.release();
+    }
+
+    // After holder releases cleanly, repoOne write succeeds!
+    const afterRelease = await runPatchWorkerProcess({
+      workerPath: patchWorker,
+      targetPath: repoOne,
+      managedTempRoot,
+      env: buildIsolatedOsUserEnv(userHome, stateB),
+    });
+    expect(afterRelease.status).toBe("committed");
+    expect(fs.readFileSync(path.join(repoOne, "src", "index.ts"), "utf8")).toContain("return 2;");
+  }, 60_000);
+
+  it("allows different repos to commit in parallel while surfacing MCP WORKSPACE_BUSY on locked linked worktrees", async () => {
+    const root = makeTempDir("fasc-306-parallel-mcp-");
+    const userHome = path.join(root, "user-home");
+    const stateA = path.join(root, "state-a");
+    const stateC = path.join(root, "state-c");
+    const managedTempRoot = path.join(root, "wt-root");
+    const repoOne = path.join(root, "repo-one");
+    const repoTwo = path.join(root, "repo-two");
+    const linkedWt = path.join(root, "repo-one-linked-wt");
+    fs.mkdirSync(userHome, { recursive: true });
+    fs.mkdirSync(managedTempRoot, { recursive: true });
+
+    initTsGitRepo(repoOne, 1);
+    initTsGitRepo(repoTwo, 1);
+    runGit(repoOne, ["worktree", "add", "-b", "feature/linked-wt", linkedWt, "HEAD"]);
+
+    const holderWorker = path.join(root, "holder.mjs");
+    const patchWorker = path.join(root, "patcher.mjs");
+    writeLockHolderWorker(holderWorker);
+    writePatchAttemptWorker(patchWorker);
+
+    const holder = await startHolderProcess({
+      workerPath: holderWorker,
+      targetPath: repoOne,
+      managedTempRoot,
+      env: buildIsolatedOsUserEnv(userHome, stateA),
+    });
+
+    try {
       // 1b) MCP apply_verified_patch against the same locked repo (with a separate stateRoot) surfaces WORKSPACE_BUSY.
       const mcpEnv = buildIsolatedOsUserEnv(userHome, path.join(root, "state-mcp"));
       const mcpApp = createApplication({
@@ -377,30 +441,6 @@ describe("cross-process write lock coordination (M30 30.6 / D-21)", () => {
         await mcpApp.dispose();
       }
 
-      // 2) Path alias (relative path with .. and Windows case variant) -> must contend on same lock.
-      const aliasTarget =
-        process.platform === "win32"
-          ? path.join(root.toUpperCase(), "repo-one", "..", "REPO-ONE")
-          : path.join(root, "repo-one", ".", "src", "..");
-      const aliasRes = await runPatchWorkerProcess({
-        workerPath: patchWorker,
-        targetPath: aliasTarget,
-        managedTempRoot,
-        env: buildIsolatedOsUserEnv(userHome, stateB),
-      });
-      expect(aliasRes.status).toBe("blocked");
-      expect(aliasRes.code).toBe("REPO_WRITE_LOCKED");
-
-      // 3) Linked Git worktree (`git worktree add`) -> shares git-common-dir, must contend on same lock!
-      const linkedWtRes = await runPatchWorkerProcess({
-        workerPath: patchWorker,
-        targetPath: linkedWt,
-        managedTempRoot,
-        env: buildIsolatedOsUserEnv(userHome, stateB),
-      });
-      expect(linkedWtRes.status).toBe("blocked");
-      expect(linkedWtRes.code).toBe("REPO_WRITE_LOCKED");
-
       // 4) DIFFERENT repository -> MUST run and commit in parallel while repoOne is locked!
       const otherRepoRes = await runPatchWorkerProcess({
         workerPath: patchWorker,
@@ -413,16 +453,6 @@ describe("cross-process write lock coordination (M30 30.6 / D-21)", () => {
     } finally {
       await holder.release();
     }
-
-    // After holder releases cleanly, repoOne write succeeds!
-    const afterRelease = await runPatchWorkerProcess({
-      workerPath: patchWorker,
-      targetPath: repoOne,
-      managedTempRoot,
-      env: buildIsolatedOsUserEnv(userHome, stateB),
-    });
-    expect(afterRelease.status).toBe("committed");
-    expect(fs.readFileSync(path.join(repoOne, "src", "index.ts"), "utf8")).toContain("return 2;");
   }, 60_000);
 
   it("fails closed with LOCK_COORDINATION_UNAVAILABLE when coordination root is unusable and refuses to auto-delete unknown_owner locks", async () => {
