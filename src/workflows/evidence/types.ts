@@ -55,6 +55,48 @@ export interface ApprovalVerificationSummary {
   readonly reason: string;
 }
 
+export interface FileDeletionApprovalBinding {
+  readonly unknownId: string;
+  readonly projectId: string;
+  readonly revision: string;
+  readonly file: WorkspacePath;
+  readonly contentFingerprint: string | null;
+  readonly operation: "delete";
+  readonly riskReasons: readonly string[];
+}
+
+export interface FileDeletionApprovalTemplate {
+  readonly unknownId: string;
+  readonly sourceFingerprint: string;
+  readonly scope: {
+    readonly operation: "delete";
+    readonly projectId: string;
+    readonly revision: string;
+    readonly file: WorkspacePath;
+    readonly riskReasons: readonly string[];
+  };
+  readonly approvedBy: string;
+  readonly reason: string;
+}
+
+export interface FileDeletionApprovalRequestItem {
+  readonly binding: FileDeletionApprovalBinding;
+  readonly consumers: readonly WorkspacePath[];
+  readonly isZeroIncomingReferences: boolean;
+  readonly entryRole: string;
+  readonly unknownIds: readonly string[];
+  readonly riskSummaries: readonly string[];
+  readonly humanSummary: string;
+  readonly approvalTemplate: FileDeletionApprovalTemplate;
+}
+
+export interface HumanApprovalRequest {
+  readonly schemaVersion: "1.0";
+  readonly autoApproved: false;
+  readonly summary: string;
+  readonly items: readonly FileDeletionApprovalRequestItem[];
+}
+
 export interface EvidenceFailureDetail {
   readonly code: string;
   readonly message: string;
@@ -110,6 +152,7 @@ export interface RefactorEvidenceRecord {
   readonly mergedCommitSha: string | null;
   readonly planFingerprint: string | null;
   readonly approvalsEvaluated: readonly ApprovalVerificationSummary[];
+  readonly approvalRequest?: HumanApprovalRequest;
   readonly transformReceipt: EvidenceReceiptSummary | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus | null;

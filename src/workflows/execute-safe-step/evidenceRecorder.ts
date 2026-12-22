@@ -12,6 +12,7 @@ import type {
   EvidenceOperationKind,
   EvidenceReceiptSummary,
   EvidenceTargetSummary,
+  HumanApprovalRequest,
   PathSanitizationContext,
   RefactorEvidenceRecord,
 } from "../evidence/index.js";
@@ -35,6 +36,7 @@ export interface EvidenceDraft {
   readonly mergedCommitSha: string | null;
   readonly step: PreparedChangeStep | null;
   readonly approvals: readonly ApprovalVerificationSummary[];
+  readonly approvalRequest?: HumanApprovalRequest;
   readonly evidenceReceipt: EvidenceReceiptSummary | null;
   readonly gateReport: VerificationReport | null;
   readonly transactionState: SandboxTransactionStatus | null;
@@ -65,6 +67,7 @@ export async function saveEvidenceSafely(
     mergedCommitSha: draft.mergedCommitSha,
     planFingerprint: step !== null ? step.planFingerprint : null,
     approvalsEvaluated: draft.approvals,
+    ...(draft.approvalRequest !== undefined ? { approvalRequest: draft.approvalRequest } : {}),
     transformReceipt: draft.evidenceReceipt,
     gateReport: draft.gateReport,
     transactionState: draft.transactionState,

@@ -1,4 +1,8 @@
 export {
+  deleteApprovalScopeStrictSchema,
+  deleteApprovalScopeWireSchema,
+} from "./approvalArgs.js";
+export {
   PATCH_EXECUTION_MODES,
   PATCH_INTENTS,
   PATCH_OPERATION_KINDS,

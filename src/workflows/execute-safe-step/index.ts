@@ -1,4 +1,7 @@
-export { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
+export {
+  buildDeleteRiskApprovalId,
+  verifyBlockingUnknownApprovals,
+} from "./approvalVerifier.js";
 export type {
   ApprovalTargetStep,
   ApprovalVerificationResult,

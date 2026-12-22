@@ -46,19 +46,30 @@ function isGlobalTarget(expression: Node, expectedName: string): boolean {
   return false;
 }
 
-function inspectCallExpression(
+function isStaticStringArg(arg: Node | undefined): boolean {
+  return (
+    arg !== undefined &&
+    (Node.isStringLiteral(arg) || Node.isNoSubstitutionTemplateLiteral(arg))
+  );
+}
+
+function isReflectPropertyAccess(expression: Node): boolean {
+  if (!Node.isPropertyAccessExpression(expression)) {
+    return false;
+  }
+  const receiver = expression.getExpression();
+  return Node.isIdentifier(receiver) && receiver.getText() === "Reflect";
+}
+
+function inspectDynamicLoaderCall(
   file: WorkspacePath,
   sourceFile: SourceFile,
   callExpr: CallExpression,
   findings: DraftUnknown[],
-): void {
+): boolean {
   const expression = callExpr.getExpression();
   if (expression.getKind() === SyntaxKind.ImportKeyword) {
-    const firstArg = callExpr.getArguments()[0];
-    const isStaticLiteral =
-      firstArg !== undefined &&
-      (Node.isStringLiteral(firstArg) || Node.isNoSubstitutionTemplateLiteral(firstArg));
-    if (!isStaticLiteral) {
+    if (!isStaticStringArg(callExpr.getArguments()[0])) {
       findings.push({
         category: "dynamic_import",
         rawCategory: "dynamic_import",
@@ -72,6 +83,54 @@ function inspectCallExpression(
           "Replace dynamic specifier with a static allowlist map or verify callers manually before moving files.",
       });
     }
+    return true;
+  }
+
+  if (Node.isIdentifier(expression) && expression.getText() === "require") {
+    if (!isStaticStringArg(callExpr.getArguments()[0])) {
+      findings.push({
+        category: "dynamic_import",
+        rawCategory: "dynamic_require",
+        severity: "blocking",
+        file,
+        position: getPosition(sourceFile, callExpr),
+        reason: "Dynamic require() uses a non-literal module specifier expression.",
+        impact:
+          "Static dependency graph cannot determine runtime-loaded targets for non-literal require().",
+        suggestedAction:
+          "Replace dynamic require() with static imports or obtain explicit human review before deleting/moving files.",
+      });
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function inspectCallExpression(
+  file: WorkspacePath,
+  sourceFile: SourceFile,
+  callExpr: CallExpression,
+  findings: DraftUnknown[],
+): void {
+  if (inspectDynamicLoaderCall(file, sourceFile, callExpr, findings)) {
+    return;
+  }
+
+  const expression = callExpr.getExpression();
+  if (isReflectPropertyAccess(expression)) {
+    findings.push({
+      category: "metaprogramming",
+      rawCategory: "ts_reflect_call",
+      severity: "warning",
+      file,
+      position: getPosition(sourceFile, callExpr),
+      reason: `Reflective call '${expression.getText()}(...)' inspects or invokes symbols dynamically at runtime.`,
+      impact:
+        "Static reference analysis cannot guarantee all reflective property/method lookups are captured.",
+      suggestedAction:
+        "Audit reflective access sites manually and obtain explicit approval before deleting or renaming symbols.",
+    });
     return;
   }
 
@@ -113,7 +172,23 @@ function inspectNewExpression(
   newExpr: NewExpression,
   findings: DraftUnknown[],
 ): void {
-  if (!isGlobalTarget(newExpr.getExpression(), "Function")) {
+  const expr = newExpr.getExpression();
+  if (isGlobalTarget(expr, "Proxy")) {
+    findings.push({
+      category: "metaprogramming",
+      rawCategory: "ts_proxy_new",
+      severity: "warning",
+      file,
+      position: getPosition(sourceFile, newExpr),
+      reason: "new Proxy() intercepts property/call operations dynamically at runtime.",
+      impact:
+        "Static analysis cannot track dynamically trapped property accesses or side effects.",
+      suggestedAction:
+        "Inspect Proxy traps manually and obtain explicit approval before deleting or refactoring related modules.",
+    });
+    return;
+  }
+  if (!isGlobalTarget(expr, "Function")) {
     return;
   }
   findings.push({

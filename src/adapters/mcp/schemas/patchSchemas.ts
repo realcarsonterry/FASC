@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   PATCH_EXECUTION_MODES,
   PATCH_INTENTS,
+  deleteApprovalScopeStrictSchema,
+  deleteApprovalScopeWireSchema,
   patchOperationsSchema,
   patchPolicySchema,
 } from "../../contracts/public.js";
@@ -23,11 +25,16 @@ import {
   dependencyStrategyWireSchema,
 } from "./refactorSchemas.js";
 
-const patchApprovalScopeWireSchema = z.strictObject({
+const verifiedPatchApprovalScopeWireSchema = z.strictObject({
   operation: z.literal("verifiedPatch"),
   planFingerprint: z.string().optional(),
   touchedFiles: z.array(z.string()).optional(),
 });
+
+const patchApprovalScopeWireSchema = z.discriminatedUnion("operation", [
+  verifiedPatchApprovalScopeWireSchema,
+  deleteApprovalScopeWireSchema,
+]);
 
 const patchApprovalRecordWireSchema = z.strictObject({
   unknownId: z.string(),
@@ -73,7 +80,7 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   entryFiles: z.array(z.string()).optional(),
 });
 
-const patchApprovalScopeStrictSchema = z
+const verifiedPatchApprovalScopeStrictSchema = z
   .strictObject({
     operation: z.literal("verifiedPatch"),
     planFingerprint: nonEmptyTrimmedString("scope.planFingerprint").optional(),
@@ -87,6 +94,11 @@ const patchApprovalScopeStrictSchema = z
       });
     }
   });
+
+const patchApprovalScopeStrictSchema = z.discriminatedUnion("operation", [
+  verifiedPatchApprovalScopeStrictSchema,
+  deleteApprovalScopeStrictSchema,
+]);
 
 const patchApprovalRecordStrictSchema = z.strictObject({
   unknownId: nonEmptyTrimmedString("unknownId"),

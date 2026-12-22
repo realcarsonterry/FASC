@@ -7,6 +7,7 @@ import type {
   EvidenceReceiptDetailValue,
   EvidenceReceiptSummary,
   EvidenceTargetSummary,
+  HumanApprovalRequest,
   PathSanitizationContext,
   RefactorEvidenceRecord,
 } from "./types.js";
@@ -123,10 +124,44 @@ function sanitizeReceiptSummary(
   };
 }
 
+function sanitizeApprovalRequest(
+  request: HumanApprovalRequest | undefined,
+  context?: PathSanitizationContext,
+): HumanApprovalRequest | undefined {
+  if (request === undefined) {
+    return undefined;
+  }
+  return {
+    schemaVersion: "1.0",
+    autoApproved: false,
+    summary: sanitizeTextForEvidence(request.summary, context),
+    items: request.items.map((item) => ({
+      binding: {
+        ...item.binding,
+        riskReasons: [...item.binding.riskReasons],
+      },
+      consumers: [...item.consumers],
+      isZeroIncomingReferences: item.isZeroIncomingReferences,
+      entryRole: item.entryRole,
+      unknownIds: [...item.unknownIds],
+      riskSummaries: item.riskSummaries.map((entry) => sanitizeTextForEvidence(entry, context)),
+      humanSummary: sanitizeTextForEvidence(item.humanSummary, context),
+      approvalTemplate: {
+        ...item.approvalTemplate,
+        scope: {
+          ...item.approvalTemplate.scope,
+          riskReasons: [...item.approvalTemplate.scope.riskReasons],
+        },
+      },
+    })),
+  };
+}
+
 export function sanitizeEvidenceRecord(
   record: RefactorEvidenceRecord,
   context?: PathSanitizationContext,
 ): RefactorEvidenceRecord {
+  const sanitizedApprovalRequest = sanitizeApprovalRequest(record.approvalRequest, context);
   return {
     schemaVersion: EVIDENCE_SCHEMA_VERSION,
     evidenceId: record.evidenceId,
@@ -142,6 +177,9 @@ export function sanitizeEvidenceRecord(
     mergedCommitSha: record.mergedCommitSha,
     planFingerprint: record.planFingerprint,
     approvalsEvaluated: sanitizeApprovals(record.approvalsEvaluated, context),
+    ...(sanitizedApprovalRequest !== undefined
+      ? { approvalRequest: sanitizedApprovalRequest }
+      : {}),
     transformReceipt: sanitizeReceiptSummary(record.transformReceipt, context),
     gateReport:
       record.gateReport !== null ? sanitizeVerificationReport(record.gateReport, context) : null,

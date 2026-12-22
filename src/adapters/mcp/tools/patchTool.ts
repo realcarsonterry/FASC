@@ -52,15 +52,24 @@ function mapApprovals(
   return approvals.map((record) => ({
     unknownId: record.unknownId,
     sourceFingerprint: record.sourceFingerprint,
-    scope: {
-      operation: "verifiedPatch" as const,
-      ...(record.scope.planFingerprint !== undefined
-        ? { planFingerprint: record.scope.planFingerprint }
-        : {}),
-      ...(record.scope.touchedFiles !== undefined
-        ? { touchedFiles: record.scope.touchedFiles }
-        : {}),
-    },
+    scope:
+      record.scope.operation === "delete"
+        ? {
+            operation: "delete" as const,
+            projectId: record.scope.projectId,
+            revision: record.scope.revision,
+            file: record.scope.file,
+            riskReasons: record.scope.riskReasons,
+          }
+        : {
+            operation: "verifiedPatch" as const,
+            ...(record.scope.planFingerprint !== undefined
+              ? { planFingerprint: record.scope.planFingerprint }
+              : {}),
+            ...(record.scope.touchedFiles !== undefined
+              ? { touchedFiles: record.scope.touchedFiles }
+              : {}),
+          },
     approvedBy: record.approvedBy,
     reason: record.reason,
     ...(record.approvedAt !== undefined ? { approvedAt: record.approvedAt } : {}),

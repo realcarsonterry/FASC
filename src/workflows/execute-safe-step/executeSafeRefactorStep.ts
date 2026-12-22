@@ -37,6 +37,8 @@ function buildCandidateInput(
   projectUnit: ProjectUnitDescriptor,
   execution: PreparedChangeExecution,
   baseline: BaselineEvidence,
+  approvedDeleteFingerprints?: Readonly<Record<import("../../shared/workspacePath.js").WorkspacePath, string>>,
+  requiredDeleteApprovalPaths?: readonly import("../../shared/workspacePath.js").WorkspacePath[],
   languageDependencyContext?: WorktreeDependencyContextSummary,
 ): RunCandidateInput {
   return {
@@ -44,6 +46,8 @@ function buildCandidateInput(
     projectUnit,
     execution,
     baseline,
+    ...(approvedDeleteFingerprints !== undefined ? { approvedDeleteFingerprints } : {}),
+    ...(requiredDeleteApprovalPaths !== undefined ? { requiredDeleteApprovalPaths } : {}),
     ...(languageDependencyContext !== undefined ? { languageDependencyContext } : {}),
     ...(input.requireFullToolchain !== undefined
       ? { requireFullToolchain: input.requireFullToolchain }
@@ -119,6 +123,8 @@ async function executeCandidateAndFinalize(params: {
   readonly projectUnit: ProjectUnitDescriptor;
   readonly execution: PreparedChangeExecution;
   readonly approvals: readonly ApprovalVerificationSummary[];
+  readonly approvedDeleteFingerprints?: Readonly<Record<import("../../shared/workspacePath.js").WorkspacePath, string>>;
+  readonly requiredDeleteApprovalPaths?: readonly import("../../shared/workspacePath.js").WorkspacePath[];
   readonly baseline: BaselineEvidence;
   readonly baseLimitations: readonly string[];
   readonly languageDependencyContext?: WorktreeDependencyContextSummary;
@@ -136,6 +142,8 @@ async function executeCandidateAndFinalize(params: {
     params.projectUnit,
     execution,
     params.baseline,
+    params.approvedDeleteFingerprints,
+    params.requiredDeleteApprovalPaths,
     params.languageDependencyContext,
   );
 
@@ -221,6 +229,12 @@ async function beginAndRunTransaction(
     projectUnit: preflight.projectUnit,
     execution: preflight.execution,
     approvals: preflight.approvals,
+    ...(preflight.approvedDeleteFingerprints !== undefined
+      ? { approvedDeleteFingerprints: preflight.approvedDeleteFingerprints }
+      : {}),
+    ...(preflight.requiredDeleteApprovalPaths !== undefined
+      ? { requiredDeleteApprovalPaths: preflight.requiredDeleteApprovalPaths }
+      : {}),
     baseline,
     baseLimitations: preflight.limitations,
     ...(languageDependencyContext !== undefined ? { languageDependencyContext } : {}),
@@ -256,6 +270,9 @@ export async function executeSafeRefactorStep(
       workspace: preflight.workspace,
       step: preflight.step,
       approvals: preflight.approvals,
+      ...(preflight.approvalRequest !== undefined
+        ? { approvalRequest: preflight.approvalRequest }
+        : {}),
       failure: preflight.failure,
       limitations: preflight.limitations,
     });

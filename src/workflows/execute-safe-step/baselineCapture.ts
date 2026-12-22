@@ -16,11 +16,18 @@ import type {
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
-import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
+import type {
+  ApprovalVerificationSummary,
+  CleanupDiagnostic,
+  HumanApprovalRequest,
+} from "../evidence/index.js";
 import { selectTypecheckSource } from "../shared/typecheckSourceSelector.js";
 import type { SelectedTypecheckSource, TypecheckEnginePreference } from "../shared/typecheckSourceSelector.js";
-import { verifyBlockingUnknownApprovals } from "./approvalVerifier.js";
 import type { ApprovalTargetStep } from "./approvalVerifier.js";
+import {
+  evaluateSessionApprovals,
+  extractDeleteApprovalFields,
+} from "./sessionApprovalCheck.js";
 import { prepareAndCollectBaselineExternalChecks } from "./externalChecksCollector.js";
 import type { ExternalChecksBaselinePlan } from "./externalChecksCollector.js";
 import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
@@ -39,6 +46,7 @@ export interface BaselineEvidence {
 export interface MainWorkspaceInspectionInput {
   readonly targetPath: string;
   readonly projectUnit: ProjectUnitDescriptor;
+  readonly workspaceRevision?: string;
   readonly step: ApprovalTargetStep;
   readonly approvals: readonly UnknownApprovalRecord[];
   readonly dryRun: boolean;
@@ -56,6 +64,8 @@ export type MainWorkspaceInspectionResult =
   | {
       readonly ok: true;
       readonly approvals: readonly ApprovalVerificationSummary[];
+      readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
+      readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
       readonly limitations: readonly string[];
       readonly baseline: BaselineEvidence | null;
     }
@@ -63,6 +73,7 @@ export type MainWorkspaceInspectionResult =
       readonly ok: false;
       readonly failureKind: "blocked" | "failed";
       readonly approvals: readonly ApprovalVerificationSummary[];
+      readonly approvalRequest?: HumanApprovalRequest;
       readonly limitations: readonly string[];
       readonly failure: SafeRefactorFailureDetail;
     };
@@ -265,36 +276,46 @@ async function runSessionInspection(
   session: SafeRefactorAnalysisSessionPort,
   input: MainWorkspaceInspectionInput,
 ): Promise<MainWorkspaceInspectionResult> {
-  const unknownResult = await session.scanUnknowns();
-  if (!unknownResult.ok) {
+  const evaluated = await evaluateSessionApprovals({
+    session,
+    projectUnit: input.projectUnit,
+    step: input.step,
+    approvals: input.approvals,
+    ...(input.workspaceRevision !== undefined ? { workspaceRevision: input.workspaceRevision } : {}),
+    ...(input.publicApiEntryFiles !== undefined
+      ? { publicApiEntryFiles: input.publicApiEntryFiles }
+      : {}),
+    ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
+  });
+  if (!evaluated.ok) {
     return {
       ok: false,
       failureKind: "failed",
       approvals: [],
       limitations: [],
-      failure: { code: unknownResult.error.code, message: unknownResult.error.message },
+      failure: { code: evaluated.error.code, message: evaluated.error.message },
     };
   }
-  const unknownReport = unknownResult.value;
-  const approvalCheck = verifyBlockingUnknownApprovals({
-    step: input.step,
-    unknowns: unknownReport.items,
-    approvals: input.approvals,
-  });
+  const { approvalCheck, limitations } = evaluated;
   if (!approvalCheck.approved && approvalCheck.failure !== null) {
     return {
       ok: false,
       failureKind: "blocked",
       approvals: approvalCheck.evaluations,
-      limitations: unknownReport.limitations,
+      ...(approvalCheck.approvalRequest !== undefined
+        ? { approvalRequest: approvalCheck.approvalRequest }
+        : {}),
+      limitations,
       failure: approvalCheck.failure,
     };
   }
+  const deleteApprovalFields = extractDeleteApprovalFields(approvalCheck);
   if (input.dryRun) {
     return {
       ok: true,
       approvals: approvalCheck.evaluations,
-      limitations: unknownReport.limitations,
+      ...deleteApprovalFields,
+      limitations,
       baseline: null,
     };
   }
@@ -304,14 +325,15 @@ async function runSessionInspection(
       ok: false,
       failureKind: baselineResult.blocked ? "blocked" : "failed",
       approvals: approvalCheck.evaluations,
-      limitations: unknownReport.limitations,
+      limitations,
       failure: baselineResult.failure,
     };
   }
   return {
     ok: true,
     approvals: approvalCheck.evaluations,
-    limitations: unknownReport.limitations,
+    ...deleteApprovalFields,
+    limitations,
     baseline: baselineResult.baseline,
   };
 }

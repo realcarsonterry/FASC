@@ -116,12 +116,17 @@ function buildPreparedPatchStep(
     : plan.limitations;
   const tsconfigPath = plan.tsconfigPath ?? projectUnit.configFiles[0];
 
+  const deletedFiles = plan.operations
+    .filter((op) => op.kind === "delete")
+    .map((op) => op.path);
+
   return {
     operationKind: "verifiedPatch",
     projectId: projectUnit.projectId,
     ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     planFingerprint: plan.planFingerprint,
     affectedFiles: plan.touchedFiles,
+    ...(deletedFiles.length > 0 ? { deletedFiles } : {}),
     expectedFileFingerprints: plan.expectedFileFingerprints,
     defaultCommitMessage: `${prefix}: apply verifiedPatch (${plan.intent}) across ${String(plan.touchedFiles.length)} file(s)`,
     evidenceTarget: {
@@ -187,12 +192,18 @@ export function prepareVerifiedPatchExecution(
   const immutableOperations = transform.operations;
   return ok({
     step: buildPreparedPatchStep(plan, projectUnit, input.verificationPolicy),
-    async applyInWorktree(worktreeRoot: string) {
+    async applyInWorktree(worktreeRoot: string, options) {
       const applied = await applyPort({
         workspaceRoot: worktreeRoot,
         plan,
         operations: immutableOperations,
         syntaxSupport,
+        ...(options?.approvedDeleteFingerprints !== undefined
+          ? { approvedDeleteFingerprints: options.approvedDeleteFingerprints }
+          : {}),
+        ...(options?.requiredDeleteApprovalPaths !== undefined
+          ? { requiredDeleteApprovalPaths: options.requiredDeleteApprovalPaths }
+          : {}),
       });
       if (!applied.ok) {
         return err({ code: applied.error.code, message: applied.error.message });

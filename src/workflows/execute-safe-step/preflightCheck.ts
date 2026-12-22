@@ -1,7 +1,11 @@
 import type { ProjectUnitDescriptor } from "../../languages/contracts/public.js";
 import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
-import type { ApprovalVerificationSummary, CleanupDiagnostic } from "../evidence/index.js";
+import type {
+  ApprovalVerificationSummary,
+  CleanupDiagnostic,
+  HumanApprovalRequest,
+} from "../evidence/index.js";
 import { resolveProjectUnit } from "../shared/projectUnitResolver.js";
 import {
   evaluateWorkspaceWriteBlockers,
@@ -29,6 +33,8 @@ export type PreflightResult =
       readonly projectUnit: ProjectUnitDescriptor;
       readonly execution: PreparedChangeExecution;
       readonly approvals: readonly ApprovalVerificationSummary[];
+      readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
+      readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
       readonly limitations: readonly string[];
       readonly baseline: BaselineEvidence | null;
     }
@@ -38,6 +44,7 @@ export type PreflightResult =
       readonly workspace: WorkspaceDescriptor | null;
       readonly step: PreparedChangeStep | null;
       readonly approvals: readonly ApprovalVerificationSummary[];
+      readonly approvalRequest?: HumanApprovalRequest;
       readonly limitations: readonly string[];
       readonly failure: SafeRefactorFailureDetail;
     };
@@ -180,6 +187,7 @@ function resolvePublicApiRequired(
 async function runMainWorkspaceInspection(
   ports: ExecuteSafeRefactorPorts,
   input: ExecuteSafeRefactorStepInput,
+  workspaceRevision: string,
   projectUnit: ProjectUnitDescriptor,
   step: PreparedChangeStep,
   allowApplicationAlternativeVerification: boolean,
@@ -190,6 +198,7 @@ async function runMainWorkspaceInspection(
     {
       targetPath: input.targetPath,
       projectUnit,
+      workspaceRevision,
       step,
       approvals: input.approvals ?? [],
       dryRun: input.dryRun === true,
@@ -229,6 +238,43 @@ async function checkDependencyStrategyPreflight(
   return {
     code: depCheck.errorCode as SafeRefactorFailureDetail["code"],
     message: depCheck.errorMessage ?? "Worktree dependency strategy preflight failed.",
+  };
+}
+
+function assembleInspectionPreflightResult(
+  validated: Extract<WorkspaceValidationOutcome, { readonly ok: true }>,
+  execution: PreparedChangeExecution,
+  inspection: Awaited<ReturnType<typeof inspectMainWorkspaceInSingleSession>>,
+): PreflightResult {
+  const mergedLimitations = [...new Set([...validated.contractLimitations, ...inspection.limitations])];
+  if (!inspection.ok) {
+    return {
+      ok: false,
+      failureKind: inspection.failureKind,
+      workspace: validated.workspace,
+      step: execution.step,
+      approvals: inspection.approvals,
+      ...(inspection.approvalRequest !== undefined
+        ? { approvalRequest: inspection.approvalRequest }
+        : {}),
+      limitations: mergedLimitations,
+      failure: inspection.failure,
+    };
+  }
+  return {
+    ok: true,
+    workspace: validated.workspace,
+    projectUnit: validated.projectUnit,
+    execution,
+    approvals: inspection.approvals,
+    ...(inspection.approvedDeleteFingerprints !== undefined
+      ? { approvedDeleteFingerprints: inspection.approvedDeleteFingerprints }
+      : {}),
+    ...(inspection.requiredDeleteApprovalPaths !== undefined
+      ? { requiredDeleteApprovalPaths: inspection.requiredDeleteApprovalPaths }
+      : {}),
+    limitations: mergedLimitations,
+    baseline: inspection.baseline,
   };
 }
 
@@ -277,31 +323,11 @@ export async function runPreflightCheck(
   const inspection = await runMainWorkspaceInspection(
     ports,
     input,
+    validated.workspace.revision.value,
     validated.projectUnit,
     prepared.value.step,
     appAltCheck.allowed,
     cleanupDiagnostics,
   );
-  const mergedLimitations = [...new Set([...validated.contractLimitations, ...inspection.limitations])];
-  if (!inspection.ok) {
-    return {
-      ok: false,
-      failureKind: inspection.failureKind,
-      workspace: validated.workspace,
-      step: prepared.value.step,
-      approvals: inspection.approvals,
-      limitations: mergedLimitations,
-      failure: inspection.failure,
-    };
-  }
-
-  return {
-    ok: true,
-    workspace: validated.workspace,
-    projectUnit: validated.projectUnit,
-    execution: prepared.value,
-    approvals: inspection.approvals,
-    limitations: mergedLimitations,
-    baseline: inspection.baseline,
-  };
+  return assembleInspectionPreflightResult(validated, prepared.value, inspection);
 }

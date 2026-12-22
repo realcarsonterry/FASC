@@ -18,6 +18,7 @@ import type {
   AnalysisError,
   ArchitectureFitnessSnapshot,
   CapturePublicApiInput,
+  DependencyGraphReport,
   PublicApiSnapshot,
   TypeDiagnosticsReport,
   UnknownScanReport,
@@ -103,6 +104,7 @@ export interface PreparedChangeStep {
   readonly projectConfigPath?: WorkspacePath;
   readonly planFingerprint: string;
   readonly affectedFiles: readonly WorkspacePath[];
+  readonly deletedFiles?: readonly WorkspacePath[];
   readonly expectedFileFingerprints: Readonly<Record<WorkspacePath, string | null>>;
   readonly defaultCommitMessage: string;
   readonly evidenceTarget: EvidenceTargetSummary;
@@ -122,6 +124,8 @@ export interface AppliedChangeResult {
 
 export interface ApplyInWorktreeOptions {
   readonly readonlyDependencyLookupRoots?: readonly string[];
+  readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
+  readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
 }
 
 export interface PreparedChangeExecution {
@@ -144,6 +148,7 @@ export interface RefactoringChangeAdapter {
 
 export interface SafeRefactorAnalysisSessionPort {
   readonly supportsBuiltinTypeDiagnostics?: boolean;
+  analyzeDependencyGraph?(): Promise<Result<DependencyGraphReport, AnalysisError>>;
   scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
   capturePublicApi(input?: CapturePublicApiInput): Promise<Result<PublicApiSnapshot, AnalysisError>>;
   collectTypeDiagnostics(): Promise<Result<TypeDiagnosticsReport, AnalysisError>>;

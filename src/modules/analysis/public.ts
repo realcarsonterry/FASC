@@ -148,4 +148,12 @@ export type {
   ExternalEvidenceSeverity,
   ExternalFindingsSummary,
 } from "./domain/externalEvidenceTypes.js";
+export { assessFileDeletionRisks } from "./domain/deletionRiskProfile.js";
+export type {
+  AssessFileDeletionRisksInput,
+  FileDeletionRiskCode,
+  FileDeletionRiskItem,
+  FileDeletionRiskProfile,
+  FileEntryRole,
+} from "./domain/deletionRiskProfile.js";
 export { ANALYSIS_LIMITATIONS } from "./domain/unknowns.js";

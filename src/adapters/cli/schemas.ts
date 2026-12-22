@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createWorkspacePath } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { deleteApprovalScopeStrictSchema } from "../contracts/public.js";
 
 const workspacePathSchema = z
   .string()
@@ -118,6 +119,7 @@ export const unknownApprovalRecordSchema = z.object({
     moveApprovalScopeSchema,
     renameApprovalScopeSchema,
     verifiedPatchApprovalScopeSchema,
+    deleteApprovalScopeStrictSchema,
   ]),
   approvedBy: z.string().trim().min(1, "Approval approvedBy must be non-empty."),
   reason: z.string().trim().min(1, "Approval reason must be non-empty."),

@@ -207,9 +207,18 @@ export async function runCandidateInWorktree(
   }
 
   const lookupRoots = input.transaction.dependencyContext.readonlyDependencyLookupRoots;
+  const applyOptions = {
+    ...(lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : {}),
+    ...(input.approvedDeleteFingerprints !== undefined
+      ? { approvedDeleteFingerprints: input.approvedDeleteFingerprints }
+      : {}),
+    ...(input.requiredDeleteApprovalPaths !== undefined
+      ? { requiredDeleteApprovalPaths: input.requiredDeleteApprovalPaths }
+      : {}),
+  };
   const applyResult = await input.execution.applyInWorktree(
     input.transaction.worktreePath,
-    lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : undefined,
+    Object.keys(applyOptions).length > 0 ? applyOptions : undefined,
   );
   if (!applyResult.ok) {
     return { ok: false, rawReceipt: null, evidenceReceipt: null, failure: applyResult.error };

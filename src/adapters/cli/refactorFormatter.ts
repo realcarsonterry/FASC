@@ -16,12 +16,23 @@ function appendGateLines(outcome: SafeRefactorOutcome, lines: string[]): void {
 }
 
 function appendApprovalLines(outcome: SafeRefactorOutcome, lines: string[]): void {
-  if (outcome.approvals.length === 0) {
-    return;
+  if (outcome.approvals.length > 0) {
+    lines.push("Approvals Evaluated:");
+    for (const item of outcome.approvals) {
+      lines.push(`  - ${item.unknownId} (${item.file}): [${item.status}] ${item.reason}`);
+    }
   }
-  lines.push("Approvals Evaluated:");
-  for (const item of outcome.approvals) {
-    lines.push(`  - ${item.unknownId} (${item.file}): [${item.status}] ${item.reason}`);
+  if (outcome.status === "blocked" && outcome.approvalRequest !== undefined) {
+    lines.push(`Approval Request (autoApproved=false): ${outcome.approvalRequest.summary}`);
+    for (const req of outcome.approvalRequest.items) {
+      const b = req.binding;
+      lines.push(
+        `  - ${b.operation} ${b.file} | project=${b.projectId} | revision=${b.revision} | fingerprint=${b.contentFingerprint ?? "unavailable"} | entryRole=${req.entryRole} | consumers=${String(req.consumers.length)} | risks=[${b.riskReasons.join(", ")}]`,
+      );
+      for (const riskSummary of req.riskSummaries) {
+        lines.push(`      * ${riskSummary}`);
+      }
+    }
   }
 }
 

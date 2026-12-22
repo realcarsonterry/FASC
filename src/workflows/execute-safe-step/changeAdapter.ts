@@ -57,7 +57,7 @@ function buildExpectedFingerprints(
 }
 
 function matchesPlanScope(plan: TransformPlan, scope: UnknownApprovalScope): boolean {
-  if (scope.operation === "verifiedPatch") return false;
+  if (scope.operation === "verifiedPatch" || scope.operation === "delete") return false;
   if (
     scope.operation !== plan.operation ||
     scope.symbolId !== plan.symbolId ||

@@ -4,6 +4,7 @@ import type { WorkspaceDescriptor } from "../../modules/workspace/public.js";
 import type {
   ApprovalVerificationSummary,
   EvidenceReceiptSummary,
+  HumanApprovalRequest,
   RefactorEvidenceRecord,
 } from "../evidence/index.js";
 import type { PreparedChangeStep, SafeRefactorReceiptPayload } from "./changeAdapter.js";
@@ -38,6 +39,7 @@ interface PreflightFailureOutcomeParams {
   readonly workspace: WorkspaceDescriptor | null;
   readonly step: PreparedChangeStep | null;
   readonly approvals: readonly ApprovalVerificationSummary[];
+  readonly approvalRequest?: HumanApprovalRequest;
   readonly failure: SafeRefactorFailureDetail;
   readonly limitations: readonly string[];
 }
@@ -179,6 +181,7 @@ export async function assembleBlockedOutcome(
     status: "blocked",
     plan: params.step !== null ? params.step.rawPlan : null,
     reason: buildSanitizedFailure(saved, params.failure),
+    ...(saved.approvalRequest !== undefined ? { approvalRequest: saved.approvalRequest } : {}),
   };
 }
 

@@ -39,6 +39,8 @@ export interface RunCandidateInput {
   readonly projectUnit: ProjectUnitDescriptor;
   readonly execution: PreparedChangeExecution;
   readonly baseline: BaselineEvidence;
+  readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
+  readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
   readonly languageDependencyContext?: WorktreeDependencyContextSummary;
   readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;

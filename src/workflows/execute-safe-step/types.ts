@@ -37,6 +37,7 @@ import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
   ApprovalVerificationSummary,
   CleanupDiagnostic,
+  HumanApprovalRequest,
 } from "../evidence/index.js";
 import type { ProjectUnitResolutionErrorCode } from "../shared/projectUnitResolver.js";
 
@@ -78,6 +79,13 @@ export type UnknownApprovalScope =
       readonly operation: "verifiedPatch";
       readonly planFingerprint?: string;
       readonly touchedFiles?: readonly WorkspacePath[];
+    }
+  | {
+      readonly operation: "delete";
+      readonly projectId: string;
+      readonly revision: string;
+      readonly file: WorkspacePath;
+      readonly riskReasons: readonly string[];
     };
 
 export interface UnknownApprovalRecord {
@@ -127,6 +135,7 @@ export type WorkflowSpecificRefactorErrorCode =
   | "WORKTREE_DEPENDENCY_INSTALL_FAILED"
   | "LOCK_BEHAVIOR_REQUIRES_TEST_SCRIPT"
   | "REVISION_MISMATCH"
+  | "HUMAN_APPROVAL_REQUIRED"
   | "BLOCKING_UNKNOWN_REQUIRES_APPROVAL"
   | "APPROVAL_FINGERPRINT_MISMATCH"
   | "APPROVAL_SCOPE_MISMATCH"
@@ -210,6 +219,7 @@ export interface SafeRefactorBlockedOutcome extends SafeRefactorOutcomeBase {
   readonly status: "blocked";
   readonly plan: SafeRefactorPlanPayload | null;
   readonly reason: SafeRefactorFailureDetail;
+  readonly approvalRequest?: HumanApprovalRequest;
 }
 
 export interface SafeRefactorFailedOutcome extends SafeRefactorOutcomeBase {
