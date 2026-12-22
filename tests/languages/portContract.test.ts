@@ -66,6 +66,7 @@ const FROZEN_PORT_ERROR_CODES = [
   "DEPENDENCY_RESOLUTION_FAILED",
   "TRANSFORM_UNSUPPORTED",
   "TRANSFORM_FAILED",
+  "CAPABILITY_UNSUPPORTED",
 ] as const satisfies readonly LanguagePortErrorCode[];
 
 type UncoveredPortErrorCode = Exclude<LanguagePortErrorCode, (typeof FROZEN_PORT_ERROR_CODES)[number]>;
@@ -210,9 +211,9 @@ describe("language port contract (frozen capability, error-code, and snapshot su
     expect([...TYPECHECK_SOURCES]).toEqual(["builtin_session", "external_toolchain", "none"]);
   });
 
-  it("freezes the 13 language port error codes at compile time", () => {
+  it("freezes the 14 language port error codes at compile time", () => {
     expect(portErrorCodesAreExhaustive).toBe(true);
-    expect(FROZEN_PORT_ERROR_CODES).toHaveLength(13);
+    expect(FROZEN_PORT_ERROR_CODES).toHaveLength(14);
   });
 
   it("keeps every language matrix complete and internally consistent", () => {

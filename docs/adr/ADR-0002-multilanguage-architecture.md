@@ -879,3 +879,12 @@ export function resolveEffectiveVerificationPolicy(
 |---|---|---|
 | **P6 / M21** | 落地多 `ProjectUnit` 混合仓契约（`AMBIGUOUS_PROJECT_UNIT` fail-closed、`--project-unit` / MCP 参数、双路径跨项目隔离）+ 3 项语言无关项目理解增强：① 全仓 `StackInventory`（区分 `full_control_plane` vs `inventory_only`）；② `platform/git-cli` 有界只读 Churn/Co-change 演化加权排序；③ 目录/模块级依赖矩阵与结构化技术债体检摘要。 | TS+Python 混合仓夹具 E2E 通过（未指定单元必报 `AMBIGUOUS_PROJECT_UNIT`，指定单元精准隔离操作且子进程 `cwd` 指向子项目根）；非 Git 仓演化查询诚实降级无报错。 |
 | **P7 / M22** | 新建 `src/languages/go/`（`tree-sitter-go` + `go.mod`、`graphGranularity: "package"`、`Owner.method` 接收者符号、导出 API 快照、`go vet` / `go test` L2 验证）+ 分层只读缓存（按 `(workspaceId, projectUnitId, revisionFingerprint, scope)` 隔离与单项目精准失效）。 | Go 夹具包级循环检测、切片、`verifiedPatch` 与 L2 验证 E2E 通过；跨语言缓存无串扰且写后精准失效；全仓 `npm run check` 与 `npm run test:coverage` 全绿。 |
+
+---
+
+## 11. 增补决策（M32 / 切片 32.3）：受限 JavaScript 只读依赖图能力边界
+
+1. **诚实能力范围**：新增 `LanguageId = "javascript"`，仅提供 Tier 0 静态只读依赖图能力（`.js` / `.mjs` / `.cjs`；ESM `import`/`export ... from`、静态字面量动态 `import()` 与未被局部词法作用域遮蔽的 CommonJS 字面量 `require()`），**严禁宣称完整 JS 控制平面**。
+2. **12 项能力矩阵与 `SupportLevel`**：保留现有 12 项能力矩阵，仅 `dependency_graph` 声明为 `"partial"`（`executionTier: "tier0_static"`），其余 11 项（`symbols_and_references`、`refactor_slice`、`verified_patch`、`native_move_symbol`、`native_rename_symbol`、`gate_typecheck`、`gate_public_api`、`gate_architecture_fitness`、`gate_project_tests`、`gate_external_checks`、`dead_code_analysis`）一律声明为 `"unsupported"`，`typecheckSource: "none"`。`StackInventory` 的 `SupportLevel` 增补 `"readonly_graph"`，不得把 JS 标记为 `"full_control_plane"`。
+3. **承载位置与依赖封口**：为严格保持 `no-ts-morph-outside-ts-language` 与语言包零互导规则，受限 JS 工厂驻留于 `src/languages/typescript/` 内部（复用 TS 编译器只读语法解析器 `ts.createSourceFile`，不创建类型检查器），经 `src/languages/typescript/public.ts` 导出独立 `createJavaScriptLanguageAdapter()` 并由 `src/composition/createLanguageAdapters.ts` 注册为独立 `javascript` 适配器。
+4. **未实现端口与混合仓去重**：所有未实现的分析/符号/切片/API/类型检查/写入/变换入口一律显式返回 `CAPABILITY_UNSUPPORTED`，禁止靠返回空图或忽略文件冒充成功；混合 TS/JS 仓库聚合时按规范 `WorkspacePath` 去重（优先保留完整 TS 控制平面文件度量，避免 `allowJs: true` 双计）。

@@ -307,6 +307,12 @@ flowchart LR
   - `src/adapters/contracts/graphViewArgs.ts` 为 CLI 与 MCP 的 `view` / `unknownsLimit` 共享真相源（MCP 保持 16 工具不变）。
 - **持久化与 MCP 缓存一致性（32.6）**：`ANALYSIS_SNAPSHOT_ANALYZER_VERSION` 升至 `"2.2.0"` 以使旧缓存自动失效；`CachedProjectAnalysisSnapshot` 增量存储 `rawFacts`，各视图与 unknowns 展示投影均在缓存命中**之后**派生，避免写入截断数据或跨视图串读；MCP `readCache` 作用域经 `buildCanonicalCacheScope` 显式纳入 `view`/`unknownsLimit`/`onlyBlocking` 与 `analysisContextFingerprintDigest`。
 
+### 3.10 受限 JavaScript 只读依赖图能力与混合仓去重（M32 任务 11 / 切片 32.3、32.6 JS，D-12）
+
+- **编译器封口与独立装配**：受限 JS 工厂（`detector/jsProjectDetector.ts`、`runtime/managedJsProject.ts`、`analysis/{jsModuleResolver,jsDependencyFactExtractor,jsAnalysisSession}.ts`、`verification/jsUnsupportedPorts.ts`）驻留于 `src/languages/typescript/` 内部并保持 `runtime/` 垫底单向分层，经 `src/languages/typescript/public.ts` 导出 `JAVASCRIPT_CAPABILITY_MATRIX` 与 `createJavaScriptLanguageAdapter()`，由 `src/composition/createLanguageAdapters.ts` 注册为独立 `javascript` 适配器；`no-ts-morph-outside-ts-language` 与语言包隔离规则零放宽。
+- **诚实能力矩阵与 `CAPABILITY_UNSUPPORTED` 强拒绝**：12 项能力矩阵中仅 `dependency_graph` 为 `"partial"`（`tier0_static`），其余 11 项全部为 `"unsupported"`（`typecheckSource: "none"`）；`modules/workspace` 将 JS 标为 `SupportLevel = "readonly_graph"`（绝不标为 `"full_control_plane"`）。`modules/analysis/analysisEngine.ts`、`workflows/execute-safe-step/changeAdapter.ts`、`workflows/verify-workspace/verifyWorkspace.ts` 及 JS 各未实现端口均显式返回 `CAPABILITY_UNSUPPORTED`，禁止空图冒充或静默降级。
+- **解析语义与混合仓规范去重**：按 `.mjs`（ESM）、`.cjs`（CommonJS）与最近 `package.json#type` 决定模块模式，支持 ESM `import`/`export ... from`、静态字面量动态 `import()`、CJS 默认扩展名/目录索引/`package.json#main` 与词法作用域感知（局部遮蔽 `require` 不产出边或 `dynamic_require` 告警）；不可解动态表达式与缺失内部目标保留 `Unknown`；`workflows/analyze-workspace/graphDeduplicator.ts` 在混合 TS/JS 聚合时按规范 `WorkspacePath` 去重文件、边、自环与环（避免 `allowJs: true` 重复计数），`factContextFingerprint: "js-graph-1.0"` 纳入持久化与 MCP 缓存身份。
+
 ---
 
 ## 4. 双门禁与排除说明
