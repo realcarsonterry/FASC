@@ -313,6 +313,17 @@ flowchart LR
 - **诚实能力矩阵与 `CAPABILITY_UNSUPPORTED` 强拒绝**：12 项能力矩阵中仅 `dependency_graph` 为 `"partial"`（`tier0_static`），其余 11 项全部为 `"unsupported"`（`typecheckSource: "none"`）；`modules/workspace` 将 JS 标为 `SupportLevel = "readonly_graph"`（绝不标为 `"full_control_plane"`）。`modules/analysis/analysisEngine.ts`、`workflows/execute-safe-step/changeAdapter.ts`、`workflows/verify-workspace/verifyWorkspace.ts` 及 JS 各未实现端口均显式返回 `CAPABILITY_UNSUPPORTED`，禁止空图冒充或静默降级。
 - **解析语义与混合仓规范去重**：按 `.mjs`（ESM）、`.cjs`（CommonJS）与最近 `package.json#type` 决定模块模式，支持 ESM `import`/`export ... from`、静态字面量动态 `import()`、CJS 默认扩展名/目录索引/`package.json#main` 与词法作用域感知（局部遮蔽 `require` 不产出边或 `dynamic_require` 告警）；不可解动态表达式与缺失内部目标保留 `Unknown`；`workflows/analyze-workspace/graphDeduplicator.ts` 在混合 TS/JS 聚合时按规范 `WorkspacePath` 去重文件、边、自环与环（避免 `allowJs: true` 重复计数），`factContextFingerprint: "js-graph-1.0"` 纳入持久化与 MCP 缓存身份。
 
+### 3.11 TypeScript 改写保真、只读切片私有闭包证据与显式闭包/普通类迁移（M33 任务 12 / 切片 31.5、33.1、33.2，D-09 / D-11 / D-17）
+
+- **局部样式与注释归属保真（31.5 / D-17）**：
+  - `src/languages/typescript/transforms/styleAndCommentFidelity.ts` 统一检测并保留源/目标/消费者文件的 UTF-8 BOM、CRLF/LF 换行、单双引号、分号、缩进、尾随换行、文件头与 JSDoc；禁止用全仓格式化掩盖 Diff；对紧贴声明无空行分隔的文件头/指令、归属不明的语句间注释或行尾内联指令一律 fail-closed 拒绝为 `COMMENT_OWNERSHIP_UNCLEAR`。
+  - `src/platform/fs/atomicWrite.ts`（`preserveLineEndings` 与 `computeContentFingerprint`）与 `planExecutionHelpers.ts` 对齐 UTF-8 BOM 规范化指纹并在写回时对 `moveSymbol` 与 `renameSymbol` 均保留原文件 BOM 与行尾。
+- **只读切片私有闭包与风险证据（33.1）**：
+  - `src/modules/analysis/domain/sliceClosureCandidateBuilder.ts`（经 `refactorSliceAdvisor.ts` 与 `modules/analysis/public.ts` 增量导出 `SliceClosureCandidate` / `SliceClosureRiskSignal`）在零文件写入前提下，为 `getRefactorSlice` 报告增量提供 `advice.closureCandidates`（每个导出符号的内部引用者、独占私有依赖闭包、共享私有依赖、模块可变状态依赖、环 ID、预估提取行数、风险信号与精确证据位置）。
+- **显式有界私有闭包与普通类迁移（33.2 / D-09）**：
+  - `src/languages/contracts/transformTypes.ts` 增量扩展 `MoveClosureOptions`、`PlanMoveSymbolInput.{closure?, allowPlainClass?}`、`MoveSymbolPlanPayload.{movedPrivateSymbols?, closure?, allowPlainClass?}` 与错误码 `COMMENT_OWNERSHIP_UNCLEAR` / `SHARED_PRIVATE_DEPENDENCY` / `CLOSURE_LIMIT_EXCEEDED` / `CIRCULAR_INITIALIZATION_BLOCKED`；默认保守行为保持不变（未显式开启时私有依赖仍报 `PRIVATE_DEPENDENCY_BLOCKED`，类仍报 `UNSUPPORTED_SYMBOL_KIND`）。
+  - `src/languages/typescript/transforms/privateClosureAnalyzer.ts` 与 `supportChecker.ts` / `semanticGuards.ts` / `importRewriter.ts` / `consumerImportRewriter.ts` 仅迁移可证明归属唯一、未超 `maxSymbols` 且初始化顺序可保持的私有依赖，共享私有依赖、循环/前向初始化、可变状态、装饰器、抽象类、`static {}` 块及非纯静态字段初始化一律显式拒绝；CLI（`--include-private-closure` / `--closure-max-symbols` / `--allow-plain-class`）与 MCP（`apply_safe_refactor_step.{closure, allowPlainClass}`，保持 16 工具不变）透传至同一工作流事务与回滚防线。
+
 ---
 
 ## 4. 双门禁与排除说明
