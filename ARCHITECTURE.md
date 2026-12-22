@@ -283,6 +283,17 @@ flowchart LR
 - **`application` 模式替代验证证据绑定（29.5）**：
   - `workflows/execute-safe-step/applicationVerificationPolicy.ts` 与 `modules/verification/domain/testTargetPolicy.ts`（`evaluateApplicationAlternativeVerification`）共同强制：独立 `verify` 中 `public_api` 保持 `skipped`（`PUBLIC_API_APPLICATION_MODE`）；写事务中仅在策略允许且显式绑定并授权 `alternativeVerification: "project_tests"` 时才允许进入事务，且仅在 `project_tests` 通过且 `provenance.targetBinding` 为 `"local"` 或 `"verified"` 时才允许提交，同时 `public_api` 门禁自身始终保持 `skipped` + `PUBLIC_API_APPLICATION_MODE` 绝不改成 `passed`；未指定、未授权、目标 `unverified` 或测试失败一律预检阻断或回滚。
 
+### 3.8 有预算行级 Diff 计量与可复核指纹绑定删除审批（M31 任务 09 / 切片 31.3、31.4，D-10 / D-11）
+
+- **有预算行级 Diff 计量（31.3 / D-10）**：
+  - `src/modules/patching/domain/changedLineDiff.ts` 实现纯领域有界行级编辑脚本计量 `measureChangedLines(before, after, budget)`：按 `maxBytes`（默认 2 MiB）、`maxLines`（默认 20,000 行）与 `maxSteps`（默认 2,000,000 步，可选 `maxEditDistance`）约束，先裁剪公共前后缀与无交集行再执行有界 Myers 算法，超预算 fail-closed 返回 `DIFF_BUDGET_EXCEEDED`。
+  - 职责彻底分离：`hunkApplier.ts` 仅负责 hunk 定位、冲突（空/缺失/重复/重叠）与替换，不再计数；`patchComputation.ts` 对 `create` / `delete` / `replace_full` / `edit_hunks` 统一以最终前后文本调用 `measureChangedLines` 并按 `added + removed` 计费（相同修改走 `replace_full` 与 `edit_hunks` 严格同值，禁止按净长度差 `|new - old|` 计费）；`patchPlanner.ts` 汇总单文件与跨文件累计 `changedLines`、`addedLines`/`removedLines` 并继续强制既有默认 600 / 绝对上限 2000 行与文件数策略。
+- **三层解耦的指纹绑定删除审批（31.4 / D-11）**：
+  - **`modules/analysis`**：新增纯领域 `src/modules/analysis/domain/deletionRiskProfile.ts`（经 `modules/analysis/public.ts` 导出 `assessFileDeletionRisks`），输出每个待删文件的 `consumers`、`isZeroIncomingReferences`、`entryRole`（`standard` / `public_entry` / `dynamic_entry` / `config_or_plugin`）、`unknownIds`、`risks`、`riskReasons` 与 `requiresHumanApproval`；TS `tsUnknownScanner.ts` 补充检测动态 `require(nonLiteral)`、`Reflect.*` 与 `new Proxy()`。零入边与 `--allow-delete` 均绝不消除 `eval`/反射/动态入口/配置与插件角色/跨文件不可解析动态导入或图覆盖缺失风险。
+  - **`workflows/execute-safe-step`**：`sessionApprovalCheck.ts`、`deletionApprovalRequest.ts` 与 `approvalVerifier.ts` 对带风险的 `delete` 操作要求 `scope.operation === "delete"` 人工审批，严格校验 **项目（`projectId`）、版本（`revision`）、文件路径（`file`）、当前内容指纹（`sourceFingerprint`/`contentFingerprint`）、操作类型（`"delete"`）与风险原因集（`riskReasons`）** 及非占位审签元数据；缺失审批阻断为 `HUMAN_APPROVAL_REQUIRED` 并随 `SafeRefactorBlockedOutcome.approvalRequest`（`autoApproved: false`）产出包含精确绑定字段、消费者/入口角色、风险摘要与审批模板的可读申请材料，指纹漂移或任一绑定失配即 `APPROVAL_FINGERPRINT_MISMATCH` / `APPROVAL_SCOPE_MISMATCH` 零写入失效。
+  - **`modules/patching`**：零依赖 `modules/analysis`，仅通过 `patchPolicy.ts` `validateApprovedDeleteScope` 与 `ApplyVerifiedPatchInput.{approvedDeleteFingerprints, requiredDeleteApprovalPaths}` 在落盘前再次强制已批准删除范围与 `allowDeleteFiles` / 文件指纹策略。
+  - **入口唯一真相源**：`src/adapters/contracts/approvalArgs.ts`（经 `adapters/contracts/public.ts` 导出）统一定义 `deleteApprovalScopeWireSchema` / `deleteApprovalScopeStrictSchema`，供 CLI `--approve-unknown`（`adapters/cli/{schemas,refactorArgs,refactorFormatter}.ts`）与 MCP `apply_verified_patch.approvedUnknowns`（`adapters/mcp/{schemas/patchSchemas,tools/patchTool}.ts`，保持 16 工具不变）共享。
+
 ---
 
 ## 4. 双门禁与排除说明
