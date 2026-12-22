@@ -71,6 +71,9 @@ export type {
 } from "./apiScopeTypes.js";
 
 export type {
+  GraphView,
+  ImportDetail,
+  ImportForm,
   ProjectTestCommandResolution,
   ProjectTestCommandSpec,
   RawAnalyzedFileFact,
@@ -80,6 +83,7 @@ export type {
   RawExternalImportMode,
   RawFileDependencyFact,
   RawKnownCycleRef,
+  RawPackageDependencyFact,
   RawProjectAnalysisFacts,
   RawReferenceKind,
   RawSliceCycleSymbolEdge,

@@ -162,6 +162,8 @@ function createPythonAnalysisFactsSession(
   };
 }
 
+const PYTHON_FACT_CONTEXT_FINGERPRINT = "py-facts=2.0";
+
 export function createPythonStaticAnalysisProvider(
   runtime: TreeSitterRuntime,
   options?: PythonStaticAnalysisProviderOptions,
@@ -169,6 +171,7 @@ export function createPythonStaticAnalysisProvider(
   return {
     languageId: PYTHON_LANGUAGE_ID,
     executionTier: "tier0_static",
+    factContextFingerprint: PYTHON_FACT_CONTEXT_FINGERPRINT,
     async openSession(
       input: OpenLanguageSessionInput,
     ): Promise<Result<LanguageAnalysisFactsSession, LanguagePortError>> {

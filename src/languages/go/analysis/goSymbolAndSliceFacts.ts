@@ -172,6 +172,28 @@ function collectExternalConsumers(
   };
 }
 
+function findReferencedFilesInPackage(
+  sourceFile: ParsedGoFile,
+  targetPkgFiles: readonly ParsedGoFile[],
+  alias: string | null,
+  isDot: boolean,
+): readonly WorkspacePath[] {
+  const matched = new Set<WorkspacePath>();
+  const aliases = alias !== null ? new Set([alias]) : new Set(targetPkgFiles.map((f) => f.packageName));
+  for (const target of targetPkgFiles) {
+    const exported = new Set(
+      extractGoFileSymbols(target)
+        .filter((sym) => sym.summary.isExported)
+        .map((sym) => sym.shortName),
+    );
+    if (exported.size === 0) continue;
+    if (isDot || collectReferencedExportedNames(sourceFile, aliases, exported).length > 0) {
+      matched.add(target.workspacePath);
+    }
+  }
+  return [...matched].sort(compareWorkspacePaths);
+}
+
 function collectCycleSymbolEdges(
   context: GoProjectContext,
   importsByFile: ReadonlyMap<WorkspacePath, readonly ParsedGoImport[]>,
@@ -186,16 +208,19 @@ function collectCycleSymbolEdges(
     if (file === undefined) continue;
     for (const imp of importsByFile.get(filePath) ?? []) {
       if (imp.resolvedPackageDir === null || imp.resolvedPackageDir === file.packageDir) continue;
-      const rep = context.representativeFileByPackageDir.get(imp.resolvedPackageDir);
-      if (rep === undefined || !memberFiles.has(rep)) continue;
-      const key = `${filePath}\0${rep}`;
-      if (!edges.has(key)) {
-        edges.set(key, {
-          fromFile: filePath,
-          toFile: rep,
-          importedSymbols: [imp.importPath],
-          kind: "runtime",
-        });
+      const pkgFiles = context.filesByPackageDir.get(imp.resolvedPackageDir) ?? [];
+      const referencedTargets = findReferencedFilesInPackage(file, pkgFiles, imp.alias, imp.isDot);
+      for (const targetPath of referencedTargets) {
+        if (!memberFiles.has(targetPath)) continue;
+        const key = `${filePath}\0${targetPath}`;
+        if (!edges.has(key)) {
+          edges.set(key, {
+            fromFile: filePath,
+            toFile: targetPath,
+            importedSymbols: [imp.importPath],
+            kind: "runtime",
+          });
+        }
       }
     }
   }

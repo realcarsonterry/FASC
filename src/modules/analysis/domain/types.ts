@@ -1,11 +1,16 @@
 import type {
+  GraphView,
+  ImportDetail,
+  ImportForm,
   RawDependencyEdgeKind,
   UnifiedSourcePosition,
   UnifiedUnknownCategory,
   UnifiedUnknownSeverity,
 } from "../../../languages/contracts/public.js";
-import type { GraphGranularity } from "../../../shared/languageId.js";
+import type { GraphGranularity, ProjectUnitId } from "../../../shared/languageId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+
+export type { GraphView, ImportDetail, ImportForm };
 
 export const HOTSPOT_SCORE_FORMULA =
   "round2(effectiveLines * 0.1 + fanIn * 3 + fanOut * 2 + (inCycle ? 10 : 0))";
@@ -16,6 +21,32 @@ export interface DependencyEdge {
   readonly from: WorkspacePath;
   readonly to: WorkspacePath;
   readonly kind: DependencyEdgeKind;
+  readonly detail?: ImportDetail;
+  readonly edgeKinds?: readonly DependencyEdgeKind[];
+}
+
+export interface SelfLoopEvidence {
+  readonly file: WorkspacePath;
+  readonly edgeCount: number;
+  readonly runtimeEdgeCount: number;
+  readonly typeOnlyEdgeCount: number;
+  readonly nestedInCycleId?: string;
+}
+
+export interface PackageDependencyEdge {
+  readonly fromPackage: string;
+  readonly toPackage: string;
+  readonly sourceFiles: readonly WorkspacePath[];
+  readonly edgeCount: number;
+  readonly projectId?: ProjectUnitId;
+}
+
+export interface FileToPackageDependencyEdge {
+  readonly sourceFile: WorkspacePath;
+  readonly fromPackage: string;
+  readonly toPackage: string;
+  readonly detail?: ImportDetail;
+  readonly projectId?: ProjectUnitId;
 }
 
 export interface DependencyCycle {
@@ -50,10 +81,15 @@ export interface DependencyGraphSummary {
 
 export interface DependencyGraphReport {
   readonly graphGranularity: GraphGranularity;
+  readonly view?: GraphView;
   readonly hotspotFormula: string;
   readonly summary: DependencyGraphSummary;
   readonly edges: readonly DependencyEdge[];
   readonly cycles: readonly DependencyCycle[];
+  readonly selfLoops?: readonly SelfLoopEvidence[];
+  readonly packageEdges?: readonly PackageDependencyEdge[];
+  readonly fileToPackageEdges?: readonly FileToPackageDependencyEdge[];
+  readonly fileLevelImpactIncomplete?: boolean;
   readonly files: readonly FileMetrics[];
   readonly hotspots: readonly FileMetrics[];
 }
@@ -80,10 +116,29 @@ export interface ResidualUnknown {
   readonly suggestedAction: string;
 }
 
+export interface UnknownAggregateGroup {
+  readonly category: UnknownCategory;
+  readonly directory: string;
+  readonly severity: UnknownSeverity;
+  readonly count: number;
+  readonly sampleIds: readonly string[];
+}
+
+export interface UnknownsProjectionOptions {
+  readonly unknownsLimit?: number;
+  readonly onlyBlocking?: boolean;
+}
+
 export interface UnknownScanSummary {
   readonly total: number;
   readonly bySeverity: Readonly<Record<UnknownSeverity, number>>;
   readonly byCategory: Readonly<Record<UnknownCategory, number>>;
+  readonly totalCount?: number;
+  readonly matchedCount?: number;
+  readonly returnedCount?: number;
+  readonly truncatedCount?: number;
+  readonly byDirectory?: Readonly<Record<string, number>>;
+  readonly groups?: readonly UnknownAggregateGroup[];
 }
 
 export interface UnknownScanReport {

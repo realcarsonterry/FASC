@@ -11,10 +11,29 @@ import type {
 
 export type RawDependencyEdgeKind = "runtime" | "type-only";
 
+export type ImportForm = "static" | "dynamic" | "require" | "re-export";
+
+export type GraphView = "facts" | "files" | "runtime" | "packages";
+
+export interface ImportDetail {
+  readonly form: ImportForm;
+  readonly sideEffectOnly: boolean;
+  readonly relativeDepth?: number;
+  readonly position: UnifiedSourcePosition;
+}
+
 export interface RawFileDependencyFact {
   readonly from: WorkspacePath;
   readonly to: WorkspacePath;
   readonly kind: RawDependencyEdgeKind;
+  readonly detail?: ImportDetail;
+}
+
+export interface RawPackageDependencyFact {
+  readonly fromPackage: string;
+  readonly toPackage: string;
+  readonly sourceFile: WorkspacePath;
+  readonly detail?: ImportDetail;
 }
 
 export interface RawAnalyzedFileFact {
@@ -30,6 +49,7 @@ export interface RawProjectAnalysisFacts {
   readonly graphGranularity: GraphGranularity;
   readonly files: readonly RawAnalyzedFileFact[];
   readonly dependencies: readonly RawFileDependencyFact[];
+  readonly packageDependencies?: readonly RawPackageDependencyFact[];
   readonly unknowns: readonly UnifiedResidualUnknown[];
   readonly escapeHatches: readonly UnifiedEscapeHatchFinding[];
   readonly fileComplexity: readonly UnifiedFileComplexityMetrics[];

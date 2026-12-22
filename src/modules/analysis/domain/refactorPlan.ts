@@ -73,6 +73,45 @@ function indexDiagnosticErrors(
   return counts;
 }
 
+function indexComponentsByDirectory(
+  files: readonly FileMetrics[],
+  componentOfFile: ReadonlyMap<WorkspacePath, string>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const componentsByDir = new Map<string, Set<string>>();
+  for (const file of files) {
+    const comp = componentOfFile.get(file.path);
+    if (comp === undefined) continue;
+    const slash = file.path.lastIndexOf("/");
+    const dir = slash > 0 ? file.path.slice(0, slash) : ".";
+    const set = componentsByDir.get(dir) ?? new Set<string>();
+    set.add(comp);
+    componentsByDir.set(dir, set);
+  }
+  return componentsByDir;
+}
+
+function buildComponentDeps(
+  files: readonly FileMetrics[],
+  edges: readonly DependencyEdge[],
+  componentOfFile: ReadonlyMap<WorkspacePath, string>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const componentDeps = new Map<string, Set<string>>();
+  for (const componentId of componentOfFile.values()) {
+    if (!componentDeps.has(componentId)) componentDeps.set(componentId, new Set<string>());
+  }
+  const componentsByDir = indexComponentsByDirectory(files, componentOfFile);
+  for (const edge of edges) {
+    const fromComp = componentOfFile.get(edge.from);
+    if (fromComp === undefined) continue;
+    const toComp = componentOfFile.get(edge.to);
+    const targets = toComp !== undefined ? [toComp] : [...(componentsByDir.get(edge.to) ?? [])];
+    for (const targetComp of targets) {
+      if (fromComp !== targetComp) componentDeps.get(fromComp)?.add(targetComp);
+    }
+  }
+  return componentDeps;
+}
+
 function computeFileLayers(
   files: readonly FileMetrics[],
   edges: readonly DependencyEdge[],
@@ -80,48 +119,24 @@ function computeFileLayers(
 ): ReadonlyMap<WorkspacePath, number> {
   const componentOfFile = new Map<WorkspacePath, string>();
   for (const cycle of cycles) {
-    for (const member of cycle.files) {
-      componentOfFile.set(member, cycle.id);
-    }
+    for (const member of cycle.files) componentOfFile.set(member, cycle.id);
   }
   for (const file of files) {
-    if (!componentOfFile.has(file.path)) {
-      componentOfFile.set(file.path, `file:${file.path}`);
-    }
+    if (!componentOfFile.has(file.path)) componentOfFile.set(file.path, `file:${file.path}`);
   }
 
-  const componentDeps = new Map<string, Set<string>>();
-  for (const componentId of componentOfFile.values()) {
-    if (!componentDeps.has(componentId)) {
-      componentDeps.set(componentId, new Set<string>());
-    }
-  }
-  for (const edge of edges) {
-    const fromComp = componentOfFile.get(edge.from);
-    const toComp = componentOfFile.get(edge.to);
-    if (fromComp !== undefined && toComp !== undefined && fromComp !== toComp) {
-      componentDeps.get(fromComp)?.add(toComp);
-    }
-  }
-
+  const componentDeps = buildComponentDeps(files, edges, componentOfFile);
   const layerMemo = new Map<string, number>();
   const visiting = new Set<string>();
 
   function resolveLayer(compId: string): number {
     const cached = layerMemo.get(compId);
-    if (cached !== undefined) {
-      return cached;
-    }
-    if (visiting.has(compId)) {
-      return 0;
-    }
+    if (cached !== undefined) return cached;
+    if (visiting.has(compId)) return 0;
     visiting.add(compId);
-    const deps = componentDeps.get(compId);
     let maxDepLayer = -1;
-    if (deps !== undefined) {
-      for (const dep of deps) {
-        maxDepLayer = Math.max(maxDepLayer, resolveLayer(dep));
-      }
+    for (const dep of componentDeps.get(compId) ?? []) {
+      maxDepLayer = Math.max(maxDepLayer, resolveLayer(dep));
     }
     visiting.delete(compId);
     const layer = maxDepLayer + 1;
@@ -131,8 +146,7 @@ function computeFileLayers(
 
   const fileLayers = new Map<WorkspacePath, number>();
   for (const file of files) {
-    const compId = componentOfFile.get(file.path) ?? `file:${file.path}`;
-    fileLayers.set(file.path, resolveLayer(compId));
+    fileLayers.set(file.path, resolveLayer(componentOfFile.get(file.path) ?? `file:${file.path}`));
   }
   return fileLayers;
 }

@@ -3,6 +3,7 @@ import type { SyntaxNode } from "../../../platform/treesitter/index.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
+  ImportForm,
   RawDependencyEdgeKind,
   RawFileDependencyFact,
   UnifiedResidualUnknown,
@@ -23,7 +24,10 @@ export interface ParsedPythonImportRecord {
   readonly importedNames: readonly string[];
   readonly kind: RawDependencyEdgeKind;
   readonly mode: "module_import" | "named" | "wildcard";
+  readonly form: ImportForm;
+  readonly sideEffectOnly: boolean;
   readonly isRelative: boolean;
+  readonly relativeDepth: number;
   readonly position: UnifiedSourcePosition;
 }
 
@@ -72,7 +76,10 @@ function collectImportStatementRecords(
       importedNames: [modName],
       kind,
       mode: "module_import",
+      form: "static",
+      sideEffectOnly: false,
       isRelative: false,
+      relativeDepth: 0,
       position,
     });
   }
@@ -80,6 +87,7 @@ function collectImportStatementRecords(
 
 interface ParsedFromHeader {
   readonly isRelative: boolean;
+  readonly relativeDepth: number;
   readonly rawSpec: string;
   readonly resolvedBaseModule: string | null;
 }
@@ -91,7 +99,7 @@ function parseFromImportHeader(
 ): ParsedFromHeader {
   if (modNode.type !== "relative_import") {
     const rawSpec = modNode.text.trim();
-    return { isRelative: false, rawSpec, resolvedBaseModule: rawSpec };
+    return { isRelative: false, relativeDepth: 0, rawSpec, resolvedBaseModule: rawSpec };
   }
   const prefix = modNode.namedChildren.find((c) => c?.type === "import_prefix");
   const dotted = modNode.namedChildren.find((c) => c?.type === "dotted_name");
@@ -99,6 +107,7 @@ function parseFromImportHeader(
   const tail = dotted?.text.trim() ?? "";
   return {
     isRelative: true,
+    relativeDepth: dots,
     rawSpec: `${".".repeat(dots)}${tail}`,
     resolvedBaseModule: resolveRelativePythonModule(file.workspacePath, index, dots, tail),
   };
@@ -140,7 +149,10 @@ function collectFromImportRecords(
       importedNames: ["*"],
       kind,
       mode: "wildcard",
+      form: "static",
+      sideEffectOnly: false,
       isRelative: header.isRelative,
+      relativeDepth: header.relativeDepth,
       position,
     });
     return;
@@ -153,7 +165,8 @@ function collectFromImportRecords(
       header.resolvedBaseModule !== null
         ? (index.moduleToFile.get(header.resolvedBaseModule) ?? null)
         : null;
-    const targetFile = index.moduleToFile.get(subMod) ?? baseFile;
+    const subFile = index.moduleToFile.get(subMod);
+    const targetFile = subFile ?? (baseFile !== file.workspacePath ? baseFile : null);
     const bucket = targetToNames.get(targetFile) ?? [];
     bucket.push(sym);
     targetToNames.set(targetFile, bucket);
@@ -167,10 +180,80 @@ function collectFromImportRecords(
       importedNames: names,
       kind,
       mode: "named",
+      form: "static",
+      sideEffectOnly: false,
       isRelative: header.isRelative,
+      relativeDepth: header.relativeDepth,
       position,
     });
   }
+}
+
+function extractSimplePythonStringLiteral(node: SyntaxNode | null | undefined): string | null {
+  if (node === null || node === undefined || node.type !== "string") {
+    return null;
+  }
+  const raw = node.text.trim();
+  if (raw.length < 2) return null;
+  const first = raw[0];
+  const last = raw[raw.length - 1];
+  if ((first === "'" && last === "'") || (first === "\"" && last === "\"")) {
+    if (raw.startsWith("'''") || raw.startsWith("\"\"\"")) return null;
+    return raw.slice(1, -1);
+  }
+  return null;
+}
+
+function isDynamicImportCallNode(callNode: SyntaxNode): boolean {
+  const fnNode = callNode.childForFieldName("function");
+  if (fnNode === null) return false;
+  if (fnNode.type === "identifier") {
+    return fnNode.text === "__import__" || fnNode.text === "import_module";
+  }
+  if (fnNode.type === "attribute") {
+    return fnNode.childForFieldName("attribute")?.text === "import_module";
+  }
+  return false;
+}
+
+function collectDynamicImportRecord(
+  file: ParsedPythonFile,
+  callNode: SyntaxNode,
+  index: PythonModuleIndex,
+  out: ParsedPythonImportRecord[],
+): void {
+  if (!isDynamicImportCallNode(callNode)) return;
+  const argsNode = callNode.childForFieldName("arguments");
+  const firstArg = argsNode?.namedChildren[0];
+  const spec = extractSimplePythonStringLiteral(firstArg);
+  if (spec === null || spec.length === 0) return;
+
+  const isRelative = spec.startsWith(".");
+  let dots = 0;
+  while (dots < spec.length && spec[dots] === ".") {
+    dots += 1;
+  }
+  const tail = spec.slice(dots);
+  const resolvedModule = isRelative
+    ? resolveRelativePythonModule(file.workspacePath, index, dots, tail)
+    : spec;
+  const targetFile =
+    resolvedModule !== null ? resolvePythonModuleOrParent(resolvedModule, index) : null;
+  if (targetFile === null) return;
+
+  out.push({
+    fromFile: file.workspacePath,
+    targetFile,
+    moduleSpecifier: spec,
+    importedNames: [spec],
+    kind: isTypeCheckingIfBranch(callNode) ? "type-only" : "runtime",
+    mode: "module_import",
+    form: "dynamic",
+    sideEffectOnly: callNode.parent?.type === "expression_statement",
+    isRelative,
+    relativeDepth: isRelative ? dots : 0,
+    position: toOneBasedPosition(callNode.startPosition),
+  });
 }
 
 function isLikelyInternalUnresolved(
@@ -181,6 +264,15 @@ function isLikelyInternalUnresolved(
   if (record.isRelative) return true;
   const top = record.moduleSpecifier.split(".")[0] ?? "";
   return index.localTopLevelModules.has(top);
+}
+
+function compareRawDependencies(left: RawFileDependencyFact, right: RawFileDependencyFact): number {
+  const byFrom = compareWorkspacePaths(left.from, right.from);
+  if (byFrom !== 0) return byFrom;
+  const byTo = compareWorkspacePaths(left.to, right.to);
+  if (byTo !== 0) return byTo;
+  if (left.kind !== right.kind) return left.kind === "runtime" ? -1 : 1;
+  return (left.detail?.position.line ?? 0) - (right.detail?.position.line ?? 0);
 }
 
 export function extractPythonImportFacts(
@@ -199,20 +291,29 @@ export function extractPythonImportFacts(
         collectFromImportRecords(file, node, index, records);
         return false;
       }
+      if (node.type === "call") {
+        collectDynamicImportRecord(file, node, index, records);
+      }
       return true;
     });
   }
 
-  const edgeMap = new Map<string, RawFileDependencyFact>();
+  const dependencies: RawFileDependencyFact[] = [];
   const unresolvedUnknowns: UnifiedResidualUnknown[] = [];
 
   for (const record of records) {
-    if (record.targetFile !== null && record.targetFile !== record.fromFile) {
-      const key = `${record.fromFile}->${record.targetFile}`;
-      const existing = edgeMap.get(key);
-      if (existing === undefined || (existing.kind === "type-only" && record.kind === "runtime")) {
-        edgeMap.set(key, { from: record.fromFile, to: record.targetFile, kind: record.kind });
-      }
+    if (record.targetFile !== null) {
+      dependencies.push({
+        from: record.fromFile,
+        to: record.targetFile,
+        kind: record.kind,
+        detail: {
+          form: record.form,
+          sideEffectOnly: record.sideEffectOnly,
+          relativeDepth: record.relativeDepth,
+          position: record.position,
+        },
+      });
       continue;
     }
 
@@ -231,10 +332,6 @@ export function extractPythonImportFacts(
     }
   }
 
-  const dependencies = [...edgeMap.values()].sort((left, right) => {
-    const byFrom = compareWorkspacePaths(left.from, right.from);
-    return byFrom !== 0 ? byFrom : compareWorkspacePaths(left.to, right.to);
-  });
-
+  dependencies.sort(compareRawDependencies);
   return { dependencies, records, unresolvedUnknowns };
 }

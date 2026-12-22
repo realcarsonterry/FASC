@@ -4,9 +4,11 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
   ResidualUnknown,
   SourcePosition,
+  UnknownAggregateGroup,
   UnknownCategory,
   UnknownScanReport,
   UnknownSeverity,
+  UnknownsProjectionOptions,
 } from "./types.js";
 
 export interface RawUnknownFinding {
@@ -66,6 +68,17 @@ function compareFindings(left: RawUnknownFinding, right: RawUnknownFinding): num
   const sevCmp = SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity];
   if (sevCmp !== 0) return sevCmp;
   return compareStrings(left.reason, right.reason);
+}
+
+function compareBySeverityPriority(left: ResidualUnknown, right: ResidualUnknown): number {
+  const sevCmp = SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity];
+  if (sevCmp !== 0) return sevCmp;
+  return compareFindings(left, right);
+}
+
+function deriveDirectoryOfFile(filePath: WorkspacePath): string {
+  const slashIdx = filePath.lastIndexOf("/");
+  return slashIdx > 0 ? filePath.slice(0, slashIdx) : ".";
 }
 
 export function normalizeUnifiedUnknown(finding: UnifiedResidualUnknown): ResidualUnknown {
@@ -149,5 +162,100 @@ export function buildUnknownScanReport(
     },
     items,
     limitations: limitations.length > 0 ? limitations : ANALYSIS_LIMITATIONS,
+  };
+}
+
+export function summarizeUnknownsByCategoryAndDirectory(
+  items: readonly ResidualUnknown[],
+): {
+  readonly byDirectory: Readonly<Record<string, number>>;
+  readonly groups: readonly UnknownAggregateGroup[];
+} {
+  const dirCounts = new Map<string, number>();
+  const groupAcc = new Map<
+    string,
+    {
+      readonly category: UnknownCategory;
+      readonly directory: string;
+      readonly severity: UnknownSeverity;
+      count: number;
+      readonly sampleIds: string[];
+    }
+  >();
+
+  for (const item of items) {
+    const directory = deriveDirectoryOfFile(item.file);
+    dirCounts.set(directory, (dirCounts.get(directory) ?? 0) + 1);
+    const key = `${item.severity}\0${item.category}\0${directory}`;
+    const existing = groupAcc.get(key);
+    if (existing !== undefined) {
+      existing.count += 1;
+      if (existing.sampleIds.length < 3) existing.sampleIds.push(item.id);
+    } else {
+      groupAcc.set(key, {
+        category: item.category,
+        directory,
+        severity: item.severity,
+        count: 1,
+        sampleIds: [item.id],
+      });
+    }
+  }
+
+  const byDirectory: Record<string, number> = {};
+  for (const dir of [...dirCounts.keys()].sort(compareStrings)) {
+    byDirectory[dir] = dirCounts.get(dir) ?? 0;
+  }
+
+  const groups: UnknownAggregateGroup[] = [...groupAcc.values()].sort(
+    (left, right) =>
+      SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity] ||
+      right.count - left.count ||
+      compareStrings(left.directory, right.directory) ||
+      compareStrings(left.category, right.category),
+  );
+
+  return { byDirectory, groups };
+}
+
+/**
+ * Output-only projection for unknown display filtering/truncation.
+ * Approval, deletion risk profiling, and fitness gates MUST always read the
+ * full un-truncated UnknownScanReport.
+ */
+export function projectUnknownScanReport(
+  fullReport: UnknownScanReport,
+  options?: UnknownsProjectionOptions,
+): UnknownScanReport {
+  if (
+    options === undefined ||
+    (options.unknownsLimit === undefined && options.onlyBlocking !== true)
+  ) {
+    return fullReport;
+  }
+
+  const matched =
+    options.onlyBlocking === true
+      ? fullReport.items.filter((item) => item.severity === "blocking")
+      : [...fullReport.items];
+  const prioritized = [...matched].sort(compareBySeverityPriority);
+  const returned =
+    options.unknownsLimit !== undefined
+      ? prioritized.slice(0, Math.max(0, options.unknownsLimit))
+      : prioritized;
+  const { byDirectory, groups } = summarizeUnknownsByCategoryAndDirectory(matched);
+
+  return {
+    summary: {
+      ...fullReport.summary,
+      totalCount: fullReport.items.length,
+      matchedCount: matched.length,
+      returnedCount: returned.length,
+      truncatedCount: Math.max(0, matched.length - returned.length),
+      byDirectory,
+      groups,
+    },
+    items: returned,
+    limitations: fullReport.limitations,
   };
 }

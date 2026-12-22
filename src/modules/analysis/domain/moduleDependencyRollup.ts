@@ -144,16 +144,48 @@ function detectModuleCycles(
   });
 }
 
+function resolveTargetModuleId(
+  target: WorkspacePath,
+  fileToModule: ReadonlyMap<WorkspacePath, string>,
+  sortedProjectRoots: readonly ProjectRootPath[],
+  sortedSourceRoots: readonly WorkspacePath[],
+  moduleDepth: number,
+  modulesById: ReadonlyMap<string, ModuleAcc>,
+): string | undefined {
+  const exact = fileToModule.get(target);
+  if (exact !== undefined) return exact;
+  if (modulesById.has(target)) return target;
+  // Package-granularity edges (e.g. Go file -> package dir) carry a directory path as target.
+  const syntheticFile = (target === "." ? "__pkg__.go" : `${target}/__pkg__.go`) as WorkspacePath;
+  const resolved = resolveModuleIdentity(
+    syntheticFile,
+    sortedProjectRoots,
+    sortedSourceRoots,
+    moduleDepth,
+  ).moduleId;
+  return modulesById.has(resolved) ? resolved : undefined;
+}
+
 function aggregateModuleEdges(
   rawEdges: readonly DependencyEdge[],
   fileToModule: ReadonlyMap<WorkspacePath, string>,
   modulesById: ReadonlyMap<string, ModuleAcc>,
+  sortedProjectRoots: readonly ProjectRootPath[],
+  sortedSourceRoots: readonly WorkspacePath[],
+  moduleDepth: number,
 ): { readonly edges: readonly ModuleDependencyEdge[]; readonly internalEdgeCount: number } {
   const edgeMap = new Map<string, EdgeAcc>();
   let internalEdgeCount = 0;
   for (const edge of rawEdges) {
     const fromMod = fileToModule.get(edge.from);
-    const toMod = fileToModule.get(edge.to);
+    const toMod = resolveTargetModuleId(
+      edge.to,
+      fileToModule,
+      sortedProjectRoots,
+      sortedSourceRoots,
+      moduleDepth,
+      modulesById,
+    );
     if (fromMod === undefined || toMod === undefined) continue;
     if (fromMod === toMod) {
       const acc = modulesById.get(fromMod);
@@ -185,10 +217,6 @@ export function computeModuleDependencyMap(input: ComputeModuleDependencyMapInpu
   const modulesById = new Map<string, ModuleAcc>();
   const fileToModule = new Map<WorkspacePath, string>();
   const linesByFile = new Map<WorkspacePath, number>(input.files.map((f) => [f.path, f.effectiveLines]));
-  for (const edge of input.edges) {
-    if (!linesByFile.has(edge.from)) linesByFile.set(edge.from, 0);
-    if (!linesByFile.has(edge.to)) linesByFile.set(edge.to, 0);
-  }
   for (const [filePath, effectiveLines] of linesByFile) {
     const { moduleId, projectRoot } = resolveModuleIdentity(filePath, sortedProjectRoots, sortedSourceRoots, moduleDepth);
     fileToModule.set(filePath, moduleId);
@@ -200,7 +228,14 @@ export function computeModuleDependencyMap(input: ComputeModuleDependencyMapInpu
     acc.fileCount += 1;
     acc.effectiveLines += effectiveLines;
   }
-  const { edges, internalEdgeCount } = aggregateModuleEdges(input.edges, fileToModule, modulesById);
+  const { edges, internalEdgeCount } = aggregateModuleEdges(
+    input.edges,
+    fileToModule,
+    modulesById,
+    sortedProjectRoots,
+    sortedSourceRoots,
+    moduleDepth,
+  );
   const sortedModuleIds = [...modulesById.keys()].sort(compareStrings);
   const cycles = detectModuleCycles(sortedModuleIds, edges);
   const cycleMembers = new Set<string>(cycles.flatMap((c) => c.modules));

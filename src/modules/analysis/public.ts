@@ -92,13 +92,26 @@ export type {
   DependencyGraphReport,
   DependencyGraphSummary,
   FileMetrics,
+  FileToPackageDependencyEdge,
+  GraphView,
+  ImportDetail,
+  ImportForm,
+  PackageDependencyEdge,
   ResidualUnknown,
+  SelfLoopEvidence,
   SourcePosition,
+  UnknownAggregateGroup,
   UnknownCategory,
   UnknownScanReport,
   UnknownScanSummary,
   UnknownSeverity,
+  UnknownsProjectionOptions,
 } from "./domain/types.js";
+export {
+  extractSelfLoopEvidence,
+  projectDependencyGraphView,
+} from "./domain/graphViews.js";
+export type { GraphViewUnavailableError } from "./domain/graphViews.js";
 export { assessArchitecture } from "./domain/architectureAssessment.js";
 export {
   ARCHITECTURE_DEBT_CATEGORIES,
@@ -156,4 +169,8 @@ export type {
   FileDeletionRiskProfile,
   FileEntryRole,
 } from "./domain/deletionRiskProfile.js";
-export { ANALYSIS_LIMITATIONS } from "./domain/unknowns.js";
+export {
+  ANALYSIS_LIMITATIONS,
+  projectUnknownScanReport,
+  summarizeUnknownsByCategoryAndDirectory,
+} from "./domain/unknowns.js";

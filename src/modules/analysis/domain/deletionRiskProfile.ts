@@ -206,6 +206,11 @@ function collectUnknownRisksForFile(
   }
 }
 
+function derivePackageDir(file: WorkspacePath): string {
+  const slash = file.lastIndexOf("/");
+  return slash > 0 ? file.slice(0, slash) : ".";
+}
+
 function buildSingleFileProfile(
   file: WorkspacePath,
   input: AssessFileDeletionRisksInput,
@@ -213,9 +218,13 @@ function buildSingleFileProfile(
   knownEntrySet: ReadonlySet<WorkspacePath>,
   configFileSet: ReadonlySet<WorkspacePath>,
 ): FileDeletionRiskProfile {
+  const isPackageGranularity = input.dependencyGraph?.graphGranularity === "package";
+  const filePkgDir = derivePackageDir(file);
   const incomingEdges =
     input.dependencyGraph !== null
-      ? input.dependencyGraph.edges.filter((edge) => edge.to === file)
+      ? input.dependencyGraph.edges.filter(
+          (edge) => edge.to === file || (isPackageGranularity && (edge.to as string) === filePkgDir),
+        )
       : [];
   const consumers = [...new Set(incomingEdges.map((edge) => edge.from))].sort(compareWorkspacePaths);
   const runtimeConsumerCount = new Set(
@@ -237,14 +246,16 @@ function buildSingleFileProfile(
     risks.push(roleRisk);
   }
 
-  if (input.dependencyGraph === null || !graphFileSet.has(file)) {
+  if (input.dependencyGraph === null || !graphFileSet.has(file) || isPackageGranularity) {
     risks.push({
       code: "graph_coverage_incomplete",
       sourceFile: file,
       summary:
         input.dependencyGraph === null
           ? `Static dependency graph is unavailable; deletion of '${file}' requires conservative human approval.`
-          : `Target file '${file}' is outside static dependency graph coverage; deletion requires conservative human approval.`,
+          : isPackageGranularity
+            ? `Package-granularity dependency graph only captures file -> package imports and lacks exact file-level consumer evidence for '${file}'; file-level impact is incomplete and deletion requires human approval.`
+            : `Target file '${file}' is outside static dependency graph coverage; deletion requires conservative human approval.`,
     });
   }
 

@@ -1,28 +1,21 @@
-import { Node, SyntaxKind, ts } from "ts-morph";
+import { Node } from "ts-morph";
 import type { CallExpression, NewExpression, SourceFile } from "ts-morph";
 import type {
   UnifiedResidualUnknown,
   UnifiedSourcePosition,
-  UnifiedUnknownCategory,
   UnifiedUnknownSeverity,
 } from "../../contracts/public.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { ManagedTsProject } from "../runtime/managedTsProject.js";
 import { scanExplicitAnyPositions } from "./tsEscapeHatchScanner.js";
+import {
+  inspectTsDynamicLoaderCall,
+  inspectTsUnresolvedImports,
+} from "./tsImportUnknownScanner.js";
+import type { DraftTsUnknown } from "./tsImportUnknownScanner.js";
 
 const GLOBAL_RECEIVERS = new Set(["globalThis", "window", "self"]);
-
-interface DraftUnknown {
-  readonly category: UnifiedUnknownCategory;
-  readonly rawCategory: string;
-  readonly severity: UnifiedUnknownSeverity;
-  readonly file: WorkspacePath;
-  readonly position: UnifiedSourcePosition;
-  readonly reason: string;
-  readonly impact: string;
-  readonly suggestedAction: string;
-}
 
 const SEVERITY_ORDER: Readonly<Record<UnifiedUnknownSeverity, number>> = {
   blocking: 0,
@@ -46,13 +39,6 @@ function isGlobalTarget(expression: Node, expectedName: string): boolean {
   return false;
 }
 
-function isStaticStringArg(arg: Node | undefined): boolean {
-  return (
-    arg !== undefined &&
-    (Node.isStringLiteral(arg) || Node.isNoSubstitutionTemplateLiteral(arg))
-  );
-}
-
 function isReflectPropertyAccess(expression: Node): boolean {
   if (!Node.isPropertyAccessExpression(expression)) {
     return false;
@@ -61,59 +47,14 @@ function isReflectPropertyAccess(expression: Node): boolean {
   return Node.isIdentifier(receiver) && receiver.getText() === "Reflect";
 }
 
-function inspectDynamicLoaderCall(
-  file: WorkspacePath,
-  sourceFile: SourceFile,
-  callExpr: CallExpression,
-  findings: DraftUnknown[],
-): boolean {
-  const expression = callExpr.getExpression();
-  if (expression.getKind() === SyntaxKind.ImportKeyword) {
-    if (!isStaticStringArg(callExpr.getArguments()[0])) {
-      findings.push({
-        category: "dynamic_import",
-        rawCategory: "dynamic_import",
-        severity: "blocking",
-        file,
-        position: getPosition(sourceFile, callExpr),
-        reason: "Dynamic import() uses a non-literal specifier expression.",
-        impact:
-          "Static dependency graph and automated import rewrites cannot guarantee coverage of runtime-resolved targets.",
-        suggestedAction:
-          "Replace dynamic specifier with a static allowlist map or verify callers manually before moving files.",
-      });
-    }
-    return true;
-  }
-
-  if (Node.isIdentifier(expression) && expression.getText() === "require") {
-    if (!isStaticStringArg(callExpr.getArguments()[0])) {
-      findings.push({
-        category: "dynamic_import",
-        rawCategory: "dynamic_require",
-        severity: "blocking",
-        file,
-        position: getPosition(sourceFile, callExpr),
-        reason: "Dynamic require() uses a non-literal module specifier expression.",
-        impact:
-          "Static dependency graph cannot determine runtime-loaded targets for non-literal require().",
-        suggestedAction:
-          "Replace dynamic require() with static imports or obtain explicit human review before deleting/moving files.",
-      });
-    }
-    return true;
-  }
-
-  return false;
-}
-
 function inspectCallExpression(
   file: WorkspacePath,
   sourceFile: SourceFile,
   callExpr: CallExpression,
-  findings: DraftUnknown[],
+  findings: DraftTsUnknown[],
+  managedProject?: ManagedTsProject,
 ): void {
-  if (inspectDynamicLoaderCall(file, sourceFile, callExpr, findings)) {
+  if (inspectTsDynamicLoaderCall(file, sourceFile, callExpr, findings, managedProject)) {
     return;
   }
 
@@ -170,7 +111,7 @@ function inspectNewExpression(
   file: WorkspacePath,
   sourceFile: SourceFile,
   newExpr: NewExpression,
-  findings: DraftUnknown[],
+  findings: DraftTsUnknown[],
 ): void {
   const expr = newExpr.getExpression();
   if (isGlobalTarget(expr, "Proxy")) {
@@ -205,74 +146,13 @@ function inspectNewExpression(
   });
 }
 
-function isResolvedExternalLibrary(sourceFile: SourceFile, specifier: string): boolean {
-  if (specifier.startsWith(".") || specifier.startsWith("/")) {
-    return false;
-  }
-  const resolved = ts.resolveModuleName(
-    specifier,
-    sourceFile.getFilePath(),
-    sourceFile.getProject().getCompilerOptions(),
-    ts.sys,
-  );
-  return resolved.resolvedModule?.isExternalLibraryImport === true;
-}
-
-function inspectUnresolvedImports(
-  file: WorkspacePath,
-  sourceFile: SourceFile,
-  findings: DraftUnknown[],
-): void {
-  for (const declaration of sourceFile.getImportDeclarations()) {
-    const specifier = declaration.getModuleSpecifierValue();
-    if (
-      !specifier.startsWith("node:") &&
-      declaration.getModuleSpecifierSourceFile() === undefined &&
-      !isResolvedExternalLibrary(sourceFile, specifier)
-    ) {
-      findings.push({
-        category: "unresolved_import",
-        rawCategory: "unresolved_import",
-        severity: "warning",
-        file,
-        position: getPosition(sourceFile, declaration),
-        reason: `Import specifier '${specifier}' could not be resolved within tsconfig scope.`,
-        impact: "Dependency edges and symbol references for this import may be incomplete.",
-        suggestedAction:
-          "Verify tsconfig paths/moduleResolution and ensure dependencies or target files exist.",
-      });
-    }
-  }
-
-  for (const declaration of sourceFile.getExportDeclarations()) {
-    const specifier = declaration.getModuleSpecifierValue();
-    if (
-      specifier !== undefined &&
-      !specifier.startsWith("node:") &&
-      declaration.getModuleSpecifierSourceFile() === undefined &&
-      !isResolvedExternalLibrary(sourceFile, specifier)
-    ) {
-      findings.push({
-        category: "unresolved_import",
-        rawCategory: "unresolved_import",
-        severity: "warning",
-        file,
-        position: getPosition(sourceFile, declaration),
-        reason: `Re-export specifier '${specifier}' could not be resolved within tsconfig scope.`,
-        impact: "Public export tracking and dependency graph edges may be incomplete.",
-        suggestedAction:
-          "Verify the re-export target path and tsconfig module resolution settings.",
-      });
-    }
-  }
-}
-
 function inspectSourceFile(
   file: WorkspacePath,
   sourceFile: SourceFile,
-  findings: DraftUnknown[],
+  findings: DraftTsUnknown[],
+  managedProject?: ManagedTsProject,
 ): void {
-  inspectUnresolvedImports(file, sourceFile, findings);
+  inspectTsUnresolvedImports(file, sourceFile, findings, managedProject);
 
   for (const position of scanExplicitAnyPositions(sourceFile)) {
     findings.push({
@@ -291,7 +171,7 @@ function inspectSourceFile(
 
   sourceFile.forEachDescendant((node) => {
     if (Node.isCallExpression(node)) {
-      inspectCallExpression(file, sourceFile, node, findings);
+      inspectCallExpression(file, sourceFile, node, findings, managedProject);
       return;
     }
     if (Node.isNewExpression(node)) {
@@ -300,7 +180,7 @@ function inspectSourceFile(
   });
 }
 
-function finalizeUnknowns(drafts: readonly DraftUnknown[]): readonly UnifiedResidualUnknown[] {
+function finalizeUnknowns(drafts: readonly DraftTsUnknown[]): readonly UnifiedResidualUnknown[] {
   const sorted = [...drafts].sort((left, right) => {
     const fileCmp = compareWorkspacePaths(left.file, right.file);
     if (fileCmp !== 0) return fileCmp;
@@ -339,18 +219,19 @@ function finalizeUnknowns(drafts: readonly DraftUnknown[]): readonly UnifiedResi
 export function scanTsFileUnknowns(
   file: WorkspacePath,
   sourceFile: SourceFile,
+  managedProject?: ManagedTsProject,
 ): readonly UnifiedResidualUnknown[] {
-  const drafts: DraftUnknown[] = [];
-  inspectSourceFile(file, sourceFile, drafts);
+  const drafts: DraftTsUnknown[] = [];
+  inspectSourceFile(file, sourceFile, drafts, managedProject);
   return finalizeUnknowns(drafts);
 }
 
 export function scanTsProjectUnknowns(
   managedProject: ManagedTsProject,
 ): readonly UnifiedResidualUnknown[] {
-  const drafts: DraftUnknown[] = [];
+  const drafts: DraftTsUnknown[] = [];
   for (const { workspacePath, sourceFile } of managedProject.getWorkspaceSourceFiles()) {
-    inspectSourceFile(workspacePath, sourceFile, drafts);
+    inspectSourceFile(workspacePath, sourceFile, drafts, managedProject);
   }
   return finalizeUnknowns(drafts);
 }

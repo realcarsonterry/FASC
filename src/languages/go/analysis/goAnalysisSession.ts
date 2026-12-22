@@ -23,6 +23,7 @@ import type {
   UnifiedResidualUnknown,
 } from "../../contracts/public.js";
 import {
+  GO_UNKNOWN_CONDITION,
   formatGoBuildSelectionFingerprint,
   normalizeGoBuildConditions,
 } from "../runtime/buildConstraints.js";
@@ -59,8 +60,9 @@ export interface GoStaticAnalysisOptions {
 }
 
 const GO_L1_LIMITATIONS: readonly string[] = [
-  "Go Tier 0 static analysis parses .go files with Tree-sitter WASM without invoking the go compiler; build participation is decided statically from explicit GOOS/GOARCH/tags/platform file names and external module types are not evaluated.",
-  "Go dependency graph edges are modeled at internal package directory granularity; same-package .go files share a package namespace and are never reported as intra-package file cycles.",
+  "Go Tier 0 static analysis parses .go files with Tree-sitter WASM without invoking the go compiler; build participation is decided statically from GOOS/GOARCH/tags/cgo/platform file names and external module types are not evaluated.",
+  "Go dependency graph edges are modeled as first-class package dependencies (file -> package / package -> package); exact file-to-file import impact is incomplete at Tier 0 and same-package .go files are never reported as intra-package file cycles.",
+  "Legacy // +build lines with trailing // comments are ignored per go/build rules, and any disagreement between //go:build and // +build marks build participation unresolved.",
 ];
 
 interface GoSessionCache {
@@ -87,8 +89,26 @@ function getAllSymbolRecords(
   return cache.allSymbols;
 }
 
-function buildGoLimitations(context: GoProjectContext): readonly string[] {
+function buildGoLimitations(
+  context: GoProjectContext,
+  explicitBuildConditions?: GoBuildConditionsInput,
+): readonly string[] {
   const limitations = [...GO_L1_LIMITATIONS];
+  const cond = context.buildSelection.conditions;
+  const usedHostDefaults =
+    explicitBuildConditions?.goos === undefined ||
+    explicitBuildConditions?.goarch === undefined ||
+    explicitBuildConditions?.cgoEnabled === undefined;
+  if (usedHostDefaults) {
+    limitations.push(
+      `Go build selection used implicit defaults (${context.buildSelection.fingerprint}; cgoEnabled=${cond.cgoEnabled ? "true" : "false"} assumed without probing a C toolchain or invoking 'go env'); supply explicit buildConditions/tags when targeting another platform or cgo=0.`,
+    );
+  }
+  if (cond.goos === GO_UNKNOWN_CONDITION || cond.goarch === GO_UNKNOWN_CONDITION) {
+    limitations.push(
+      `Host Go build condition could not be mapped cleanly (goos=${cond.goos}, goarch=${cond.goarch}); platform-constrained files may be unresolved until explicit GOOS/GOARCH are provided.`,
+    );
+  }
   if (context.truncated) {
     limitations.push("Go file scanner reached the maximum file bound; analysis reflects a bounded prefix.");
   }
@@ -104,6 +124,7 @@ function buildGoLimitations(context: GoProjectContext): readonly string[] {
 function computeProjectFacts(
   context: GoProjectContext,
   cache: GoSessionCache,
+  explicitBuildConditions?: GoBuildConditionsInput,
 ): RawProjectAnalysisFacts {
   if (cache.projectFacts !== null) return cache.projectFacts;
   const importFacts = getImportFacts(context, cache);
@@ -125,7 +146,7 @@ function computeProjectFacts(
     unknowns.push(...scanGoFileUnknowns(file, importFacts.importsByFile.get(file.workspacePath) ?? []));
   }
 
-  const limitations = buildGoLimitations(context);
+  const limitations = buildGoLimitations(context, explicitBuildConditions);
 
   const computed: RawProjectAnalysisFacts = {
     languageId: GO_LANGUAGE_ID,
@@ -133,6 +154,7 @@ function computeProjectFacts(
     graphGranularity: "package",
     files,
     dependencies: importFacts.dependencies,
+    packageDependencies: importFacts.packageDependencies,
     unknowns,
     escapeHatches,
     fileComplexity,
@@ -147,6 +169,7 @@ function runExtractSliceFacts(
   context: GoProjectContext,
   cache: GoSessionCache,
   input: ExtractSliceFactsInput,
+  explicitBuildConditions?: GoBuildConditionsInput,
 ): Result<RawSliceFacts, LanguagePortError> {
   const targetFile = context.fileByPath.get(input.file);
   if (targetFile === undefined) {
@@ -191,7 +214,7 @@ function runExtractSliceFacts(
       relatedTestFiles: discoverGoRelatedTestsForFile(targetFile, context),
       knownCycles: input.knownCycles ?? [],
       maxConsumers: input.maxConsumers ?? 25,
-      limitations: buildGoLimitations(context),
+      limitations: buildGoLimitations(context, explicitBuildConditions),
     }),
   );
 }
@@ -232,6 +255,7 @@ function runFindReferences(
 function createGoFactsSession(
   context: GoProjectContext,
   capturePublicApiFn: GoPublicApiCaptureFn,
+  explicitBuildConditions?: GoBuildConditionsInput,
 ): LanguageAnalysisFactsSession {
   const cache: GoSessionCache = {
     importFacts: null,
@@ -243,8 +267,9 @@ function createGoFactsSession(
   return {
     languageId: GO_LANGUAGE_ID,
     projectId: context.projectUnit.projectId,
-    extractProjectFacts: async () => ok(computeProjectFacts(context, cache)),
-    extractSliceFacts: async (input) => runExtractSliceFacts(context, cache, input),
+    extractProjectFacts: async () => ok(computeProjectFacts(context, cache, explicitBuildConditions)),
+    extractSliceFacts: async (input) =>
+      runExtractSliceFacts(context, cache, input, explicitBuildConditions),
     async listSymbols(input?: ListRawSymbolsInput): Promise<Result<readonly RawSymbolSummary[], LanguagePortError>> {
       const records = getAllSymbolRecords(context, cache);
       const filtered = records
@@ -288,7 +313,7 @@ export function createGoStaticAnalysisProvider(
         options.buildConditions,
       );
       if (!opened.ok) return opened;
-      return ok(createGoFactsSession(opened.value, options.capturePublicApi));
+      return ok(createGoFactsSession(opened.value, options.capturePublicApi, options.buildConditions));
     },
   };
 }

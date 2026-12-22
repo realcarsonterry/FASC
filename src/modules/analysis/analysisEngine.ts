@@ -1,4 +1,5 @@
 import type {
+  GraphView,
   LanguageAnalysisFactsSession,
   LanguagePortError,
   ProjectUnitDescriptor,
@@ -10,6 +11,7 @@ import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ArchitectureFitnessSnapshot } from "./domain/fitnessTypes.js";
+import { projectDependencyGraphView } from "./domain/graphViews.js";
 import { DEFAULT_SYMBOL_LIST_LIMIT, MAX_SYMBOL_LIST_LIMIT } from "./domain/inspectionTypes.js";
 import type {
   CapturePublicApiInput,
@@ -20,7 +22,6 @@ import type {
   SymbolReferencesReport,
   TypeDiagnosticsReport,
 } from "./domain/inspectionTypes.js";
-import { computeDependencyGraphReport } from "./domain/metrics.js";
 import { assembleRefactorSliceReport } from "./domain/refactorSliceAssembler.js";
 import {
   DEFAULT_SLICE_MAX_CONSUMERS,
@@ -54,7 +55,8 @@ export type AnalysisErrorCode =
   | "PUBLIC_API_SCOPE_INDETERMINATE"
   | "PUBLIC_API_SCOPE_ENTRY_REMOVED"
   | "PUBLIC_API_SCOPE_UNSUPPORTED"
-  | "PUBLIC_API_APPLICATION_MODE";
+  | "PUBLIC_API_APPLICATION_MODE"
+  | "GRAPH_VIEW_UNAVAILABLE";
 
 export interface AnalysisError {
   readonly code: AnalysisErrorCode;
@@ -70,7 +72,8 @@ export interface OpenAnalysisSessionInput {
 
 export interface AnalysisSession {
   readonly supportsBuiltinTypeDiagnostics: boolean;
-  analyzeDependencyGraph(): Promise<Result<DependencyGraphReport, AnalysisError>>;
+  analyzeDependencyGraph(view?: GraphView): Promise<Result<DependencyGraphReport, AnalysisError>>;
+  extractRawFacts?(): Promise<Result<RawProjectAnalysisFacts, AnalysisError>>;
   scanUnknowns(): Promise<Result<UnknownScanReport, AnalysisError>>;
   listSymbols(input?: ListSymbolsInput): Promise<Result<SymbolListReport, AnalysisError>>;
   findReferences(input: FindReferencesInput): Promise<Result<SymbolReferencesReport, AnalysisError>>;
@@ -110,6 +113,7 @@ const KNOWN_ANALYSIS_ERROR_CODES = new Set<string>([
   "PUBLIC_API_SCOPE_ENTRY_REMOVED",
   "PUBLIC_API_SCOPE_UNSUPPORTED",
   "PUBLIC_API_APPLICATION_MODE",
+  "GRAPH_VIEW_UNAVAILABLE",
 ]);
 
 function mapLanguagePortError(error: LanguagePortError): AnalysisError {
@@ -173,23 +177,20 @@ async function loadFacts(
 async function loadGraph(
   rawSession: LanguageAnalysisFactsSession,
   state: SessionState,
+  view?: GraphView,
 ): Promise<Result<DependencyGraphReport, AnalysisError>> {
   ensureSessionOpen(state);
-  if (state.cachedGraph !== null) return ok(state.cachedGraph);
+  if (view === undefined && state.cachedGraph !== null) return ok(state.cachedGraph);
   const factsResult = await loadFacts(rawSession, state);
   if (!factsResult.ok) return factsResult;
-  const facts = factsResult.value;
-  const packageIdEntries = facts.files
-    .filter((item): item is typeof item & { readonly packageId: string } => item.packageId !== undefined)
-    .map((item) => [item.path, item.packageId] as const);
-  state.cachedGraph = computeDependencyGraphReport({
-    graphGranularity: facts.graphGranularity,
-    nodes: facts.files.map((item) => item.path),
-    edges: facts.dependencies,
-    effectiveLinesByFile: new Map(facts.files.map((item) => [item.path, item.effectiveLines])),
-    ...(packageIdEntries.length > 0 ? { packageIdByFile: new Map(packageIdEntries) } : {}),
-  });
-  return ok(state.cachedGraph);
+  const projected = projectDependencyGraphView(factsResult.value, view);
+  if (!projected.ok) {
+    return err({ code: projected.error.code, message: projected.error.message });
+  }
+  if (view === undefined) {
+    state.cachedGraph = projected.value;
+  }
+  return ok(projected.value);
 }
 
 async function runListSymbols(
@@ -250,7 +251,8 @@ export function createAnalysisSession(rawSession: LanguageAnalysisFactsSession):
 
   return {
     supportsBuiltinTypeDiagnostics: rawSession.collectBuiltinTypeDiagnostics !== undefined,
-    analyzeDependencyGraph: () => loadGraph(rawSession, state),
+    analyzeDependencyGraph: (view) => loadGraph(rawSession, state, view),
+    extractRawFacts: () => loadFacts(rawSession, state),
     async scanUnknowns() {
       const facts = await loadFacts(rawSession, state);
       return facts.ok

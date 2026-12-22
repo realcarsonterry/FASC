@@ -6,6 +6,7 @@ import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
   RawFileDependencyFact,
+  RawPackageDependencyFact,
   UnifiedResidualUnknown,
   UnifiedSourcePosition,
 } from "../../contracts/public.js";
@@ -21,13 +22,21 @@ export interface ParsedGoImport {
 }
 
 export interface GoImportExtractionResult {
+  /**
+   * Go imports target packages rather than individual files; Tier 0 static import
+   * extraction never fabricates file-to-file edges via `representativeFileByPackageDir`.
+   */
   readonly dependencies: readonly RawFileDependencyFact[];
+  readonly packageDependencies: readonly RawPackageDependencyFact[];
   readonly unresolvedUnknowns: readonly UnifiedResidualUnknown[];
   readonly importsByFile: ReadonlyMap<WorkspacePath, readonly ParsedGoImport[]>;
 }
 
 function unquoteGoStringLiteral(raw: string): string {
-  if (raw.length >= 2 && ((raw.startsWith("\"") && raw.endsWith("\"")) || (raw.startsWith("`") && raw.endsWith("`")))) {
+  if (
+    raw.length >= 2 &&
+    ((raw.startsWith("\"") && raw.endsWith("\"")) || (raw.startsWith("`") && raw.endsWith("`")))
+  ) {
     return raw.slice(1, -1);
   }
   return raw;
@@ -56,7 +65,8 @@ export function extractFileGoImports(
 
     const nameNode = node.childForFieldName("name");
     const isDot = nameNode !== null && nameNode.type === "dot";
-    const isBlank = nameNode !== null && (nameNode.type === "blank_identifier" || nameNode.text === "_");
+    const isBlank =
+      nameNode !== null && (nameNode.type === "blank_identifier" || nameNode.text === "_");
     const alias =
       nameNode !== null && !isDot && !isBlank && nameNode.text.length > 0 ? nameNode.text : null;
 
@@ -76,10 +86,27 @@ function isInternalModuleImport(importPath: string, modulePath: string): boolean
   return importPath === modulePath || importPath.startsWith(`${modulePath}/`);
 }
 
+function comparePackageFacts(
+  left: RawPackageDependencyFact,
+  right: RawPackageDependencyFact,
+): number {
+  const byFile = compareWorkspacePaths(left.sourceFile, right.sourceFile);
+  if (byFile !== 0) return byFile;
+  if (left.fromPackage !== right.fromPackage) {
+    return left.fromPackage < right.fromPackage ? -1 : 1;
+  }
+  if (left.toPackage !== right.toPackage) {
+    return left.toPackage < right.toPackage ? -1 : 1;
+  }
+  const leftLine = left.detail?.position.line ?? 0;
+  const rightLine = right.detail?.position.line ?? 0;
+  return leftLine - rightLine;
+}
+
 export function extractGoImportFacts(context: GoProjectContext): GoImportExtractionResult {
   const importsByFile = new Map<WorkspacePath, readonly ParsedGoImport[]>();
   const unresolvedUnknowns: UnifiedResidualUnknown[] = [];
-  const edgeMap = new Map<string, RawFileDependencyFact>();
+  const packageDependencies: RawPackageDependencyFact[] = [];
 
   for (const file of context.files) {
     const fileImports = extractFileGoImports(file, context);
@@ -90,17 +117,16 @@ export function extractGoImportFacts(context: GoProjectContext): GoImportExtract
         if (file.graphPackageId === imp.resolvedPackageDir) {
           continue;
         }
-        const targetRep = context.representativeFileByPackageDir.get(imp.resolvedPackageDir);
-        if (targetRep !== undefined && targetRep !== file.workspacePath) {
-          const edgeKey = `${file.workspacePath}\0${targetRep}`;
-          if (!edgeMap.has(edgeKey)) {
-            edgeMap.set(edgeKey, {
-              from: file.workspacePath,
-              to: targetRep,
-              kind: "runtime",
-            });
-          }
-        }
+        packageDependencies.push({
+          fromPackage: file.graphPackageId,
+          toPackage: imp.resolvedPackageDir,
+          sourceFile: file.workspacePath,
+          detail: {
+            form: "static",
+            sideEffectOnly: imp.isBlank,
+            position: imp.position,
+          },
+        });
         continue;
       }
 
@@ -114,15 +140,18 @@ export function extractGoImportFacts(context: GoProjectContext): GoImportExtract
           position: imp.position,
           reason: `Internal Go package import '${imp.importPath}' could not be resolved to any scanned package directory in module '${context.config.modulePath}'.`,
           impact: "Package-level dependency graph and impact analysis may be incomplete for this import.",
-          suggestedAction: "Verify the package directory exists and is not excluded by vendor/testdata rules.",
+          suggestedAction:
+            "Verify the package directory exists and is not excluded by vendor/testdata or active Go build constraints.",
         });
       }
     }
   }
 
-  const dependencies = [...edgeMap.values()].sort(
-    (left, right) =>
-      compareWorkspacePaths(left.from, right.from) || compareWorkspacePaths(left.to, right.to),
-  );
-  return { dependencies, unresolvedUnknowns, importsByFile };
+  packageDependencies.sort(comparePackageFacts);
+  return {
+    dependencies: [],
+    packageDependencies,
+    unresolvedUnknowns,
+    importsByFile,
+  };
 }

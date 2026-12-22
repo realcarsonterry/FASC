@@ -23,6 +23,7 @@ import {
 import type { GoBuildTagExpr, GoBuildTagResolver, GoBuildTagValue } from "./buildTagExpression.js";
 import {
   GO_BUILD_SELECTION_RULE_VERSION,
+  GO_UNKNOWN_CONDITION,
   createGoBuildTagResolver,
   evaluateGoFileNameConstraint,
   formatGoBuildSelectionFingerprint,
@@ -34,6 +35,7 @@ import type { ScannedGoFile } from "./goFileScanner.js";
 
 export {
   GO_BUILD_SELECTION_RULE_VERSION,
+  GO_UNKNOWN_CONDITION,
   formatGoBuildSelectionFingerprint,
   normalizeGoBuildConditions,
 };
