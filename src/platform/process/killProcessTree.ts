@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { buildSanitizedProcessEnv } from "./envSanitizer.js";
+import { buildWindowsKillTreeCommand } from "./windowsKillTreeScript.js";
 
 const POSIX_SIGKILL_GRACE_MS = 150;
 const MAX_HELPER_STDERR_BYTES = 4_096;
@@ -67,33 +68,6 @@ function resolveTaskkillPath(): string {
     return path.join(systemRoot, "System32", "taskkill.exe");
   }
   return "taskkill";
-}
-
-function buildPwshKillTreeCommand(pid: number): string {
-  const pidLiteral = String(pid);
-  return [
-    "try {",
-    `  $p = [System.Diagnostics.Process]::GetProcessById(${pidLiteral});`,
-    "  $p.Kill($true);",
-    "  [void]$p.WaitForExit(2000);",
-    "} catch [System.ArgumentException] {",
-    "  exit 0;",
-    "} catch {",
-    "  if ($_.Exception.InnerException -is [System.ArgumentException] -or $_.Exception.InnerException -is [System.InvalidOperationException]) { exit 0; }",
-    "  throw;",
-    "}",
-  ].join(" ");
-}
-
-function buildWindowsPowerShellKillTreeCommand(pid: number): string {
-  const pidLiteral = String(pid);
-  return [
-    "function Stop-Tree([int]$targetId) {",
-    '  try { Get-CimInstance Win32_Process -Filter "ParentProcessId = $targetId" -ErrorAction Stop | ForEach-Object { Stop-Tree $_.ProcessId } } catch {}',
-    "  try { Stop-Process -Id $targetId -Force -ErrorAction Stop } catch { if ($_.Exception -is [System.ArgumentException] -or $_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*') { return }; throw }",
-    "}",
-    `Stop-Tree ${pidLiteral}`,
-  ].join(" ");
 }
 
 function isProcessAlreadyExitedResult(result: WindowsKillHelperResult): boolean {
@@ -226,11 +200,13 @@ async function killWindowsProcessTree(
   }
 
   // Fallback for restricted Windows tokens/sandboxes where taskkill fails WMI/auth checks:
-  // .NET Process.Kill(true) terminates the entire process tree natively via Win32 APIs,
-  // with a wider cold-start timeout budget for high-concurrency test runs.
+  // both `pwsh` and `powershell.exe` run the same zero-WMI/CIM Win32 Toolhelp32 snapshot
+  // bottom-up killer that verifies creation times, holds handles, terminates leaves first,
+  // and waits for all descendant handles to exit before returning.
+  const killTreeCommand = buildWindowsKillTreeCommand(safePid, process.pid);
   const pwshResult = await config.runHelper({
     executable: "pwsh",
-    args: ["-NoProfile", "-NonInteractive", "-Command", buildPwshKillTreeCommand(safePid)],
+    args: ["-NoProfile", "-NonInteractive", "-Command", killTreeCommand],
     env: helperEnv,
     timeoutMs: config.pwshTimeoutMs,
   });
@@ -241,12 +217,7 @@ async function killWindowsProcessTree(
   if (pwshResult.errorCode === "ENOENT") {
     const powershellResult = await config.runHelper({
       executable: "powershell.exe",
-      args: [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        buildWindowsPowerShellKillTreeCommand(safePid),
-      ],
+      args: ["-NoProfile", "-NonInteractive", "-Command", killTreeCommand],
       env: helperEnv,
       timeoutMs: config.powershellTimeoutMs,
     });
@@ -275,9 +246,10 @@ function killPosixProcessTree(child: ChildProcess, pid: number): Promise<void> {
 
 /**
  * Terminates a child process and its descendants.
- * Verified on Windows (`win32`: `taskkill /PID <pid> /T /F` with `.NET Process.Kill(true)`
- * fallback for restricted tokens and optional `powershell.exe` fallback when `pwsh` is absent);
- * POSIX branch uses detached process-group signaling (`process.kill(-pid, SIGTERM/SIGKILL)`).
+ * Verified on Windows (`win32`: `taskkill /PID <pid> /T /F` with zero-WMI/CIM Win32
+ * Toolhelp32 bottom-up snapshot fallback shared by `pwsh` and `powershell.exe` for
+ * restricted tokens); POSIX branch uses detached process-group signaling
+ * (`process.kill(-pid, SIGTERM/SIGKILL)`).
  */
 export async function killProcessTree(
   child: ChildProcess,

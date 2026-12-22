@@ -120,8 +120,14 @@ describe("platform/process killProcessTree", () => {
     expect(calls[0]?.timeoutMs).toBe(TASKKILL_TIMEOUT_MS);
     expect(calls[1]?.executable).toBe("pwsh");
     expect(calls[1]?.timeoutMs).toBe(PWSH_KILLER_TIMEOUT_MS);
-    expect(calls[1]?.args.join(" ")).toContain("GetProcessById(42424)");
-    expect(calls[1]?.args.join(" ")).toContain(".Kill($true)");
+    const pwshCommand = calls[1]?.args.join(" ") ?? "";
+    expect(pwshCommand).toContain("CreateToolhelp32Snapshot");
+    expect(pwshCommand).toContain("GetProcessTimes");
+    expect(pwshCommand).toContain("TerminateProcess");
+    expect(pwshCommand).toContain("WaitForSingleObject");
+    expect(pwshCommand).toContain("[uint32]42424");
+    expect(pwshCommand).not.toContain(".Kill($true)");
+    expect(pwshCommand).not.toContain("Get-CimInstance");
     // Must not degrade to single-process child.kill("SIGKILL") when pwsh succeeds.
     expect(killSpy).not.toHaveBeenCalled();
   });
@@ -299,5 +305,227 @@ describe("platform/process killProcessTree", () => {
     expect(() => fs.rmSync(lockedDir, { recursive: true, force: true })).not.toThrow();
     expect(fs.existsSync(lockedDir)).toBe(false);
     expect(await waitForPidExit(grandchildPid, 3_000)).toBe(true);
+  });
+
+  it("kills 12 concurrent 3-layer process trees (node -> shell -> node leaf) with 0 leaf escapes and 0 rmSync EPERM", async () => {
+    const workerCount = 12;
+    const isWindows = process.platform === "win32";
+    const tempDir = createTempDir();
+    const leafScriptPath = path.join(tempDir, "leaf.cjs");
+    const rootScriptPath = path.join(tempDir, "root.cjs");
+
+    fs.writeFileSync(
+      leafScriptPath,
+      [
+        "const fs = require('node:fs');",
+        "fs.writeFileSync(process.argv[2], String(process.pid));",
+        "setInterval(() => {}, 1000);",
+      ].join("\n"),
+      "utf8",
+    );
+
+    fs.writeFileSync(
+      rootScriptPath,
+      [
+        "const { spawn } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const lockedDir = process.argv[2];",
+        "const leafScript = process.argv[3];",
+        "const leafPidFile = process.argv[4];",
+        "const midPidFile = process.argv[5];",
+        "const isWin = process.platform === 'win32';",
+        "const middle = isWin",
+        "  ? spawn('\"' + process.execPath + '\" \"' + leafScript + '\" \"' + leafPidFile + '\"', { cwd: lockedDir, shell: true, windowsHide: true, stdio: 'pipe' })",
+        "  : spawn('/bin/sh', ['-c', '\"$1\" \"$2\" \"$3\"', '_', process.execPath, leafScript, leafPidFile], { cwd: lockedDir, stdio: 'pipe' });",
+        "if (middle.pid !== undefined) { fs.writeFileSync(midPidFile, String(middle.pid)); }",
+        "middle.on('exit', (code) => process.exit(code ?? 0));",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const workers = Array.from({ length: workerCount }, (_, index) => {
+      const lockedDir = path.join(tempDir, `wt-${String(index)}`);
+      fs.mkdirSync(lockedDir, { recursive: true });
+      const leafPidFile = path.join(tempDir, `leaf-${String(index)}.pid`);
+      const midPidFile = path.join(tempDir, `mid-${String(index)}.pid`);
+
+      const child = spawn(
+        process.execPath,
+        [rootScriptPath, lockedDir, leafScriptPath, leafPidFile, midPidFile],
+        {
+          cwd: lockedDir,
+          shell: false,
+          windowsHide: true,
+          detached: !isWindows,
+          stdio: "ignore",
+        },
+      );
+      if (child.pid !== undefined) {
+        cleanupPids.push(child.pid);
+      }
+      return { index, lockedDir, leafPidFile, midPidFile, child };
+    });
+
+    const settledWorkers = await Promise.all(
+      workers.map(async (worker) => {
+        const [midPidText, leafPidText] = await Promise.all([
+          waitForFileContent(worker.midPidFile, 15_000),
+          waitForFileContent(worker.leafPidFile, 15_000),
+        ]);
+        const midPid = Number(midPidText);
+        const leafPid = Number(leafPidText);
+        expect(Number.isInteger(midPid) && midPid > 0).toBe(true);
+        expect(Number.isInteger(leafPid) && leafPid > 0).toBe(true);
+        cleanupPids.push(leafPid, midPid);
+        expect(isPidAlive(leafPid)).toBe(true);
+        return { ...worker, midPid, leafPid };
+      }),
+    );
+
+    await Promise.all(settledWorkers.map((worker) => killProcessTree(worker.child)));
+
+    const immediateAliveLeaves: number[] = [];
+    const rmErrors: string[] = [];
+    for (const worker of settledWorkers) {
+      if (isPidAlive(worker.leafPid)) {
+        immediateAliveLeaves.push(worker.leafPid);
+      }
+      try {
+        fs.rmSync(worker.lockedDir, { recursive: true, force: true });
+      } catch (error: unknown) {
+        rmErrors.push(`wt-${String(worker.index)}: ${String(error)}`);
+      }
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const delayedAliveLeaves = settledWorkers
+      .filter((worker) => isPidAlive(worker.leafPid))
+      .map((worker) => worker.leafPid);
+    const delayedAliveMiddles = settledWorkers
+      .filter((worker) => isPidAlive(worker.midPid))
+      .map((worker) => worker.midPid);
+
+    expect(immediateAliveLeaves).toEqual([]);
+    expect(delayedAliveLeaves).toEqual([]);
+    expect(delayedAliveMiddles).toEqual([]);
+    expect(rmErrors).toEqual([]);
+    for (const worker of settledWorkers) {
+      expect(fs.existsSync(worker.lockedDir)).toBe(false);
+    }
+  });
+
+  it("powershell.exe fallback avoids Get-CimInstance and terminates a real 3-layer tree under restricted tokens", async () => {
+    const tempDir = createTempDir();
+    const lockedDir = path.join(tempDir, "ps-fallback-cwd");
+    fs.mkdirSync(lockedDir, { recursive: true });
+    const leafScriptPath = path.join(tempDir, "ps-leaf.cjs");
+    const rootScriptPath = path.join(tempDir, "ps-root.cjs");
+    const leafPidFile = path.join(tempDir, "ps-leaf.pid");
+    const midPidFile = path.join(tempDir, "ps-mid.pid");
+
+    const capturedRequests: WindowsKillHelperRequest[] = [];
+    const fakeChild = { pid: 73312, kill: vi.fn(() => true) } as unknown as ChildProcess;
+    await killProcessTree(fakeChild, {
+      platform: "win32",
+      runWindowsHelper: async (request) => {
+        capturedRequests.push(request);
+        if (request.executable === "pwsh") {
+          return {
+            ok: false,
+            exitCode: null,
+            timedOut: false,
+            stderr: "",
+            errorCode: "ENOENT",
+          };
+        }
+        if (request.executable === "powershell.exe") {
+          return { ok: true, exitCode: 0, timedOut: false, stderr: "" };
+        }
+        return { ok: false, exitCode: 1, timedOut: false, stderr: "access denied" };
+      },
+    });
+
+    const pwshCommand = capturedRequests[1]?.args.join(" ") ?? "";
+    const powershellCommand = capturedRequests[2]?.args.join(" ") ?? "";
+    expect(powershellCommand).not.toContain("Get-CimInstance");
+    expect(powershellCommand).toContain("CreateToolhelp32Snapshot");
+    expect(powershellCommand).toContain("TerminateProcess");
+    expect(powershellCommand).toContain("WaitForSingleObject");
+    expect(powershellCommand).toBe(pwshCommand);
+
+    if (process.platform !== "win32") {
+      return;
+    }
+
+    fs.writeFileSync(
+      leafScriptPath,
+      [
+        "const fs = require('node:fs');",
+        "fs.writeFileSync(process.argv[2], String(process.pid));",
+        "setInterval(() => {}, 1000);",
+      ].join("\n"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      rootScriptPath,
+      [
+        "const { spawn } = require('node:child_process');",
+        "const fs = require('node:fs');",
+        "const lockedDir = process.argv[2];",
+        "const leafScript = process.argv[3];",
+        "const leafPidFile = process.argv[4];",
+        "const midPidFile = process.argv[5];",
+        "const middle = spawn('\"' + process.execPath + '\" \"' + leafScript + '\" \"' + leafPidFile + '\"', { cwd: lockedDir, shell: true, windowsHide: true, stdio: 'pipe' });",
+        "if (middle.pid !== undefined) { fs.writeFileSync(midPidFile, String(middle.pid)); }",
+        "middle.on('exit', (code) => process.exit(code ?? 0));",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const child = spawn(
+      process.execPath,
+      [rootScriptPath, lockedDir, leafScriptPath, leafPidFile, midPidFile],
+      {
+        cwd: lockedDir,
+        shell: false,
+        windowsHide: true,
+        stdio: "ignore",
+      },
+    );
+    if (child.pid !== undefined) {
+      cleanupPids.push(child.pid);
+    }
+
+    const midPid = Number(await waitForFileContent(midPidFile, 10_000));
+    const leafPid = Number(await waitForFileContent(leafPidFile, 10_000));
+    cleanupPids.push(leafPid, midPid);
+    expect(isPidAlive(leafPid)).toBe(true);
+
+    let powershellRan = false;
+    await killProcessTree(child, {
+      platform: "win32",
+      runWindowsHelper: async (request) => {
+        if (request.executable.toLowerCase().includes("taskkill")) {
+          return { ok: false, exitCode: 1, timedOut: false, stderr: "ERROR: access denied" };
+        }
+        if (request.executable === "pwsh") {
+          return {
+            ok: false,
+            exitCode: null,
+            timedOut: false,
+            stderr: "",
+            errorCode: "ENOENT",
+          };
+        }
+        powershellRan = true;
+        return runWindowsKillHelper(request);
+      },
+    });
+
+    expect(powershellRan).toBe(true);
+    expect(isPidAlive(leafPid)).toBe(false);
+    expect(isPidAlive(midPid)).toBe(false);
+    expect(() => fs.rmSync(lockedDir, { recursive: true, force: true })).not.toThrow();
+    expect(fs.existsSync(lockedDir)).toBe(false);
   });
 });
