@@ -22,6 +22,8 @@ import type { ControlledProcessError, ControlledProcessResult } from "../ports.j
 import {
   UNVERIFIED_TARGET_LIMITATION,
   buildVerificationProvenance,
+  readPassEnvValuesForRedaction,
+  sanitizeOutputAndSecrets,
 } from "./projectTestProvenance.js";
 
 export interface ResolvedProvenanceBase {
@@ -89,6 +91,8 @@ function evaluateManagedServiceOutcomeGuard(
   outcome: ManagedServicePreparationOutcome | undefined,
   provenanceBase: ResolvedProvenanceBase,
   durationMs: number,
+  sanitizeRoots: readonly string[],
+  secretValues: readonly string[],
 ): VerificationGateReport | null {
   if (outcome === undefined) {
     return buildUnverifiedTargetReport(
@@ -99,29 +103,31 @@ function evaluateManagedServiceOutcomeGuard(
       durationMs,
     );
   }
+  if (outcome.status === "ready") {
+    return null;
+  }
+  const cleanMessage = sanitizeOutputAndSecrets(outcome.message, sanitizeRoots, secretValues, 2_000);
   if (outcome.status === "needs_approval") {
     return buildUnverifiedTargetReport(
       "needs_approval",
       "EXECUTION_AUTHORIZATION_REQUIRED",
-      outcome.message,
+      cleanMessage,
       provenanceBase,
       durationMs,
     );
   }
-  if (outcome.status === "unverified") {
-    return buildUnverifiedTargetReport(
-      "failed",
-      "TEST_TARGET_UNVERIFIED",
-      outcome.message,
-      provenanceBase,
-      durationMs,
-    );
-  }
-  return null;
+  return buildUnverifiedTargetReport(
+    "failed",
+    "TEST_TARGET_UNVERIFIED",
+    cleanMessage,
+    provenanceBase,
+    durationMs,
+  );
 }
 
 export function evaluatePreExecutionTargetGuards(params: {
   readonly passEnvKeys: readonly string[];
+  readonly sanitizeRoots?: readonly string[];
   readonly authorization?: ExecutionAuthorization;
   readonly managedServiceOutcome?: ManagedServicePreparationOutcome;
   readonly provenanceBase: ResolvedProvenanceBase;
@@ -129,6 +135,8 @@ export function evaluatePreExecutionTargetGuards(params: {
 }): VerificationGateReport | readonly string[] {
   const { provenanceBase } = params;
   const elapsed = (): number => Date.now() - params.startedAt;
+  const sanitizeRoots = params.sanitizeRoots ?? [];
+  const secretValues = readPassEnvValuesForRedaction(params.passEnvKeys);
   const reservedKeys =
     provenanceBase.testTarget.kind === "managed-service"
       ? params.managedServiceOutcome?.status === "ready"
@@ -148,7 +156,7 @@ export function evaluatePreExecutionTargetGuards(params: {
     return buildUnverifiedTargetReport(
       isUnauthorized ? "needs_approval" : "failed",
       isUnauthorized ? "EXECUTION_AUTHORIZATION_REQUIRED" : "TEST_TARGET_UNVERIFIED",
-      passEnvCheck.error.message,
+      sanitizeOutputAndSecrets(passEnvCheck.error.message, sanitizeRoots, secretValues, 2_000),
       provenanceBase,
       elapsed(),
     );
@@ -174,6 +182,8 @@ export function evaluatePreExecutionTargetGuards(params: {
       params.managedServiceOutcome,
       provenanceBase,
       elapsed(),
+      sanitizeRoots,
+      secretValues,
     );
     if (managedBlocker !== null) return managedBlocker;
   }
@@ -187,6 +197,8 @@ export function mapProcessErrorReport(
   envFingerprint: ProjectTestEnvironmentFingerprint,
   provenanceBase: ResolvedProvenanceBase,
   durationMs: number,
+  sanitizeRoots: readonly string[] = [],
+  secretValues: readonly string[] = [],
 ): VerificationGateReport {
   const reasonCode: GateReasonCode =
     error.code === "ALREADY_ABORTED"
@@ -197,7 +209,12 @@ export function mapProcessErrorReport(
   return buildStaticProjectTestReport(
     "inconclusive",
     reasonCode,
-    `Project tests could not be executed [${error.code}]: ${error.message}`,
+    sanitizeOutputAndSecrets(
+      `Project tests could not be executed [${error.code}]: ${error.message}`,
+      sanitizeRoots,
+      secretValues,
+      2_000,
+    ),
     durationMs,
     {
       scriptPresent: true,

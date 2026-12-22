@@ -1,8 +1,14 @@
 import type { CleanupDiagnostic } from "../evidence/index.js";
 import type { CandidateServiceLease } from "../shared/candidateServiceCoordinator.js";
 
-export { prepareManagedCandidateService } from "../shared/candidateServiceCoordinator.js";
-export type { PreparedCandidateServiceContext } from "../shared/candidateServiceCoordinator.js";
+export {
+  prepareManagedCandidateService,
+  resolveManagedServiceProfileForTarget,
+} from "../shared/candidateServiceCoordinator.js";
+export type {
+  PreparedCandidateServiceContext,
+  ResolvedManagedServiceProfile,
+} from "../shared/candidateServiceCoordinator.js";
 
 export async function stopCandidateServiceSafely(
   lease: CandidateServiceLease | null,

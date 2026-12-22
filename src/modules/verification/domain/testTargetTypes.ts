@@ -59,6 +59,7 @@ export interface CandidateDriftCheckResult {
   readonly modifiedFiles: readonly string[];
   readonly addedFiles: readonly string[];
   readonly deletedFiles: readonly string[];
+  readonly captureFailureDetail?: string;
 }
 
 export type ManagedServicePreparationFailureCode =

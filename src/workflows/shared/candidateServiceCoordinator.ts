@@ -57,15 +57,16 @@ export interface PreparedCandidateServiceContext {
   readonly buildOutputDirs: readonly string[];
 }
 
-async function resolveProfileForTarget(params: {
+export type ResolvedManagedServiceProfile =
+  | { readonly ok: true; readonly profile: ManagedServiceProfile; readonly buildOutputDirs: readonly string[] }
+  | { readonly ok: false; readonly outcome: ManagedServicePreparationOutcome };
+
+export async function resolveManagedServiceProfileForTarget(params: {
   readonly ports: CandidateServiceRuntimePorts;
   readonly worktreePath: string;
   readonly profileId: string;
   readonly explicitProfile?: ManagedServiceProfile;
-}): Promise<
-  | { readonly ok: true; readonly profile: ManagedServiceProfile }
-  | { readonly ok: false; readonly outcome: ManagedServicePreparationOutcome }
-> {
+}): Promise<ResolvedManagedServiceProfile> {
   if (params.explicitProfile !== undefined) {
     if (params.explicitProfile.profileId !== params.profileId) {
       return {
@@ -77,7 +78,11 @@ async function resolveProfileForTarget(params: {
         },
       };
     }
-    return { ok: true, profile: params.explicitProfile };
+    return {
+      ok: true,
+      profile: params.explicitProfile,
+      buildOutputDirs: params.explicitProfile.buildOutputDirs ?? [],
+    };
   }
   if (params.ports.loadManagedServiceProfile === undefined) {
     return {
@@ -96,7 +101,11 @@ async function resolveProfileForTarget(params: {
       outcome: { status: "unverified", code: loaded.error.code, message: loaded.error.message },
     };
   }
-  return { ok: true, profile: loaded.value };
+  return {
+    ok: true,
+    profile: loaded.value,
+    buildOutputDirs: loaded.value.buildOutputDirs ?? [],
+  };
 }
 
 function checkServiceAuthorizations(params: {
@@ -242,6 +251,7 @@ export async function prepareManagedCandidateService(params: {
   readonly candidateFingerprint: string;
   readonly testTarget?: TestTarget;
   readonly explicitProfile?: ManagedServiceProfile;
+  readonly preResolvedProfile?: ResolvedManagedServiceProfile;
   readonly passEnvKeys: readonly string[];
   readonly dependencyEnvOverrides: Readonly<Record<string, string>>;
   readonly authorization?: ExecutionAuthorization;
@@ -250,17 +260,19 @@ export async function prepareManagedCandidateService(params: {
   if (params.testTarget?.kind !== "managed-service") {
     return { lease: null, managedServiceOutcome: undefined, buildOutputDirs: [] };
   }
-  const resolved = await resolveProfileForTarget({
-    ports: params.ports,
-    worktreePath: params.worktreePath,
-    profileId: params.testTarget.profileId,
-    ...(params.explicitProfile !== undefined ? { explicitProfile: params.explicitProfile } : {}),
-  });
+  const resolved =
+    params.preResolvedProfile ??
+    (await resolveManagedServiceProfileForTarget({
+      ports: params.ports,
+      worktreePath: params.worktreePath,
+      profileId: params.testTarget.profileId,
+      ...(params.explicitProfile !== undefined ? { explicitProfile: params.explicitProfile } : {}),
+    }));
   if (!resolved.ok) {
     return { lease: null, managedServiceOutcome: resolved.outcome, buildOutputDirs: [] };
   }
   const profile = resolved.profile;
-  const buildOutputDirs = profile.buildOutputDirs ?? [];
+  const buildOutputDirs = resolved.buildOutputDirs;
 
   const envValidation = validateServicePassEnv({
     profile,

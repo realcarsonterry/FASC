@@ -22,10 +22,7 @@ import type { FsBoundaryError } from "../platform/fs/workspaceBoundary.js";
 import { runControlledPackageOrProcess } from "../platform/process/packageManagerRunner.js";
 import { err } from "../shared/result.js";
 import type { Result } from "../shared/result.js";
-import {
-  createCandidateServicePortBindings,
-  readHostPassEnvValuesForRedaction,
-} from "./createCandidateServicePort.js";
+import { createCandidateServicePortBindings } from "./createCandidateServicePort.js";
 import type { PatchFingerprintPort } from "../workflows/patch-fingerprint/index.js";
 import type { PatchFingerprintError } from "../workflows/patch-fingerprint/index.js";
 import type { AnalyzeWorkspacePorts } from "../workflows/analyze-workspace/index.js";
@@ -257,7 +254,6 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       evidenceStore,
       processRunner: DEFAULT_PROCESS_RUNNER,
       ...candidateServiceBindings,
-      readPassEnvValuesForRedaction: readHostPassEnvValuesForRedaction,
     },
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
     rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },

@@ -883,6 +883,9 @@ describe("executeSafeRefactorStep (behavioral fake ports)", () => {
       expect(outcome.reason.message).toContain(
         "policy allows it AND an already-passed alternative verification",
       );
+      expect(outcome.reason.message).not.toContain("not available yet");
+      expect(outcome.reason.message).toContain("--alternative-verification project_tests");
+      expect(outcome.reason.message).toContain("--allow-exec");
     }
     const stats = harness.getStats();
     expect(stats.sandboxBeginCalls).toBe(0);

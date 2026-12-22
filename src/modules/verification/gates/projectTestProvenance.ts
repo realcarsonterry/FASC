@@ -112,6 +112,9 @@ export function sanitizeOutputAndSecrets(
 }
 
 export function formatDriftFailureSummary(drift: CandidateDriftCheckResult): string {
+  if (drift.captureFailureDetail !== undefined && drift.captureFailureDetail.length > 0) {
+    return `Candidate source drift verification failed (${drift.captureFailureDetail}); verification invalidated and must roll back.`;
+  }
   const parts: string[] = [];
   if (drift.modifiedFiles.length > 0) {
     parts.push(`modified=[${drift.modifiedFiles.slice(0, 5).join(", ")}]`);
@@ -122,7 +125,7 @@ export function formatDriftFailureSummary(drift: CandidateDriftCheckResult): str
   if (drift.deletedFiles.length > 0) {
     parts.push(`deleted=[${drift.deletedFiles.slice(0, 5).join(", ")}]`);
   }
-  return `Candidate source drift detected during project test execution (${parts.join("; ")}); verification invalidated and must roll back.`;
+  return `Candidate source drift detected during candidate verification (${parts.join("; ")}); verification invalidated and must roll back.`;
 }
 
 export function evaluateManagedServicePostTestProof(params: {
@@ -154,6 +157,16 @@ export function evaluateManagedServicePostTestProof(params: {
       status: "failed",
       reasonCode: "TEST_TARGET_UNVERIFIED",
       summary: `Managed candidate target identity verification failed: ${detail}`,
+      targetBinding: "unverified",
+      limitations: [UNVERIFIED_TARGET_LIMITATION],
+    };
+  }
+
+  if (hit.serviceExitedEarly) {
+    return {
+      status: "failed",
+      reasonCode: "TEST_TARGET_UNVERIFIED",
+      summary: `Managed candidate service '${hit.instanceId}' exited before project test verification completed; candidate execution could not be verified.`,
       targetBinding: "unverified",
       limitations: [UNVERIFIED_TARGET_LIMITATION],
     };

@@ -78,6 +78,7 @@ export interface VerifyPipelineRunnerPort {
     worktreePath: string,
     excludeRelativeDirs?: readonly string[],
   ): CandidateDriftTrackerPort;
+  readPassEnvValuesForRedaction?(keys: readonly string[]): readonly string[];
 }
 
 export type VerifyWorkspacePorts = VerifyWorkspaceDoctorPort &

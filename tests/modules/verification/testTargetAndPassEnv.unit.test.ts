@@ -20,6 +20,12 @@ import {
   isValidExecutionAuthorization,
   validatePassEnvKeys,
 } from "../../../src/modules/verification/public.js";
+import { createWorktreeCandidateDriftTracker } from "../../../src/composition/candidateFingerprintBindings.js";
+import { evaluateManagedServicePostTestProof } from "../../../src/modules/verification/gates/projectTestProvenance.js";
+import {
+  allocateLoopbackPort,
+  startLoopbackWitnessProxy,
+} from "../../../src/platform/process/loopbackWitnessProxy.js";
 import type {
   ExecutionAuthorization,
   VerificationGateReport,
@@ -451,5 +457,76 @@ describe("Task 08 unit: fine-grained authorization, env pass-through, managed pr
     expect(serialized).not.toContain("SUPER_SECRET_VALUE_999");
     expect(serialized).toContain("MY_TOKEN");
     expect(sanitized.provenance?.targetBinding).toBe("verified");
+  });
+
+  it("does not count proxy 502 errors as observed hits and blocks serviceExitedEarly (R3-01)", async () => {
+    const unusedPortRes = await allocateLoopbackPort();
+    expect(unusedPortRes.ok).toBe(true);
+    if (!unusedPortRes.ok) return;
+
+    const proxyRes = await startLoopbackWitnessProxy({
+      backendPort: unusedPortRes.value,
+      expectedInstanceId: "svc_dead",
+      expectedFingerprint: "fp_dead",
+    });
+    expect(proxyRes.ok).toBe(true);
+    if (!proxyRes.ok) return;
+
+    try {
+      const response = await fetch(`${proxyRes.value.baseUrl}/status`);
+      expect(response.status).toBe(502);
+      expect(proxyRes.value.getStats().observedRequestCount).toBe(0);
+    } finally {
+      await proxyRes.value.stop();
+    }
+
+    const earlyExitProof = evaluateManagedServicePostTestProof({
+      managedOutcome: {
+        status: "ready",
+        instanceId: "svc_crashed",
+        candidateFingerprint: "fp_ok",
+        serviceBaseUrl: "http://127.0.0.1:9999",
+        testEnvOverrides: {},
+        reservedEnvKeys: [],
+        getHitEvidence: () => ({
+          instanceId: "svc_crashed",
+          candidateFingerprint: "fp_ok",
+          readyProbeVerified: true,
+          observedRequestCount: 1,
+          identityMismatchDetail: null,
+          serviceExitedEarly: true,
+        }),
+      },
+      expectedCandidateFingerprint: "fp_ok",
+      baseOutcome: {
+        status: "passed",
+        reasonCode: "PASSED",
+        summary: "Project tests passed (exit code 0 in 10ms).",
+      },
+    });
+    expect(earlyExitProof.status).toBe("failed");
+    expect(earlyExitProof.reasonCode).toBe("TEST_TARGET_UNVERIFIED");
+    expect(earlyExitProof.targetBinding).toBe("unverified");
+  });
+
+  it("fails closed when candidate drift snapshot capture fails before or after tests (R3-02)", async () => {
+    const dir = createTempDir("fasc-drift-failclosed-");
+    fs.writeFileSync(path.join(dir, "index.ts"), "export const x = 1;\n", "utf8");
+
+    // 1) checkAfterTests without captureBeforeTests -> fail-closed (drifted: true)
+    const uncapturedTracker = createWorktreeCandidateDriftTracker(dir);
+    const uncaptured = await uncapturedTracker.checkAfterTests();
+    expect(uncaptured.drifted).toBe(true);
+    expect(uncaptured.captureFailureDetail).toBeTruthy();
+
+    // 2) captureBeforeTests succeeds, then directory disappears before checkAfterTests -> fail-closed
+    const disappearingDir = createTempDir("fasc-drift-vanish-");
+    fs.writeFileSync(path.join(disappearingDir, "index.ts"), "export const x = 1;\n", "utf8");
+    const vanishTracker = createWorktreeCandidateDriftTracker(disappearingDir);
+    await vanishTracker.captureBeforeTests();
+    fs.rmSync(disappearingDir, { recursive: true, force: true });
+    const afterMissing = await vanishTracker.checkAfterTests();
+    expect(afterMissing.drifted).toBe(true);
+    expect(afterMissing.captureFailureDetail).toBeTruthy();
   });
 });

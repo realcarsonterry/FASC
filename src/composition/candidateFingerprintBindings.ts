@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { CandidateDriftTrackerPort } from "../modules/verification/public.js";
 import {
   captureWorktreeContentSnapshot,
@@ -22,21 +23,48 @@ export function createWorktreeCandidateDriftTracker(
   worktreePath: string,
   excludeRelativeDirs?: readonly string[],
 ): CandidateDriftTrackerPort {
+  let hasCapturedBefore = false;
   let beforeSnapshot: WorktreeContentSnapshot | null = null;
+  let beforeCaptureError: string | null = null;
   const opts = excludeRelativeDirs !== undefined ? { excludeRelativeDirs } : undefined;
   return {
     captureBeforeTests(): void {
+      if (hasCapturedBefore) {
+        return;
+      }
+      hasCapturedBefore = true;
       const snap = captureWorktreeContentSnapshot(worktreePath, opts);
-      beforeSnapshot = snap.ok ? snap.value : null;
+      if (snap.ok) {
+        beforeSnapshot = snap.value;
+        beforeCaptureError = null;
+      } else {
+        beforeSnapshot = null;
+        beforeCaptureError = snap.error.message;
+      }
     },
     checkAfterTests() {
       if (beforeSnapshot === null) {
-        return { drifted: false, modifiedFiles: [], addedFiles: [], deletedFiles: [] };
+        return {
+          drifted: true,
+          modifiedFiles: [],
+          addedFiles: [],
+          deletedFiles: [],
+          captureFailureDetail:
+            beforeCaptureError ??
+            "Baseline candidate worktree snapshot was not captured before verification.",
+        };
       }
       const after = captureWorktreeContentSnapshot(worktreePath, opts);
-      return after.ok
-        ? compareWorktreeContentSnapshots(beforeSnapshot, after.value)
-        : { drifted: false, modifiedFiles: [], addedFiles: [], deletedFiles: [] };
+      if (!after.ok) {
+        return {
+          drifted: true,
+          modifiedFiles: [],
+          addedFiles: [],
+          deletedFiles: [],
+          captureFailureDetail: `Post-verification candidate snapshot failed: ${after.error.message}`,
+        };
+      }
+      return compareWorktreeContentSnapshots(beforeSnapshot, after.value);
     },
   };
 }
@@ -61,5 +89,28 @@ export function readHostPassEnvValuesForRedaction(keys: readonly string[]): read
       }
     }
   }
-  return [...new Set(values)];
+  return [...new Set(values)].sort((left, right) => right.length - left.length);
+}
+
+export function redactCandidateServiceMessage(
+  text: string,
+  worktreePath: string,
+  passEnvKeys: readonly string[],
+): string {
+  let sanitized = text;
+  const secretValues = readHostPassEnvValuesForRedaction(passEnvKeys);
+  for (const secret of secretValues) {
+    if (secret.length > 0) {
+      sanitized = sanitized.split(secret).join("<redacted-env-value>");
+    }
+  }
+  const trimmedRoot = worktreePath.trim().replace(/[\\/]+$/, "");
+  if (trimmedRoot.length > 0) {
+    const posixRoot = trimmedRoot.split(path.sep).join("/");
+    sanitized = sanitized.split(trimmedRoot).join("<worktree>");
+    if (posixRoot !== trimmedRoot) {
+      sanitized = sanitized.split(posixRoot).join("<worktree>");
+    }
+  }
+  return sanitized;
 }

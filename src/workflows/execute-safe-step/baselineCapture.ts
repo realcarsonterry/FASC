@@ -1,6 +1,5 @@
 import type {
   ApiScopeRequest,
-  CaptureUnifiedPublicApiInput,
   ProjectUnitDescriptor,
 } from "../../languages/contracts/public.js";
 import type {
@@ -13,7 +12,6 @@ import type {
   ExecutionAuthorization,
   GateProviderError,
 } from "../../modules/verification/public.js";
-import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
@@ -21,19 +19,24 @@ import type {
   CleanupDiagnostic,
   HumanApprovalRequest,
 } from "../evidence/index.js";
-import { selectTypecheckSource } from "../shared/typecheckSourceSelector.js";
-import type { SelectedTypecheckSource, TypecheckEnginePreference } from "../shared/typecheckSourceSelector.js";
+import type {
+  SelectedTypecheckSource,
+  TypecheckEnginePreference,
+} from "../shared/typecheckSourceSelector.js";
 import type { ApprovalTargetStep } from "./approvalVerifier.js";
+import {
+  buildPublicApiCaptureInput,
+  buildRequiredScopeFailure,
+  captureBaselineDiagnostics,
+} from "./baselineDiagnosticsCapture.js";
+import { prepareAndCollectBaselineExternalChecks } from "./externalChecksCollector.js";
+import type { ExternalChecksBaselinePlan } from "./externalChecksCollector.js";
+import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
 import {
   evaluateSessionApprovals,
   extractDeleteApprovalFields,
 } from "./sessionApprovalCheck.js";
-import { prepareAndCollectBaselineExternalChecks } from "./externalChecksCollector.js";
-import type { ExternalChecksBaselinePlan } from "./externalChecksCollector.js";
-import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
 import type { SafeRefactorFailureDetail, UnknownApprovalRecord } from "./types.js";
-
-const DEFAULT_BASELINE_TYPECHECK_TIMEOUT_MS = 60_000;
 
 export interface BaselineEvidence {
   readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
@@ -78,120 +81,6 @@ export type MainWorkspaceInspectionResult =
       readonly failure: SafeRefactorFailureDetail;
     };
 
-async function collectExternalOrLocalBaselineDiagnostics(
-  verificationProvider: NonNullable<ReturnType<NonNullable<ExecuteSafeRefactorPorts["getVerificationProvider"]>>>,
-  selectedKind: "external_toolchain" | "local_tsc",
-  input: MainWorkspaceInspectionInput,
-): Promise<Result<TypeDiagnosticsReport, GateProviderError>> {
-  if (selectedKind === "external_toolchain") {
-    const availability = await verificationProvider.probeToolchain({
-      projectRootAbs: input.targetPath,
-      projectUnit: input.projectUnit,
-    });
-    if (!availability.typecheck.available) {
-      return err({ code: "TOOL_NOT_AVAILABLE", message: availability.typecheck.detail });
-    }
-  }
-  const external = await verificationProvider.collectTypeDiagnostics({
-    workspaceRootAbs: input.targetPath,
-    projectRootAbs: input.targetPath,
-    projectUnit: input.projectUnit,
-    timeoutMs: DEFAULT_BASELINE_TYPECHECK_TIMEOUT_MS,
-    ...(input.signal !== undefined ? { signal: input.signal } : {}),
-  });
-  return external.ok
-    ? ok(external.value)
-    : err({ code: external.error.code, message: external.error.message });
-}
-
-async function captureBaselineDiagnostics(
-  ports: ExecuteSafeRefactorPorts,
-  session: SafeRefactorAnalysisSessionPort,
-  input: MainWorkspaceInspectionInput,
-): Promise<{
-  readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
-  readonly typecheckSource: SelectedTypecheckSource;
-}> {
-  const capabilityMatrix = ports.getLanguageCapabilities?.(input.projectUnit.language) ?? null;
-  const verificationProvider = ports.getVerificationProvider?.(input.projectUnit.language) ?? null;
-  const selectedSource = await selectTypecheckSource({
-    capabilityMatrix,
-    verificationProvider,
-    projectRootAbs: input.targetPath,
-    projectUnit: input.projectUnit,
-    ...(input.typecheckEngine !== undefined ? { requestedEngine: input.typecheckEngine } : {}),
-    ...(input.executionAuthorization !== undefined
-      ? { authorization: input.executionAuthorization }
-      : {}),
-  });
-
-  if (selectedSource.kind === "unauthorized_local") {
-    return {
-      typecheckSource: selectedSource,
-      diagnostics: err({ code: "EXECUTION_AUTHORIZATION_REQUIRED", message: selectedSource.message }),
-    };
-  }
-  if (selectedSource.kind === "local_unavailable") {
-    return {
-      typecheckSource: selectedSource,
-      diagnostics: err({ code: "TOOL_NOT_AVAILABLE", message: selectedSource.message }),
-    };
-  }
-  if (
-    (selectedSource.kind === "external_toolchain" || selectedSource.kind === "local_tsc") &&
-    verificationProvider !== null
-  ) {
-    return {
-      typecheckSource: selectedSource,
-      diagnostics: await collectExternalOrLocalBaselineDiagnostics(
-        verificationProvider,
-        selectedSource.kind,
-        input,
-      ),
-    };
-  }
-
-  const builtin = await session.collectTypeDiagnostics();
-  return {
-    typecheckSource: selectedSource,
-    diagnostics: builtin.ok
-      ? ok(builtin.value)
-      : err({ code: builtin.error.code, message: builtin.error.message }),
-  };
-}
-
-const APPLICATION_MODE_BLOCK_NOTE =
-  "An application-type project may enter a transaction only when policy allows it AND an already-passed alternative verification is bound; that binding is not available yet, so the transaction stays blocked.";
-
-function buildPublicApiCaptureInput(
-  input: MainWorkspaceInspectionInput,
-): CaptureUnifiedPublicApiInput | undefined {
-  if (input.publicApiEntryFiles === undefined && input.publicApiScope === undefined) {
-    return undefined;
-  }
-  return {
-    ...(input.publicApiEntryFiles !== undefined
-      ? { entryFiles: input.publicApiEntryFiles }
-      : {}),
-    ...(input.publicApiScope !== undefined ? { scope: input.publicApiScope } : {}),
-  };
-}
-
-/**
- * A required Public API gate may never be satisfied by an unresolved protection scope, so the
- * gap is surfaced at preflight instead of degrading into a later `inconclusive` gate.
- */
-function buildRequiredScopeFailure(
-  input: MainWorkspaceInspectionInput,
-  error: AnalysisError,
-): SafeRefactorFailureDetail {
-  const note = error.code === "PUBLIC_API_APPLICATION_MODE" ? ` ${APPLICATION_MODE_BLOCK_NOTE}` : "";
-  return {
-    code: error.code,
-    message: `Public API protection scope unavailable while the Public API gate is required: ${error.message}${note}`,
-  };
-}
-
 async function captureBaselineFromSession(
   ports: ExecuteSafeRefactorPorts,
   session: SafeRefactorAnalysisSessionPort,
@@ -212,7 +101,7 @@ async function captureBaselineFromSession(
       publicApi.error.code === "PUBLIC_API_APPLICATION_MODE" &&
       input.allowApplicationAlternativeVerification === true;
     if (input.publicApiRequired && !publicApi.ok && !allowAppSkip) {
-      return { ok: false, blocked: true, failure: buildRequiredScopeFailure(input, publicApi.error) };
+      return { ok: false, blocked: true, failure: buildRequiredScopeFailure(publicApi.error) };
     }
     const fitnessResult = await session.captureArchitectureFitness();
     if (!fitnessResult.ok) {

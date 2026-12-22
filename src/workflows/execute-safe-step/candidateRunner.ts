@@ -1,13 +1,18 @@
 import path from "node:path";
-import type { VerificationReport } from "../../modules/verification/public.js";
+import type {
+  CandidateDriftTrackerPort,
+  VerificationReport,
+} from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
 import type { SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import {
   prepareManagedCandidateService,
+  resolveManagedServiceProfileForTarget,
   stopCandidateServiceSafely,
 } from "./candidateServiceCoordinator.js";
+import type { ResolvedManagedServiceProfile } from "./candidateServiceCoordinator.js";
 import type { ExecuteSafeRefactorPorts, SafeRefactorAnalysisSessionPort } from "./ports.js";
 import type { SafeRefactorFailureDetail } from "./types.js";
 import { buildCandidatePipelineInput } from "./verificationProviderFactory.js";
@@ -95,18 +100,69 @@ async function runWorktreeDependencyInstall(
   return ok(undefined);
 }
 
+interface AnchoredCandidateSnapshot {
+  readonly preResolvedProfile?: ResolvedManagedServiceProfile;
+  readonly candidateFingerprint?: string;
+  readonly candidateDriftTracker?: CandidateDriftTrackerPort;
+}
+
+async function anchorCandidateFingerprintAndDrift(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+): Promise<AnchoredCandidateSnapshot> {
+  let preResolvedProfile: ResolvedManagedServiceProfile | undefined;
+  let buildOutputDirs: readonly string[] = input.serviceProfile?.buildOutputDirs ?? [];
+  if (input.testTarget?.kind === "managed-service") {
+    preResolvedProfile = await resolveManagedServiceProfileForTarget({
+      ports,
+      worktreePath: input.transaction.worktreePath,
+      profileId: input.testTarget.profileId,
+      ...(input.serviceProfile !== undefined ? { explicitProfile: input.serviceProfile } : {}),
+    });
+    buildOutputDirs = preResolvedProfile.ok ? preResolvedProfile.buildOutputDirs : [];
+  }
+
+  const candidateDriftTracker = ports.createCandidateDriftTracker?.(
+    input.transaction.worktreePath,
+    buildOutputDirs,
+  );
+  if (candidateDriftTracker !== undefined) {
+    await candidateDriftTracker.captureBeforeTests();
+  }
+
+  let candidateFingerprint: string | undefined;
+  if (ports.computeCandidateFingerprint !== undefined) {
+    const fpResult = await ports.computeCandidateFingerprint(
+      input.transaction.worktreePath,
+      buildOutputDirs,
+    );
+    if (fpResult.ok) {
+      candidateFingerprint = fpResult.value;
+    }
+  }
+
+  return {
+    ...(preResolvedProfile !== undefined ? { preResolvedProfile } : {}),
+    ...(candidateFingerprint !== undefined ? { candidateFingerprint } : {}),
+    ...(candidateDriftTracker !== undefined ? { candidateDriftTracker } : {}),
+  };
+}
+
 function prepareCandidateService(
   ports: ExecuteSafeRefactorPorts,
   input: RunCandidateInput,
-  candidateFingerprint: string | undefined,
+  anchored: AnchoredCandidateSnapshot,
   mergedEnvOverrides: Readonly<Record<string, string>>,
 ) {
   return prepareManagedCandidateService({
     ports,
     worktreePath: input.transaction.worktreePath,
-    candidateFingerprint: candidateFingerprint ?? "unavailable",
+    candidateFingerprint: anchored.candidateFingerprint ?? "unavailable",
     ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
     ...(input.serviceProfile !== undefined ? { explicitProfile: input.serviceProfile } : {}),
+    ...(anchored.preResolvedProfile !== undefined
+      ? { preResolvedProfile: anchored.preResolvedProfile }
+      : {}),
     passEnvKeys: input.passEnv ?? [],
     dependencyEnvOverrides: mergedEnvOverrides,
     ...(input.executionAuthorization !== undefined
@@ -137,7 +193,7 @@ async function verifyWithCandidateSession(
   ports: ExecuteSafeRefactorPorts,
   candidateSession: SafeRefactorAnalysisSessionPort,
   input: RunCandidateInput,
-  candidateFingerprint: string | undefined,
+  anchored: AnchoredCandidateSnapshot,
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<VerificationReport> {
   const mergedEnvOverrides: Record<string, string> = {
@@ -147,7 +203,7 @@ async function verifyWithCandidateSession(
   const serviceCtx = await prepareCandidateService(
     ports,
     input,
-    candidateFingerprint,
+    anchored,
     mergedEnvOverrides,
   );
 
@@ -166,10 +222,6 @@ async function verifyWithCandidateSession(
             ...(readonlyLookupRoots.length > 0 ? { readonlyLookupRoots } : {}),
           })
         : undefined;
-    const candidateDriftTracker = ports.createCandidateDriftTracker?.(
-      input.transaction.worktreePath,
-      serviceCtx.buildOutputDirs,
-    );
 
     return await ports.runVerificationPipeline(
       buildCandidatePipelineInput({
@@ -181,11 +233,15 @@ async function verifyWithCandidateSession(
         runtimeAvailability,
         readonlyLookupRoots,
         mergedEnvOverrides,
-        ...(candidateFingerprint !== undefined ? { candidateFingerprint } : {}),
+        ...(anchored.candidateFingerprint !== undefined
+          ? { candidateFingerprint: anchored.candidateFingerprint }
+          : {}),
         ...(serviceCtx.managedServiceOutcome !== undefined
           ? { managedServiceOutcome: serviceCtx.managedServiceOutcome }
           : {}),
-        ...(candidateDriftTracker !== undefined ? { candidateDriftTracker } : {}),
+        ...(anchored.candidateDriftTracker !== undefined
+          ? { candidateDriftTracker: anchored.candidateDriftTracker }
+          : {}),
       }),
     );
   } finally {
@@ -225,16 +281,7 @@ export async function runCandidateInWorktree(
   }
 
   const { rawReceipt, evidenceReceipt } = applyResult.value;
-  let candidateFingerprint: string | undefined;
-  if (ports.computeCandidateFingerprint !== undefined) {
-    const fpResult = await ports.computeCandidateFingerprint(
-      input.transaction.worktreePath,
-      input.serviceProfile?.buildOutputDirs,
-    );
-    if (fpResult.ok) {
-      candidateFingerprint = fpResult.value;
-    }
-  }
+  const anchored = await anchorCandidateFingerprintAndDrift(ports, input);
 
   const openedCandidate = await ports.openAnalysisSession({
     targetPath: input.transaction.worktreePath,
@@ -254,7 +301,7 @@ export async function runCandidateInWorktree(
     ports,
     openedCandidate.value,
     input,
-    candidateFingerprint,
+    anchored,
     cleanupDiagnostics,
   );
   return { ok: true, rawReceipt, evidenceReceipt, gateReport };

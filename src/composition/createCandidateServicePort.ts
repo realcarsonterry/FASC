@@ -1,11 +1,9 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { collectManagedServiceReservedKeys } from "../modules/verification/public.js";
-import type { ManagedServiceReadyProbeSpec } from "../modules/verification/public.js";
 import { createWorkspaceBoundary } from "../platform/fs/workspaceBoundary.js";
 import {
   allocateLoopbackPort,
-  probeLoopbackHttp,
   startLoopbackWitnessProxy,
 } from "../platform/process/loopbackWitnessProxy.js";
 import type { LoopbackWitnessProxyHandle } from "../platform/process/loopbackWitnessProxy.js";
@@ -19,12 +17,13 @@ import type {
   CandidateServiceLease,
   StartCandidateServicePlan,
 } from "../workflows/execute-safe-step/index.js";
-
 import {
   computeCandidateWorktreeFingerprint,
   createWorktreeCandidateDriftTracker,
   readHostPassEnvValuesForRedaction,
+  redactCandidateServiceMessage,
 } from "./candidateFingerprintBindings.js";
+import { waitForVerifiedReadyProbe } from "./candidateServiceReadiness.js";
 import { loadManagedServiceProfileFromWorkspace } from "./managedServiceProfileLoader.js";
 
 export {
@@ -35,9 +34,6 @@ export {
 };
 
 const DEFAULT_BUILD_TIMEOUT_MS = 120_000;
-const DEFAULT_READY_TIMEOUT_MS = 15_000;
-const DEFAULT_POLL_INTERVAL_MS = 50;
-const SINGLE_PROBE_TIMEOUT_MS = 2_000;
 const DEFAULT_BUILD_MAX_BYTES = 256 * 1024;
 
 function resolveWorktreeCwd(
@@ -61,6 +57,17 @@ function resolveWorktreeCwd(
   return ok(path.resolve(resolved.value.absolutePath));
 }
 
+function redactError(
+  error: CandidateServiceError,
+  plan: StartCandidateServicePlan,
+): CandidateServiceError {
+  const keys = [...plan.buildPassEnvKeys, ...plan.servicePassEnvKeys];
+  return {
+    code: error.code,
+    message: redactCandidateServiceMessage(error.message, plan.worktreePath, keys),
+  };
+}
+
 async function runCandidateBuildStep(
   plan: StartCandidateServicePlan,
   signal?: AbortSignal,
@@ -82,10 +89,15 @@ async function runCandidateBuildStep(
     ...(signal !== undefined ? { signal } : {}),
   });
   if (!result.ok) {
-    return err({
-      code: "SERVICE_BUILD_FAILED",
-      message: `Candidate build failed [${result.error.code}]: ${result.error.message}`,
-    });
+    return err(
+      redactError(
+        {
+          code: "SERVICE_BUILD_FAILED",
+          message: `Candidate build failed [${result.error.code}]: ${result.error.message}`,
+        },
+        plan,
+      ),
+    );
   }
   if (result.value.timedOut) {
     return err({ code: "SERVICE_BUILD_FAILED", message: `Candidate build timed out after ${String(result.value.durationMs)}ms.` });
@@ -94,109 +106,16 @@ async function runCandidateBuildStep(
     return err({ code: "SERVICE_BUILD_FAILED", message: `Candidate build was aborted after ${String(result.value.durationMs)}ms.` });
   }
   if (result.value.exitCode !== 0) {
-    const firstLine = (result.value.stderr.trim() || result.value.stdout.trim()).split(/\r?\n/)[0]?.slice(0, 200) ?? "";
-    const detail = firstLine.length > 0 ? `: ${firstLine}` : "";
+    const rawLine = (result.value.stderr.trim() || result.value.stdout.trim()).split(/\r?\n/)[0] ?? "";
+    const redactedLine = redactCandidateServiceMessage(
+      rawLine,
+      plan.worktreePath,
+      [...plan.buildPassEnvKeys, ...plan.servicePassEnvKeys],
+    ).slice(0, 200);
+    const detail = redactedLine.length > 0 ? `: ${redactedLine}` : "";
     return err({
       code: "SERVICE_BUILD_FAILED",
       message: `Candidate build exited with code ${String(result.value.exitCode ?? "null")}${detail}`,
-    });
-  }
-  return ok(undefined);
-}
-
-function readJsonIdentityFields(
-  body: string,
-  probe: ManagedServiceReadyProbeSpec,
-): { readonly instanceId: string | null; readonly candidateFingerprint: string | null } {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (typeof parsed !== "object" || parsed === null) {
-      return { instanceId: null, candidateFingerprint: null };
-    }
-    const record = parsed as Record<string, unknown>;
-    const inst = record[probe.identityJsonInstanceIdField ?? "instanceId"];
-    const fp = record[probe.identityJsonFingerprintField ?? "candidateFingerprint"];
-    return {
-      instanceId: typeof inst === "string" ? inst : null,
-      candidateFingerprint: typeof fp === "string" ? fp : null,
-    };
-  } catch {
-    return { instanceId: null, candidateFingerprint: null };
-  }
-}
-
-function extractProbeIdentity(
-  headers: Readonly<Record<string, string>>,
-  body: string,
-  probe: ManagedServiceReadyProbeSpec,
-): { readonly instanceId: string | null; readonly candidateFingerprint: string | null } {
-  const instHeader = (probe.identityHeaderInstanceId ?? "x-fasc-instance-id").toLowerCase();
-  const fpHeader = (probe.identityHeaderFingerprint ?? "x-fasc-candidate-fingerprint").toLowerCase();
-  const headerInst = headers[instHeader] ?? null;
-  const headerFp = headers[fpHeader] ?? null;
-  if (headerInst !== null && headerFp !== null) {
-    return { instanceId: headerInst, candidateFingerprint: headerFp };
-  }
-  const jsonIds = readJsonIdentityFields(body, probe);
-  return {
-    instanceId: headerInst ?? jsonIds.instanceId,
-    candidateFingerprint: headerFp ?? jsonIds.candidateFingerprint,
-  };
-}
-
-async function waitForVerifiedReadyProbe(params: {
-  readonly handle: ManagedProcessHandle;
-  readonly backendPort: number;
-  readonly instanceId: string;
-  readonly candidateFingerprint: string;
-  readonly readyProbe: ManagedServiceReadyProbeSpec;
-  readonly signal?: AbortSignal;
-}): Promise<Result<void, CandidateServiceError>> {
-  let identityFailure: string | null = null;
-  let readyVerified = false;
-  const waitResult = await params.handle.waitUntil(
-    async () => {
-      const probed = await probeLoopbackHttp({
-        port: params.backendPort,
-        path: params.readyProbe.path,
-        timeoutMs: SINGLE_PROBE_TIMEOUT_MS,
-        ...(params.signal !== undefined ? { signal: params.signal } : {}),
-      });
-      if (!probed.ok || probed.value.statusCode < 200 || probed.value.statusCode >= 300) {
-        return false;
-      }
-      const identity = extractProbeIdentity(
-        probed.value.headers,
-        probed.value.body,
-        params.readyProbe,
-      );
-      if (
-        identity.instanceId === params.instanceId &&
-        identity.candidateFingerprint === params.candidateFingerprint
-      ) {
-        readyVerified = true;
-        return true;
-      }
-      identityFailure = `Managed service ready probe (${params.readyProbe.path}) returned HTTP ${String(probed.value.statusCode)} without matching instanceId and candidateFingerprint; plain health checks cannot prove candidate identity.`;
-      return true;
-    },
-    {
-      timeoutMs: params.readyProbe.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS,
-      pollIntervalMs: params.readyProbe.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-      ...(params.signal !== undefined ? { signal: params.signal } : {}),
-    },
-  );
-  if (identityFailure !== null) {
-    return err({ code: "TEST_TARGET_UNVERIFIED", message: identityFailure });
-  }
-  if (!readyVerified) {
-    const code =
-      !waitResult.ok && waitResult.error.code === "WAIT_TIMEOUT"
-        ? "SERVICE_READY_TIMEOUT"
-        : "SERVICE_START_FAILED";
-    return err({
-      code,
-      message: !waitResult.ok ? waitResult.error.message : "Managed service failed readiness verification.",
     });
   }
   return ok(undefined);
@@ -261,6 +180,59 @@ function createManagedServiceLease(params: {
   };
 }
 
+async function spawnAndVerifyCandidateBackend(params: {
+  readonly plan: StartCandidateServicePlan;
+  readonly startCwd: string;
+  readonly backendPort: number;
+  readonly instanceId: string;
+  readonly signal?: AbortSignal;
+}): Promise<Result<ManagedProcessHandle, CandidateServiceError>> {
+  const { plan, startCwd, backendPort, instanceId, signal } = params;
+  const portEnvKey = plan.profile.portEnvKey ?? "PORT";
+  const spawned = spawnManagedProcess({
+    command: plan.profile.start.command,
+    args: plan.profile.start.args,
+    cwd: startCwd,
+    envOverrides: {
+      ...plan.dependencyEnvOverrides,
+      HOST: "127.0.0.1",
+      PORT: String(backendPort),
+      [portEnvKey]: String(backendPort),
+      FASC_INSTANCE_ID: instanceId,
+      FASC_CANDIDATE_FINGERPRINT: plan.candidateFingerprint,
+      FASC_MANAGED_HOST: "127.0.0.1",
+      FASC_MANAGED_PORT: String(backendPort),
+    },
+    ...(plan.servicePassEnvKeys.length > 0 ? { extraAllowedEnvKeys: plan.servicePassEnvKeys } : {}),
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  if (!spawned.ok) {
+    return err(
+      redactError(
+        {
+          code: "SERVICE_START_FAILED",
+          message: `Failed to spawn managed candidate service [${spawned.error.code}]: ${spawned.error.message}`,
+        },
+        plan,
+      ),
+    );
+  }
+
+  const ready = await waitForVerifiedReadyProbe({
+    handle: spawned.value,
+    backendPort,
+    instanceId,
+    candidateFingerprint: plan.candidateFingerprint,
+    readyProbe: plan.profile.readyProbe,
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  if (!ready.ok) {
+    await spawned.value.stop();
+    return err(redactError(ready.error, plan));
+  }
+  return ok(spawned.value);
+}
+
 export async function startManagedCandidateService(
   plan: StartCandidateServicePlan,
   signal?: AbortSignal,
@@ -280,44 +252,14 @@ export async function startManagedCandidateService(
   }
   const backendPort = portResult.value;
   const instanceId = `svc_${crypto.randomUUID().slice(0, 12)}`;
-  const portEnvKey = plan.profile.portEnvKey ?? "PORT";
-
-  const spawned = spawnManagedProcess({
-    command: plan.profile.start.command,
-    args: plan.profile.start.args,
-    cwd: startCwd.value,
-    envOverrides: {
-      ...plan.dependencyEnvOverrides,
-      HOST: "127.0.0.1",
-      PORT: String(backendPort),
-      [portEnvKey]: String(backendPort),
-      FASC_INSTANCE_ID: instanceId,
-      FASC_CANDIDATE_FINGERPRINT: plan.candidateFingerprint,
-      FASC_MANAGED_HOST: "127.0.0.1",
-      FASC_MANAGED_PORT: String(backendPort),
-    },
-    ...(plan.servicePassEnvKeys.length > 0 ? { extraAllowedEnvKeys: plan.servicePassEnvKeys } : {}),
-    ...(signal !== undefined ? { signal } : {}),
-  });
-  if (!spawned.ok) {
-    return err({
-      code: "SERVICE_START_FAILED",
-      message: `Failed to spawn managed candidate service [${spawned.error.code}]: ${spawned.error.message}`,
-    });
-  }
-
-  const ready = await waitForVerifiedReadyProbe({
-    handle: spawned.value,
+  const backendHandle = await spawnAndVerifyCandidateBackend({
+    plan,
+    startCwd: startCwd.value,
     backendPort,
     instanceId,
-    candidateFingerprint: plan.candidateFingerprint,
-    readyProbe: plan.profile.readyProbe,
     ...(signal !== undefined ? { signal } : {}),
   });
-  if (!ready.ok) {
-    await spawned.value.stop();
-    return ready;
-  }
+  if (!backendHandle.ok) return backendHandle;
 
   const proxyResult = await startLoopbackWitnessProxy({
     backendPort,
@@ -331,10 +273,12 @@ export async function startManagedCandidateService(
       : {}),
   });
   if (!proxyResult.ok) {
-    await spawned.value.stop();
-    return err({ code: "SERVICE_START_FAILED", message: proxyResult.error.message });
+    await backendHandle.value.stop();
+    return err(redactError({ code: "SERVICE_START_FAILED", message: proxyResult.error.message }, plan));
   }
-  return ok(createManagedServiceLease({ plan, instanceId, handle: spawned.value, proxy: proxyResult.value }));
+  return ok(
+    createManagedServiceLease({ plan, instanceId, handle: backendHandle.value, proxy: proxyResult.value }),
+  );
 }
 
 export function createCandidateServicePortBindings() {
@@ -343,5 +287,6 @@ export function createCandidateServicePortBindings() {
     loadManagedServiceProfile: loadManagedServiceProfileFromWorkspace,
     computeCandidateFingerprint: computeCandidateWorktreeFingerprint,
     createCandidateDriftTracker: createWorktreeCandidateDriftTracker,
+    readPassEnvValuesForRedaction: readHostPassEnvValuesForRedaction,
   };
 }

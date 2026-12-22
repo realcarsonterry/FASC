@@ -719,4 +719,246 @@ describe("Task 08 integration: managed candidate service proof & counterexample 
       await app.dispose();
     }
   }, 60_000);
+
+  it("R3-01: rolls back with TEST_TARGET_UNVERIFIED when candidate exits right after ready and test gets 502 but exits 0", async () => {
+    const oldSvc = await startOldMainRepoService();
+    const fx = createServiceFixtureRepo({
+      oldServicePort: oldSvc.port,
+      serverScriptCode: `
+        import http from "node:http";
+        const port = Number(process.env.PORT);
+        const server = http.createServer((req, res) => {
+          const headers = {
+            "content-type": "application/json",
+            "x-fasc-instance-id": process.env.FASC_INSTANCE_ID ?? "",
+            "x-fasc-candidate-fingerprint": process.env.FASC_CANDIDATE_FINGERPRINT ?? "",
+          };
+          if (req.url === "/__fasc_ready") {
+            res.writeHead(200, headers);
+            res.end(JSON.stringify({ ok: true, instanceId: process.env.FASC_INSTANCE_ID, candidateFingerprint: process.env.FASC_CANDIDATE_FINGERPRINT }));
+            setTimeout(() => process.exit(137), 20);
+            return;
+          }
+          res.writeHead(200, headers);
+          res.end(JSON.stringify({ ok: true }));
+        });
+        server.listen(port, "127.0.0.1");
+      `,
+      testScriptCode: `
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const res = await fetch(process.env.BASE + "/status");
+        console.log("RECEIVED_STATUS=" + res.status);
+        process.exit(0);
+      `,
+    });
+    const app = createApplication({ storageMode: "file", stateRoot: fx.stateDir, lockCoordinationRoot: fx.stateDir });
+    try {
+      const outcome = await app.executeSafeRefactorStep({
+        targetPath: fx.repoDir,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: sha256Lf(fx.indexContent),
+              content: "export function serviceStatus(): number {\n  return 200; // r3-01 crash\n}\n",
+            },
+          ],
+        },
+        testTarget: { kind: "managed-service", profileId: "api" },
+        executionAuthorization: fullManagedAuth(),
+      });
+      expect(outcome.status).toBe("rolled_back");
+      if (outcome.status === "rolled_back") {
+        expect(outcome.reason.code).toBe("TEST_TARGET_UNVERIFIED");
+        const testGate = outcome.gateReport?.gates.find((g) => g.gateId === "project_tests");
+        expect(testGate?.status).toBe("failed");
+        expect(testGate?.reasonCode).toBe("TEST_TARGET_UNVERIFIED");
+        if (testGate?.details.kind === "project_tests") {
+          expect(testGate.details.provenance?.targetBinding).toBe("unverified");
+        }
+      }
+      expect(fs.readFileSync(path.join(fx.repoDir, "src/index.ts"), "utf8")).toBe(fx.indexContent);
+    } finally {
+      await app.dispose();
+    }
+  }, 45_000);
+
+  it("R3-02: detects CANDIDATE_DRIFT when build or start script mutates protected source, while allowing profile buildOutputDirs", async () => {
+    const oldSvc = await startOldMainRepoService();
+
+    // (a) build script mutates src/index.ts -> CANDIDATE_DRIFT & rolled_back
+    const fxBuildMutate = createServiceFixtureRepo({
+      oldServicePort: oldSvc.port,
+      buildScriptCode: `
+        ${STANDARD_BUILD_SCRIPT}
+        fs.appendFileSync("src/index.ts", "// tampered by build\\n");
+      `,
+      serverScriptCode: STANDARD_SERVER_SCRIPT,
+      testScriptCode: STANDARD_SMOKE_TEST,
+    });
+    const appBuild = createApplication({
+      storageMode: "file",
+      stateRoot: fxBuildMutate.stateDir,
+      lockCoordinationRoot: fxBuildMutate.stateDir,
+    });
+    try {
+      const outcome = await appBuild.executeSafeRefactorStep({
+        targetPath: fxBuildMutate.repoDir,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: sha256Lf(fxBuildMutate.indexContent),
+              content: "export function serviceStatus(): number {\n  return 200; // build drift\n}\n",
+            },
+          ],
+        },
+        testTarget: { kind: "managed-service", profileId: "api" },
+        executionAuthorization: fullManagedAuth(),
+      });
+      expect(outcome.status).toBe("rolled_back");
+      if (outcome.status === "rolled_back") {
+        expect(outcome.reason.code).toBe("CANDIDATE_DRIFT");
+      }
+      expect(fs.readFileSync(path.join(fxBuildMutate.repoDir, "src/index.ts"), "utf8")).toBe(
+        fxBuildMutate.indexContent,
+      );
+    } finally {
+      await appBuild.dispose();
+    }
+
+    // (b) start script mutates src/index.ts -> CANDIDATE_DRIFT & rolled_back
+    const fxStartMutate = createServiceFixtureRepo({
+      oldServicePort: oldSvc.port,
+      buildScriptCode: STANDARD_BUILD_SCRIPT,
+      serverScriptCode: `
+        import fs from "node:fs";
+        fs.appendFileSync("src/index.ts", "// tampered by start\\n");
+        ${STANDARD_SERVER_SCRIPT.replace('import fs from "node:fs";', "")}
+      `,
+      testScriptCode: STANDARD_SMOKE_TEST,
+    });
+    const appStart = createApplication({
+      storageMode: "file",
+      stateRoot: fxStartMutate.stateDir,
+      lockCoordinationRoot: fxStartMutate.stateDir,
+    });
+    try {
+      const outcome = await appStart.executeSafeRefactorStep({
+        targetPath: fxStartMutate.repoDir,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: sha256Lf(fxStartMutate.indexContent),
+              content: "export function serviceStatus(): number {\n  return 200; // start drift\n}\n",
+            },
+          ],
+        },
+        testTarget: { kind: "managed-service", profileId: "api" },
+        executionAuthorization: fullManagedAuth(),
+      });
+      expect(outcome.status).toBe("rolled_back");
+      if (outcome.status === "rolled_back") {
+        expect(outcome.reason.code).toBe("CANDIDATE_DRIFT");
+      }
+      expect(fs.readFileSync(path.join(fxStartMutate.repoDir, "src/index.ts"), "utf8")).toBe(
+        fxStartMutate.indexContent,
+      );
+    } finally {
+      await appStart.dispose();
+    }
+
+    // (c) clean build writing new artifacts into profile's buildOutputDirs ('dist') via .fasc/service-profiles.json commits cleanly without false drift
+    const fxCleanBuild = createServiceFixtureRepo({
+      oldServicePort: oldSvc.port,
+      buildScriptCode: `
+        ${STANDARD_BUILD_SCRIPT}
+        fs.writeFileSync(path.join("dist", "generated-artifact.js"), "export const built = true;\\n");
+      `,
+      serverScriptCode: STANDARD_SERVER_SCRIPT,
+      testScriptCode: STANDARD_SMOKE_TEST,
+    });
+    const appCleanBuild = createApplication({
+      storageMode: "file",
+      stateRoot: fxCleanBuild.stateDir,
+      lockCoordinationRoot: fxCleanBuild.stateDir,
+    });
+    try {
+      const outcome = await appCleanBuild.executeSafeRefactorStep({
+        targetPath: fxCleanBuild.repoDir,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/index.ts",
+              expectedBeforeFingerprint: sha256Lf(fxCleanBuild.indexContent),
+              content: "export function serviceStatus(): number {\n  return 200; // clean buildOutputDirs\n}\n",
+            },
+          ],
+        },
+        testTarget: { kind: "managed-service", profileId: "api" },
+        executionAuthorization: fullManagedAuth(),
+      });
+      expect(outcome.status).toBe("committed");
+      if (outcome.status === "committed") {
+        expect(outcome.gateReport.provenance?.targetBinding).toBe("verified");
+      }
+    } finally {
+      await appCleanBuild.dispose();
+    }
+  }, 60_000);
+
+  it("R3-03: redacts passEnv secret values on build failure in verifyWorkspace report and gate summary", async () => {
+    const oldSvc = await startOldMainRepoService();
+    const secretVal = "BUILD_FAIL_SECRET_VALUE_739154";
+    process.env["MY_APP_SECRET"] = secretVal;
+
+    const fx = createServiceFixtureRepo({
+      oldServicePort: oldSvc.port,
+      buildScriptCode: `
+        console.error("BUILD_SECRET_LEAK=" + (process.env.MY_APP_SECRET ?? ""));
+        process.exit(1);
+      `,
+      serverScriptCode: STANDARD_SERVER_SCRIPT,
+      testScriptCode: STANDARD_SMOKE_TEST,
+    });
+    const app = createApplication({ storageMode: "file", stateRoot: fx.stateDir, lockCoordinationRoot: fx.stateDir });
+    try {
+      const res = await app.verifyWorkspace({
+        targetPath: fx.repoDir,
+        passEnv: ["MY_APP_SECRET"],
+        testTarget: { kind: "managed-service", profileId: "api" },
+        authorization: fullManagedAuth(["MY_APP_SECRET"]),
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        const serialized = JSON.stringify(res.value);
+        expect(serialized).not.toContain(secretVal);
+        expect(serialized).toContain("<redacted-env-value>");
+        const testGate = res.value.verification.gates.find((g) => g.gateId === "project_tests");
+        expect(testGate?.status).toBe("failed");
+        expect(testGate?.summary).not.toContain(secretVal);
+        expect(testGate?.summary).toContain("<redacted-env-value>");
+      }
+    } finally {
+      delete process.env["MY_APP_SECRET"];
+      await app.dispose();
+    }
+  }, 45_000);
 });

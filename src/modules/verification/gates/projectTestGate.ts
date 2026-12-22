@@ -1,4 +1,3 @@
-import path from "node:path";
 import type { ProjectTestCommandSpec } from "../../../languages/contracts/public.js";
 import { resolveProjectRoot } from "../../../platform/fs/projectRootResolver.js";
 import { createWorkspaceBoundary } from "../../../platform/fs/workspaceBoundary.js";
@@ -7,41 +6,35 @@ import { runProcess } from "../../../platform/process/runProcess.js";
 import type { ProjectRootPath } from "../../../shared/languageId.js";
 import { isValidExecutionAuthorization } from "../domain/aggregateDecision.js";
 import type {
-  CandidateDriftCheckResult,
   ManagedServicePreparationOutcome,
   TestTarget,
-  VerificationTargetBinding,
 } from "../domain/testTargetTypes.js";
 import type {
   ExecutionAuthorization,
-  GateReasonCode,
-  GateStatus,
   ProjectTestEnvironmentFingerprint,
   VerificationGateReport,
   VerificationPolicy,
 } from "../domain/verificationTypes.js";
 import type {
   CandidateDriftTrackerPort,
-  ControlledProcessResult,
   ProcessRunnerPort,
   ProjectTestCommandResolverPort,
 } from "../ports.js";
 import {
-  SELF_CONTAINED_PROVENANCE_LIMITATION,
   UNVERIFIED_TARGET_LIMITATION,
   computePolicyFingerprint,
-  evaluateManagedServicePostTestProof,
-  formatDriftFailureSummary,
   readPassEnvValuesForRedaction,
   resolveCandidateFingerprint,
   resolveToolchainFingerprint,
-  sanitizeOutputAndSecrets,
 } from "./projectTestProvenance.js";
 import {
+  buildExecutedTestReport,
+  evaluateFinalTestOutcome,
+  mergeGateEnvOverrides,
+} from "./projectTestReporting.js";
+import {
   buildStaticProjectTestReport,
-  classifyProcessOutcome,
   evaluatePreExecutionTargetGuards,
-  makeProjectTestDetails,
   makeProjectTestProvenance,
   mapProcessErrorReport,
 } from "./projectTestTargetGuard.js";
@@ -67,109 +60,42 @@ export interface ProjectTestGateInput {
 
 const DEFAULT_PROCESS_RUNNER: ProcessRunnerPort = { run: (options) => runProcess(options) };
 
-function mergeGateEnvOverrides(
-  specEnv: Readonly<Record<string, string>> | undefined,
-  inputEnv: Readonly<Record<string, string>> | undefined,
-  managedEnv: Readonly<Record<string, string>> | undefined,
-): Record<string, string> {
-  const merged: Record<string, string> = {
-    CI: "true",
-    NO_COLOR: "1",
-    ...(specEnv ?? {}),
-    ...(inputEnv ?? {}),
-    ...(managedEnv ?? {}),
-  };
-  const specPy = specEnv?.PYTHONPATH?.trim() ?? "";
-  const inputPy = inputEnv?.PYTHONPATH?.trim() ?? "";
-  if (specPy.length > 0 && inputPy.length > 0) {
-    const combined = [...specPy.split(path.delimiter), ...inputPy.split(path.delimiter)]
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
-    merged.PYTHONPATH = [...new Set(combined)].join(path.delimiter);
-  }
-  return merged;
-}
-
-function evaluateFinalTestOutcome(params: {
-  readonly output: ControlledProcessResult;
-  readonly driftResult: CandidateDriftCheckResult | null;
-  readonly managedReady: Extract<ManagedServicePreparationOutcome, { readonly status: "ready" }> | undefined;
-  readonly expectedCandidateFingerprint: string;
-}): {
-  readonly status: GateStatus;
-  readonly reasonCode: GateReasonCode;
-  readonly summary: string;
-  readonly targetBinding: VerificationTargetBinding;
-  readonly limitations: readonly string[];
-} {
-  const baseOutcome = classifyProcessOutcome(params.output);
-  if (params.driftResult !== null && params.driftResult.drifted) {
-    return {
-      status: "failed",
-      reasonCode: "CANDIDATE_DRIFT",
-      summary: formatDriftFailureSummary(params.driftResult),
-      targetBinding: "unverified",
-      limitations: [UNVERIFIED_TARGET_LIMITATION],
-    };
-  }
-  if (params.managedReady !== undefined) {
-    return evaluateManagedServicePostTestProof({
-      managedOutcome: params.managedReady,
-      expectedCandidateFingerprint: params.expectedCandidateFingerprint,
-      baseOutcome,
-    });
-  }
+function buildGateEnvFingerprint(
+  mergedEnvOverrides: Readonly<Record<string, string>>,
+  extraAllowedKeys: readonly string[],
+  validatedPassEnvKeys: readonly string[],
+): ProjectTestEnvironmentFingerprint {
   return {
-    ...baseOutcome,
-    targetBinding: "local",
-    limitations: [SELF_CONTAINED_PROVENANCE_LIMITATION],
+    platform: process.platform,
+    nodeVersion: process.version,
+    allowedEnvKeys: [...new Set([...getMinimalAllowedEnvKeys(), ...extraAllowedKeys])],
+    overrideEnvKeys: Object.keys(mergedEnvOverrides).sort(),
+    ...(validatedPassEnvKeys.length > 0 ? { passedEnvKeys: validatedPassEnvKeys } : {}),
   };
 }
 
-function buildExecutedTestReport(params: {
+async function runAuthorizedTestProcess(params: {
   readonly input: ProjectTestGateInput;
   readonly spec: ProjectTestCommandSpec;
-  readonly output: ControlledProcessResult;
-  readonly finalOutcome: ReturnType<typeof evaluateFinalTestOutcome>;
-  readonly envFingerprint: ProjectTestEnvironmentFingerprint;
-  readonly provenanceBase: ResolvedProvenanceBase;
-  readonly sanitizeRoots: readonly string[];
-  readonly secretValues: readonly string[];
-  readonly elapsed: number;
-}): VerificationGateReport {
-  const { input, spec, output, finalOutcome, sanitizeRoots, secretValues } = params;
-  return {
-    gateId: "project_tests",
-    status: finalOutcome.status,
-    reasonCode: finalOutcome.reasonCode,
-    summary: sanitizeOutputAndSecrets(finalOutcome.summary, sanitizeRoots, secretValues, 2_000),
-    durationMs: params.elapsed,
-    warnings: output.outputTruncated
-      ? ["Subprocess output exceeded configured byte cap and was truncated."]
-      : [],
-    details: makeProjectTestDetails({
-      scriptPresent: true,
-      testScript: spec.runnerLabel,
-      authorized: true,
-      commandDisplay: spec.display,
-      exitCode: output.exitCode,
-      signal: output.signal,
-      terminationReason: output.terminationReason,
-      timedOut: output.timedOut,
-      durationMs: output.durationMs,
-      stdoutTruncated: output.stdoutTruncated,
-      stderrTruncated: output.stderrTruncated,
-      stdoutSummary: sanitizeOutputAndSecrets(output.stdout, sanitizeRoots, secretValues, input.policy.summaryMaxChars),
-      stderrSummary: sanitizeOutputAndSecrets(output.stderr, sanitizeRoots, secretValues, input.policy.summaryMaxChars),
-      environmentFingerprint: params.envFingerprint,
-      testTarget: params.provenanceBase.testTarget,
-      provenance: makeProjectTestProvenance(
-        params.provenanceBase,
-        finalOutcome.targetBinding,
-        finalOutcome.limitations,
-      ),
-    }),
-  };
+  readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+  readonly extraAllowedKeys: readonly string[];
+}) {
+  const { input, spec, mergedEnvOverrides, extraAllowedKeys } = params;
+  if (input.candidateDriftTracker !== undefined) {
+    await input.candidateDriftTracker.captureBeforeTests();
+  }
+  const runner = input.processRunner ?? DEFAULT_PROCESS_RUNNER;
+  return runner.run({
+    command: spec.command,
+    args: spec.args,
+    cwd: spec.cwdAbs,
+    timeoutMs: input.policy.timeoutMs,
+    maxStdoutBytes: input.policy.maxStdoutBytes,
+    maxStderrBytes: input.policy.maxStderrBytes,
+    envOverrides: mergedEnvOverrides,
+    ...(extraAllowedKeys.length > 0 ? { extraAllowedEnvKeys: extraAllowedKeys } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  });
 }
 
 async function executeAuthorizedTests(params: {
@@ -189,35 +115,31 @@ async function executeAuthorizedTests(params: {
     managedReady?.testEnvOverrides,
   );
   const extraAllowedKeys = [...new Set([...(spec.extraAllowedEnvKeys ?? []), ...validatedPassEnvKeys])];
-  const envFingerprint: ProjectTestEnvironmentFingerprint = {
-    platform: process.platform,
-    nodeVersion: process.version,
-    allowedEnvKeys: [...new Set([...getMinimalAllowedEnvKeys(), ...extraAllowedKeys])],
-    overrideEnvKeys: Object.keys(mergedEnvOverrides).sort(),
-    ...(validatedPassEnvKeys.length > 0 ? { passedEnvKeys: validatedPassEnvKeys } : {}),
-  };
+  const envFingerprint = buildGateEnvFingerprint(
+    mergedEnvOverrides,
+    extraAllowedKeys,
+    validatedPassEnvKeys,
+  );
   const secretValues = readPassEnvValuesForRedaction(validatedPassEnvKeys);
 
-  if (input.candidateDriftTracker !== undefined) {
-    await input.candidateDriftTracker.captureBeforeTests();
-  }
-
-  const runner = input.processRunner ?? DEFAULT_PROCESS_RUNNER;
-  const runResult = await runner.run({
-    command: spec.command,
-    args: spec.args,
-    cwd: spec.cwdAbs,
-    timeoutMs: input.policy.timeoutMs,
-    maxStdoutBytes: input.policy.maxStdoutBytes,
-    maxStderrBytes: input.policy.maxStderrBytes,
-    envOverrides: mergedEnvOverrides,
-    ...(extraAllowedKeys.length > 0 ? { extraAllowedEnvKeys: extraAllowedKeys } : {}),
-    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  const runResult = await runAuthorizedTestProcess({
+    input,
+    spec,
+    mergedEnvOverrides,
+    extraAllowedKeys,
   });
 
   const elapsed = Date.now() - startedAt;
   if (!runResult.ok) {
-    return mapProcessErrorReport(runResult.error, spec, envFingerprint, provenanceBase, elapsed);
+    return mapProcessErrorReport(
+      runResult.error,
+      spec,
+      envFingerprint,
+      provenanceBase,
+      elapsed,
+      sanitizeRoots,
+      secretValues,
+    );
   }
   const driftResult =
     input.candidateDriftTracker !== undefined
@@ -230,7 +152,7 @@ async function executeAuthorizedTests(params: {
     expectedCandidateFingerprint: provenanceBase.candidateFingerprint,
   });
   return buildExecutedTestReport({
-    input,
+    policy: input.policy,
     spec,
     output: runResult.value,
     finalOutcome,
@@ -328,9 +250,11 @@ export async function runProjectTestGate(
     );
   }
 
+  const sanitizeRoots = [projectRootResult.value, boundaryResult.value.canonicalRoot];
   const provenanceBase = buildProvenanceBase(boundaryResult.value.canonicalRoot, input);
   const guardResult = evaluatePreExecutionTargetGuards({
     passEnvKeys: input.passEnvKeys ?? [],
+    sanitizeRoots,
     provenanceBase,
     startedAt,
     ...(input.authorization !== undefined ? { authorization: input.authorization } : {}),
@@ -355,7 +279,7 @@ export async function runProjectTestGate(
 
   return executeAuthorizedTests({
     input,
-    sanitizeRoots: [projectRootResult.value, boundaryResult.value.canonicalRoot],
+    sanitizeRoots,
     spec: specOrReport,
     provenanceBase,
     validatedPassEnvKeys: guardResult,

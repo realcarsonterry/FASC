@@ -195,7 +195,6 @@ function createWitnessRequestHandler(
   state: { observedRequestCount: number; identityMismatchDetail: string | null },
 ): http.RequestListener {
   return (clientReq, clientRes) => {
-    state.observedRequestCount += 1;
     const proxyReq = http.request(
       {
         hostname: LOOPBACK_HOST,
@@ -208,6 +207,7 @@ function createWitnessRequestHandler(
         },
       },
       (proxyRes) => {
+        state.observedRequestCount += 1;
         const mismatch = checkResponseIdentityMismatch(proxyRes.headers, options);
         if (mismatch !== null && state.identityMismatchDetail === null) {
           state.identityMismatchDetail = mismatch;
