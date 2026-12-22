@@ -75,10 +75,13 @@ export type {
   RefactorSliceReport,
   SharedBottleneckKind,
   SharedStateBottleneck,
+  SliceClosureCandidate,
+  SliceClosureRiskSignal,
   SliceCycleContext,
   SliceCycleSymbolEdge,
   SliceEscapeHatchSummary,
   SliceInternalEdge,
+  SliceSymbolEvidenceLocation,
   SliceSymbolNode,
   TsconfigSliceSummary,
 } from "./domain/refactorSliceTypes.js";

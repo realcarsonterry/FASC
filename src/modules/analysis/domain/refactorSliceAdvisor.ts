@@ -13,6 +13,7 @@ import type {
   SliceInternalEdge,
   SliceSymbolNode,
 } from "./refactorSliceTypes.js";
+import { buildSliceClosureCandidates } from "./sliceClosureCandidateBuilder.js";
 
 function buildAdjacency(edges: readonly SliceInternalEdge[], validIds: ReadonlySet<SymbolId>) {
   const forward = new Map<SymbolId, Set<SymbolId>>();
@@ -215,9 +216,18 @@ export function adviseRefactorSlice(input: RefactorSliceAdvisorInput): RefactorS
   }).sort((a, b) => b.estimatedLines - a.estimatedLines || a.suggestedTargetStem.localeCompare(b.suggestedTargetStem));
 
   const cohesiveClusters: readonly CohesiveCluster[] = rawClusters.map((item, idx) => ({ clusterId: `cluster-${idx + 1}`, ...item }));
+  const closureCandidates = buildSliceClosureCandidates({
+    exportedSeeds,
+    byId,
+    forward,
+    reverse,
+    mutableIds,
+    cycles: input.cycles,
+  });
   return {
     cohesiveClusters,
     sharedStateBottlenecks: detectBottlenecks(input.symbols, byId, reverse, helperOwners, groups),
     cycleBreakHints: buildCycleHints(input.cycles),
+    closureCandidates,
   };
 }

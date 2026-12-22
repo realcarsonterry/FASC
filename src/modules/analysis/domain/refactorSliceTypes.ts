@@ -11,7 +11,7 @@ import type {
 import type { SymbolId, SymbolKind } from "../../../shared/symbolId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { EscapeHatchFinding, FileComplexityMetrics } from "./fitnessTypes.js";
-import type { ResidualUnknown } from "./types.js";
+import type { ResidualUnknown, SourcePosition } from "./types.js";
 
 export const DEFAULT_SLICE_MAX_CONSUMERS = 50;
 export const MAX_SLICE_MAX_CONSUMERS = 200;
@@ -66,10 +66,45 @@ export interface CycleBreakHint {
   readonly suggestion: string;
 }
 
+export type SliceClosureRiskSignal =
+  | "shared_private_dependency"
+  | "mutable_module_state"
+  | "top_level_side_effect"
+  | "participates_in_cycle"
+  | "large_closure";
+
+export interface SliceSymbolEvidenceLocation {
+  readonly symbolId: SymbolId;
+  readonly name: string;
+  readonly position: SourcePosition;
+}
+
+export interface SliceClosureCandidate {
+  readonly symbolId: SymbolId;
+  readonly name: string;
+  readonly kind: SymbolKind;
+  readonly position: SourcePosition;
+  readonly effectiveLines: number;
+  readonly maxComplexity: number;
+  readonly internalReferrerIds: readonly SymbolId[];
+  readonly internalReferrerNames: readonly string[];
+  readonly exclusivePrivateClosure: readonly SymbolId[];
+  readonly exclusivePrivateClosureNames: readonly string[];
+  readonly sharedPrivateDependencies: readonly SymbolId[];
+  readonly sharedPrivateDependencyNames: readonly string[];
+  readonly mutableStateDependencies: readonly SymbolId[];
+  readonly mutableStateDependencyNames: readonly string[];
+  readonly cycleIds: readonly string[];
+  readonly estimatedLinesExtracted: number;
+  readonly riskSignals: readonly SliceClosureRiskSignal[];
+  readonly evidenceLocations: readonly SliceSymbolEvidenceLocation[];
+}
+
 export interface RefactorSliceAdvice {
   readonly cohesiveClusters: readonly CohesiveCluster[];
   readonly sharedStateBottlenecks: readonly SharedStateBottleneck[];
   readonly cycleBreakHints: readonly CycleBreakHint[];
+  readonly closureCandidates?: readonly SliceClosureCandidate[];
 }
 
 export type ExternalImportMode = RawExternalImportMode;
