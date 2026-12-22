@@ -6,11 +6,9 @@ import {
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
-import {
-  applyTextHunks,
-  countChangedLinesBetweenTexts,
-  countLogicalLines,
-} from "./domain/hunkApplier.js";
+import { DEFAULT_DIFF_BUDGET, measureChangedLines } from "./domain/changedLineDiff.js";
+import type { ChangedLineStats, DiffBudget } from "./domain/changedLineDiff.js";
+import { applyTextHunks } from "./domain/hunkApplier.js";
 import type { PatchFileOperation, PatchingError } from "./domain/patchTypes.js";
 
 export interface ComputedPatchOperation {
@@ -18,10 +16,25 @@ export interface ComputedPatchOperation {
   readonly absolutePath: string;
   readonly action: "create" | "modify" | "delete";
   readonly changedLines: number;
+  readonly addedLines: number;
+  readonly removedLines: number;
   readonly beforeContent: string | null;
   readonly beforeFingerprint: string | null;
   readonly afterFingerprint: string | null;
   readonly nextContent: string | null;
+}
+
+function measureOperationDiff(
+  beforeText: string,
+  afterText: string,
+  file: WorkspacePath,
+  budget: DiffBudget,
+): Result<ChangedLineStats, PatchingError> {
+  const measured = measureChangedLines(beforeText, afterText, budget);
+  if (!measured.ok) {
+    return err({ ...measured.error, file });
+  }
+  return measured;
 }
 
 function readExistingForOperation(
@@ -58,49 +71,92 @@ function readExistingForOperation(
   return ok({ content, fingerprint });
 }
 
-function computeEditHunksOperation(
-  op: Extract<PatchFileOperation, { readonly kind: "edit_hunks" }>,
+function computeModifiedOperation(
+  op: PatchFileOperation,
   absolutePath: string,
   existing: { readonly content: string; readonly fingerprint: string },
+  nextContent: string,
+  diffBudget: DiffBudget,
 ): Result<ComputedPatchOperation, PatchingError> {
-  const hunkApplied = applyTextHunks(existing.content, op.hunks, op.path);
-  if (!hunkApplied.ok) {
-    return hunkApplied;
+  const diffStats = measureOperationDiff(existing.content, nextContent, op.path, diffBudget);
+  if (!diffStats.ok) {
+    return diffStats;
   }
   return ok({
     operation: op,
     absolutePath,
     action: "modify",
-    changedLines: hunkApplied.value.changedLines,
+    changedLines: diffStats.value.added + diffStats.value.removed,
+    addedLines: diffStats.value.added,
+    removedLines: diffStats.value.removed,
     beforeContent: existing.content,
     beforeFingerprint: existing.fingerprint,
-    afterFingerprint: computeContentFingerprint(hunkApplied.value.content),
-    nextContent: hunkApplied.value.content,
+    afterFingerprint: computeContentFingerprint(nextContent),
+    nextContent,
+  });
+}
+
+function computeCreateOperation(
+  op: Extract<PatchFileOperation, { readonly kind: "create" }>,
+  absolutePath: string,
+  diffBudget: DiffBudget,
+): Result<ComputedPatchOperation, PatchingError> {
+  if (fs.existsSync(absolutePath)) {
+    return err({
+      code: "CREATE_TARGET_ALREADY_EXISTS",
+      message: `Cannot create '${op.path}' because the file already exists.`,
+      file: op.path,
+    });
+  }
+  const diffStats = measureOperationDiff("", op.content, op.path, diffBudget);
+  if (!diffStats.ok) {
+    return diffStats;
+  }
+  return ok({
+    operation: op,
+    absolutePath,
+    action: "create",
+    changedLines: diffStats.value.added + diffStats.value.removed,
+    addedLines: diffStats.value.added,
+    removedLines: diffStats.value.removed,
+    beforeContent: null,
+    beforeFingerprint: null,
+    afterFingerprint: computeContentFingerprint(op.content),
+    nextContent: op.content,
+  });
+}
+
+function computeDeleteOperation(
+  op: Extract<PatchFileOperation, { readonly kind: "delete" }>,
+  absolutePath: string,
+  existing: { readonly content: string; readonly fingerprint: string },
+  diffBudget: DiffBudget,
+): Result<ComputedPatchOperation, PatchingError> {
+  const diffStats = measureOperationDiff(existing.content, "", op.path, diffBudget);
+  if (!diffStats.ok) {
+    return diffStats;
+  }
+  return ok({
+    operation: op,
+    absolutePath,
+    action: "delete",
+    changedLines: diffStats.value.added + diffStats.value.removed,
+    addedLines: diffStats.value.added,
+    removedLines: diffStats.value.removed,
+    beforeContent: existing.content,
+    beforeFingerprint: existing.fingerprint,
+    afterFingerprint: null,
+    nextContent: null,
   });
 }
 
 export function computeSinglePatchOperation(
   op: PatchFileOperation,
   absolutePath: string,
+  diffBudget: DiffBudget = DEFAULT_DIFF_BUDGET,
 ): Result<ComputedPatchOperation, PatchingError> {
   if (op.kind === "create") {
-    if (fs.existsSync(absolutePath)) {
-      return err({
-        code: "CREATE_TARGET_ALREADY_EXISTS",
-        message: `Cannot create '${op.path}' because the file already exists.`,
-        file: op.path,
-      });
-    }
-    return ok({
-      operation: op,
-      absolutePath,
-      action: "create",
-      changedLines: countLogicalLines(op.content),
-      beforeContent: null,
-      beforeFingerprint: null,
-      afterFingerprint: computeContentFingerprint(op.content),
-      nextContent: op.content,
-    });
+    return computeCreateOperation(op, absolutePath, diffBudget);
   }
 
   const existing = readExistingForOperation(absolutePath, op.path, op.expectedBeforeFingerprint);
@@ -108,38 +164,28 @@ export function computeSinglePatchOperation(
     return existing;
   }
   if (op.kind === "delete") {
-    return ok({
-      operation: op,
-      absolutePath,
-      action: "delete",
-      changedLines: countLogicalLines(existing.value.content),
-      beforeContent: existing.value.content,
-      beforeFingerprint: existing.value.fingerprint,
-      afterFingerprint: null,
-      nextContent: null,
-    });
+    return computeDeleteOperation(op, absolutePath, existing.value, diffBudget);
   }
   if (op.kind === "replace_full") {
     const nextContent = preserveLineEndings(op.content, existing.value.content);
-    return ok({
-      operation: op,
-      absolutePath,
-      action: "modify",
-      changedLines: countChangedLinesBetweenTexts(existing.value.content, nextContent),
-      beforeContent: existing.value.content,
-      beforeFingerprint: existing.value.fingerprint,
-      afterFingerprint: computeContentFingerprint(nextContent),
-      nextContent,
-    });
+    return computeModifiedOperation(op, absolutePath, existing.value, nextContent, diffBudget);
   }
-
   if (op.kind === "edit_hunks") {
-    return computeEditHunksOperation(op, absolutePath, existing.value);
+    const hunkApplied = applyTextHunks(existing.value.content, op.hunks, op.path);
+    if (!hunkApplied.ok) {
+      return hunkApplied;
+    }
+    return computeModifiedOperation(
+      op,
+      absolutePath,
+      existing.value,
+      hunkApplied.value.content,
+      diffBudget,
+    );
   }
 
   // Compile-time exhaustiveness guard: adding a new PatchFileOperation kind without
-  // handling it here must fail `npm run typecheck` instead of silently falling through
-  // into the `edit_hunks` branch above.
+  // handling it here must fail `npm run typecheck` instead of silently falling through.
   const unsupportedOperation: never = op;
   throw new Error(
     `Unsupported patch operation kind: ${JSON.stringify(unsupportedOperation)}`,

@@ -39,11 +39,15 @@ function summarizeBlastRadius(
   computed: readonly ComputedPatchOperation[],
 ): PatchBlastRadiusSummary {
   let totalChangedLines = 0;
+  let addedLines = 0;
+  let removedLines = 0;
   let createCount = 0;
   let modifyCount = 0;
   let deleteCount = 0;
   for (const item of computed) {
     totalChangedLines += item.changedLines;
+    addedLines += item.addedLines;
+    removedLines += item.removedLines;
     if (item.action === "create") {
       createCount += 1;
     } else if (item.action === "modify") {
@@ -52,7 +56,15 @@ function summarizeBlastRadius(
       deleteCount += 1;
     }
   }
-  return { fileCount: computed.length, totalChangedLines, createCount, modifyCount, deleteCount };
+  return {
+    fileCount: computed.length,
+    totalChangedLines,
+    addedLines,
+    removedLines,
+    createCount,
+    modifyCount,
+    deleteCount,
+  };
 }
 
 function assembleVerifiedPatchPlan(
@@ -70,6 +82,8 @@ function assembleVerifiedPatchPlan(
       kind: item.operation.kind,
       path: item.operation.path,
       changedLines: item.changedLines,
+      addedLines: item.addedLines,
+      removedLines: item.removedLines,
       expectedBeforeFingerprint: item.beforeFingerprint,
       ...(item.operation.kind === "edit_hunks" ? { hunkCount: item.operation.hunks.length } : {}),
     });

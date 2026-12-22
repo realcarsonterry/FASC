@@ -87,6 +87,8 @@ export const DEFAULT_PATCH_BLAST_RADIUS_POLICY: PatchBlastRadiusPolicy = {
 export interface PatchBlastRadiusSummary {
   readonly fileCount: number;
   readonly totalChangedLines: number;
+  readonly addedLines: number;
+  readonly removedLines: number;
   readonly createCount: number;
   readonly modifyCount: number;
   readonly deleteCount: number;
@@ -96,6 +98,8 @@ export interface VerifiedPatchOperationSummary {
   readonly kind: PatchFileOperation["kind"];
   readonly path: WorkspacePath;
   readonly changedLines: number;
+  readonly addedLines: number;
+  readonly removedLines: number;
   readonly expectedBeforeFingerprint: string | null;
   readonly hunkCount?: number;
 }
@@ -121,6 +125,8 @@ export interface AppliedPatchFileRecord {
   readonly path: WorkspacePath;
   readonly action: "create" | "modify" | "delete";
   readonly changedLines: number;
+  readonly addedLines: number;
+  readonly removedLines: number;
   readonly beforeFingerprint: string | null;
   readonly afterFingerprint: string | null;
 }
@@ -150,6 +156,7 @@ export type PatchingErrorCode =
   | "PATCH_PATH_OUTSIDE_WORKSPACE"
   | "CASE_CONFLICT_PATH"
   | "BLAST_RADIUS_EXCEEDED"
+  | "DIFF_BUDGET_EXCEEDED"
   | "LOCK_BEHAVIOR_NON_TEST_FILE_FORBIDDEN"
   | "TEST_FILE_EDIT_FORBIDDEN"
   | "FILE_DELETE_FORBIDDEN"
@@ -204,6 +211,8 @@ export interface ApplyVerifiedPatchInput {
   readonly plan: VerifiedPatchPlan;
   readonly operations: readonly PatchFileOperationInput[];
   readonly syntaxSupport: SyntaxAndPatchSupportPort;
+  readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
+  readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
   readonly fileWriter?: PatchFileWriter;
   readonly fileDeleter?: PatchFileDeleter;
 }

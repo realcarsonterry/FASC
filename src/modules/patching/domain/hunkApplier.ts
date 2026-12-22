@@ -1,11 +1,11 @@
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
+import { normalizeToLf } from "./changedLineDiff.js";
 import type { PatchTextHunk, PatchingError } from "./patchTypes.js";
 
 export interface HunkApplyOutput {
   readonly content: string;
-  readonly changedLines: number;
 }
 
 interface LocatedHunkMatch {
@@ -14,47 +14,6 @@ interface LocatedHunkMatch {
   readonly end: number;
   readonly oldText: string;
   readonly newText: string;
-}
-
-export function normalizeToLf(text: string): string {
-  return text.replace(/\r\n/g, "\n");
-}
-
-function splitLogicalLines(text: string): readonly string[] {
-  if (text.length === 0) {
-    return [];
-  }
-  const normalized = normalizeToLf(text);
-  const trimmed = normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized;
-  return trimmed.split("\n");
-}
-
-export function countLogicalLines(text: string): number {
-  return splitLogicalLines(text).length;
-}
-
-export function countChangedLinesBetweenTexts(beforeText: string, afterText: string): number {
-  const beforeLines = splitLogicalLines(beforeText);
-  const afterLines = splitLogicalLines(afterText);
-
-  let prefix = 0;
-  const maxPrefix = Math.min(beforeLines.length, afterLines.length);
-  while (prefix < maxPrefix && beforeLines[prefix] === afterLines[prefix]) {
-    prefix += 1;
-  }
-
-  let suffix = 0;
-  const maxSuffix = Math.min(beforeLines.length - prefix, afterLines.length - prefix);
-  while (
-    suffix < maxSuffix &&
-    beforeLines[beforeLines.length - 1 - suffix] === afterLines[afterLines.length - 1 - suffix]
-  ) {
-    suffix += 1;
-  }
-
-  const removedLines = beforeLines.length - prefix - suffix;
-  const addedLines = afterLines.length - prefix - suffix;
-  return removedLines + addedLines;
 }
 
 function locateHunkMatches(
@@ -153,16 +112,14 @@ export function applyTextHunks(
   }
 
   let updated = normalizedSource;
-  let changedLines = 0;
   for (let i = sortedMatches.length - 1; i >= 0; i -= 1) {
     const match = sortedMatches[i];
     if (match === undefined) {
       continue;
     }
     updated = updated.slice(0, match.start) + match.newText + updated.slice(match.end);
-    changedLines += countChangedLinesBetweenTexts(match.oldText, match.newText);
   }
 
   const finalContent = usesCrlf ? updated.replace(/\n/g, "\r\n") : updated;
-  return ok({ content: finalContent, changedLines });
+  return ok({ content: finalContent });
 }

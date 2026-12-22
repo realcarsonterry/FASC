@@ -12,6 +12,7 @@ import type { WorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
+import { validateApprovedDeleteScope } from "./domain/patchPolicy.js";
 import type {
   AppliedPatchFileRecord,
   ApplyVerifiedPatchInput,
@@ -190,6 +191,8 @@ function buildVerifiedPatchReceipt(
     path: item.operation.path,
     action: item.action,
     changedLines: item.changedLines,
+    addedLines: item.addedLines,
+    removedLines: item.removedLines,
     beforeFingerprint: item.beforeFingerprint,
     afterFingerprint: item.afterFingerprint,
   }));
@@ -235,6 +238,16 @@ export async function applyVerifiedPatch(
       message:
         "Patch planFingerprint does not match the normalized patch payload; re-plan before applying.",
     });
+  }
+
+  const deleteScopeCheck = validateApprovedDeleteScope(
+    computed.map((item) => item.operation),
+    plan.expectedFileFingerprints,
+    input.approvedDeleteFingerprints,
+    input.requiredDeleteApprovalPaths,
+  );
+  if (!deleteScopeCheck.ok) {
+    return deleteScopeCheck;
   }
 
   const io = {

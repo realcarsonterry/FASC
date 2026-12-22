@@ -3,7 +3,7 @@ import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import { compareWorkspacePaths } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
-import { normalizeToLf } from "./hunkApplier.js";
+import { normalizeToLf } from "./changedLineDiff.js";
 import {
   ABSOLUTE_MAX_PATCH_CHANGED_LINES,
   ABSOLUTE_MAX_PATCH_FILES,
@@ -233,6 +233,33 @@ function normalizeOperationForFingerprint(op: PatchFileOperation): object {
         expectedBeforeFingerprint: op.expectedBeforeFingerprint,
       };
   }
+}
+
+export function validateApprovedDeleteScope(
+  operations: readonly PatchFileOperation[],
+  actualBeforeFingerprints: Readonly<Record<WorkspacePath, string | null>>,
+  approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>,
+  requiredDeleteApprovalPaths?: readonly WorkspacePath[],
+): Result<void, PatchingError> {
+  if (requiredDeleteApprovalPaths === undefined || requiredDeleteApprovalPaths.length === 0) {
+    return ok(undefined);
+  }
+  const requiredSet = new Set<WorkspacePath>(requiredDeleteApprovalPaths);
+  for (const op of operations) {
+    if (op.kind !== "delete" || !requiredSet.has(op.path)) {
+      continue;
+    }
+    const approvedFp = approvedDeleteFingerprints?.[op.path];
+    const currentFp = actualBeforeFingerprints[op.path] ?? null;
+    if (approvedFp === undefined || currentFp === null || approvedFp !== currentFp) {
+      return err({
+        code: "FILE_DELETE_FORBIDDEN",
+        message: `Deleting risk-flagged file '${op.path}' is forbidden without a matching fingerprint-bound approval.`,
+        file: op.path,
+      });
+    }
+  }
+  return ok(undefined);
 }
 
 export function serializePatchPlanForFingerprint(payload: PatchPlanFingerprintPayload): string {
