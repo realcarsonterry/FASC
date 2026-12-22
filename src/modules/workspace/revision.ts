@@ -14,7 +14,22 @@ const IGNORED_DIRECTORIES = new Set([
   ".git",
 ]);
 
-const HASHED_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".json"]);
+const HASHED_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".jsx",
+  ".py",
+  ".pyi",
+  ".go",
+  ".json",
+  ".toml",
+  ".mod",
+]);
 
 function compareStrings(left: string, right: string): number {
   if (left < right) {

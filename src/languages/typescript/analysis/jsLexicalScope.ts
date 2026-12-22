@@ -41,6 +41,37 @@ function collectStatementBindings(stmt: ts.Statement, target: Set<string>): void
   }
 }
 
+function isVarDeclarationList(declList: ts.VariableDeclarationList): boolean {
+  return (declList.flags & ts.NodeFlags.BlockScoped) === 0;
+}
+
+function collectHoistedVarBindings(node: ts.Node, target: Set<string>): void {
+  ts.forEachChild(node, (child) => {
+    if (ts.isFunctionLike(child) || ts.isClassLike(child)) return;
+    if (ts.isVariableStatement(child) && isVarDeclarationList(child.declarationList)) {
+      for (const decl of child.declarationList.declarations) {
+        collectBindingNames(decl.name, target);
+      }
+      return;
+    }
+    if (
+      (ts.isForStatement(child) || ts.isForInStatement(child) || ts.isForOfStatement(child)) &&
+      child.initializer !== undefined &&
+      ts.isVariableDeclarationList(child.initializer) &&
+      isVarDeclarationList(child.initializer)
+    ) {
+      for (const decl of child.initializer.declarations) {
+        collectBindingNames(decl.name, target);
+      }
+    }
+    if (ts.isFunctionDeclaration(child) && child.name !== undefined) {
+      target.add(child.name.text);
+      return;
+    }
+    collectHoistedVarBindings(child, target);
+  });
+}
+
 function collectForLoopBindings(
   node: ts.ForStatement | ts.ForInStatement | ts.ForOfStatement,
 ): Set<string> | null {
@@ -54,19 +85,34 @@ function collectForLoopBindings(
   return names;
 }
 
+function collectFunctionScopeBindings(node: ts.SignatureDeclarationBase): Set<string> {
+  const names = new Set<string>();
+  if ((ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) && node.name !== undefined) {
+    names.add(node.name.text);
+  }
+  for (const param of node.parameters) collectBindingNames(param.name, names);
+  const body = (node as ts.FunctionLikeDeclaration).body;
+  if (body !== undefined) collectHoistedVarBindings(body, names);
+  return names;
+}
+
 export function collectJsScopeBindings(node: ts.Node): Set<string> | null {
-  if (ts.isSourceFile(node) || ts.isBlock(node)) {
+  if (ts.isSourceFile(node)) {
+    const names = new Set<string>();
+    for (const stmt of node.statements) collectStatementBindings(stmt, names);
+    collectHoistedVarBindings(node, names);
+    return names;
+  }
+  if (ts.isBlock(node) || ts.isCaseClause(node) || ts.isDefaultClause(node)) {
     const names = new Set<string>();
     for (const stmt of node.statements) collectStatementBindings(stmt, names);
     return names;
   }
   if (ts.isFunctionLike(node)) {
-    const names = new Set<string>();
-    if ((ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) && node.name !== undefined) {
-      names.add(node.name.text);
-    }
-    for (const param of node.parameters) collectBindingNames(param.name, names);
-    return names;
+    return collectFunctionScopeBindings(node);
+  }
+  if (ts.isClassExpression(node) && node.name !== undefined) {
+    return new Set([node.name.text]);
   }
   if (ts.isCatchClause(node) && node.variableDeclaration !== undefined) {
     const names = new Set<string>();

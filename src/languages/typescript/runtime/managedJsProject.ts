@@ -103,6 +103,10 @@ function resolveNearestPackageType(
     if (cursor === boundary.canonicalRoot) break;
     const parent = path.dirname(cursor);
     if (parent === cursor) break;
+    if (parent === boundary.canonicalRoot) {
+      cursor = boundary.canonicalRoot;
+      continue;
+    }
     const inside = boundary.resolveInside(parent);
     if (!inside.ok) break;
     cursor = inside.value.absolutePath;

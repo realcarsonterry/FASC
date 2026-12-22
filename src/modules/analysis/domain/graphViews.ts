@@ -45,6 +45,7 @@ export function extractSelfLoopEvidence(
 ): readonly SelfLoopEvidence[] {
   const cycleByFile = new Map<WorkspacePath, string>();
   for (const cycle of cycles) {
+    if (cycle.isSelfLoop) continue;
     for (const file of cycle.files) {
       cycleByFile.set(file, cycle.id);
     }

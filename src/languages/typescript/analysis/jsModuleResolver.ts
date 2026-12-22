@@ -11,6 +11,25 @@ export type ResolvedJsModuleTarget =
 const JS_SOURCE_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 const DEFAULT_EXTENSION_CANDIDATES = [".js", ".cjs", ".mjs"] as const;
 const NON_GRAPH_ASSET_EXTENSIONS = new Set([".json", ".node", ".wasm", ".css", ".svg"]);
+const IGNORED_PATH_SEGMENTS = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  ".venv",
+  "venv",
+  "target",
+  "vendor",
+  "__pycache__",
+  "coverage",
+  ".next",
+  ".turbo",
+  ".nuxt",
+]);
+
+function hasIgnoredSegment(workspacePath: WorkspacePath): boolean {
+  return workspacePath.split("/").some((segment) => IGNORED_PATH_SEGMENTS.has(segment));
+}
 
 function isRelativeSpecifier(specifier: string): boolean {
   return (
@@ -36,6 +55,9 @@ function tryResolveExistingFile(
   } catch {
     return null;
   }
+  if (hasIgnoredSegment(resolved.value.workspacePath)) {
+    return { kind: "external" };
+  }
   const ext = path.extname(resolved.value.absolutePath).toLowerCase();
   if (NON_GRAPH_ASSET_EXTENSIONS.has(ext)) {
     return { kind: "external" };
@@ -47,6 +69,27 @@ function tryResolveExistingFile(
     return { kind: "workspace", workspacePath: resolved.value.workspacePath };
   }
   return { kind: "external" };
+}
+
+function tryResolveIndexFilesInDir(
+  project: ManagedJsProject,
+  dirAbs: string,
+): ResolvedJsModuleTarget | null {
+  const resolvedDir = project.boundary.resolveInside(dirAbs);
+  if (!resolvedDir.ok) return null;
+  try {
+    if (!fs.statSync(resolvedDir.value.absolutePath).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  for (const ext of DEFAULT_EXTENSION_CANDIDATES) {
+    const indexTarget = tryResolveExistingFile(
+      project,
+      path.join(resolvedDir.value.absolutePath, `index${ext}`),
+    );
+    if (indexTarget !== null) return indexTarget;
+  }
+  return null;
 }
 
 function tryResolveDirectoryPackageMain(
@@ -69,7 +112,7 @@ function tryResolveDirectoryPackageMain(
       const withExt = tryResolveExistingFile(project, `${mainBase}${ext}`);
       if (withExt !== null) return withExt;
     }
-    return null;
+    return tryResolveIndexFilesInDir(project, mainBase);
   } catch {
     return null;
   }
@@ -88,14 +131,7 @@ function tryResolveDirectoryIndex(
   }
   const fromMain = tryResolveDirectoryPackageMain(project, resolvedDir.value.absolutePath);
   if (fromMain !== null) return fromMain;
-  for (const ext of DEFAULT_EXTENSION_CANDIDATES) {
-    const indexTarget = tryResolveExistingFile(
-      project,
-      path.join(resolvedDir.value.absolutePath, `index${ext}`),
-    );
-    if (indexTarget !== null) return indexTarget;
-  }
-  return null;
+  return tryResolveIndexFilesInDir(project, resolvedDir.value.absolutePath);
 }
 
 function allowsDefaultExtensions(
