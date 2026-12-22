@@ -3,7 +3,10 @@ import { createGoLanguageAdapter } from "../languages/go/public.js";
 import { createPythonLanguageAdapter } from "../languages/python/public.js";
 import { createLanguageRegistry } from "../languages/registry/public.js";
 import type { LanguageRegistry } from "../languages/registry/public.js";
-import { createTypeScriptLanguageAdapter } from "../languages/typescript/public.js";
+import {
+  createJavaScriptLanguageAdapter,
+  createTypeScriptLanguageAdapter,
+} from "../languages/typescript/public.js";
 import { createTreeSitterRuntime } from "../platform/treesitter/index.js";
 
 export interface CreateLanguageRegistryOptions {
@@ -51,6 +54,7 @@ export function buildManagedLanguageRegistry(
   const adapters =
     options?.languageAdapters ?? [
       createTypeScriptLanguageAdapter(),
+      createJavaScriptLanguageAdapter(),
       createPythonLanguageAdapter(
         ownedRuntime !== null ? { treeSitterRuntime: ownedRuntime } : undefined,
       ),

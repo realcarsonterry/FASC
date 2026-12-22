@@ -2,13 +2,20 @@ import type {
   LanguageAdapter,
   LanguageCapabilityMatrix,
 } from "../contracts/public.js";
+import { createJavaScriptStaticAnalysisProvider } from "./analysis/jsAnalysisSession.js";
 import { createTypeScriptStaticAnalysisProvider } from "./analysis/tsAnalysisSession.js";
+import { createJavaScriptProjectDetector } from "./detector/jsProjectDetector.js";
 import {
   TYPESCRIPT_LANGUAGE_ID,
   createTypeScriptProjectDetector,
 } from "./detector/tsProjectDetector.js";
 import { createTypeScriptPatchSupport } from "./patchSupport/tsPatchSupport.js";
+import { JAVASCRIPT_LANGUAGE_ID } from "./runtime/managedJsProject.js";
 import { createTypeScriptNativeTransformProvider } from "./transforms/tsNativeTransformProvider.js";
+import {
+  createJavaScriptPatchSupport,
+  createJavaScriptVerificationSupport,
+} from "./verification/jsUnsupportedPorts.js";
 import { createTsDeadCodeProvider } from "./verification/tsDeadCodeProvider.js";
 import type { TsDeadCodeProviderOptions } from "./verification/tsDeadCodeProvider.js";
 import { createTsDepcruiseCheckProvider } from "./verification/tsDepcruiseCheck.js";
@@ -132,8 +139,101 @@ export function createTypeScriptLanguageAdapter(
   };
 }
 
+export const JAVASCRIPT_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
+  languageId: JAVASCRIPT_LANGUAGE_ID,
+  displayName: "JavaScript (Read-Only Graph)",
+  graphGranularity: "file",
+  typecheckSource: "none",
+  capabilities: {
+    dependency_graph: {
+      id: "dependency_graph",
+      status: "partial",
+      executionTier: "tier0_static",
+      notes:
+        "Restricted Tier 0 read-only dependency graph for .js/.mjs/.cjs (ESM, literal CommonJS require, static dynamic import()); .jsx and dynamic specifiers are unsupported.",
+    },
+    symbols_and_references: {
+      id: "symbols_and_references",
+      status: "unsupported",
+      executionTier: "tier0_static",
+      notes: "JavaScript support is limited to read-only dependency graph analysis.",
+    },
+    refactor_slice: {
+      id: "refactor_slice",
+      status: "unsupported",
+      executionTier: "tier0_static",
+      notes: "JavaScript support is limited to read-only dependency graph analysis.",
+    },
+    verified_patch: {
+      id: "verified_patch",
+      status: "unsupported",
+      executionTier: "tier0_static",
+      notes: "Write/patch transactions are unsupported for restricted JavaScript projects.",
+    },
+    native_move_symbol: {
+      id: "native_move_symbol",
+      status: "unsupported",
+      executionTier: "tier0_static",
+    },
+    native_rename_symbol: {
+      id: "native_rename_symbol",
+      status: "unsupported",
+      executionTier: "tier0_static",
+    },
+    gate_typecheck: {
+      id: "gate_typecheck",
+      status: "unsupported",
+      executionTier: "tier0_static",
+    },
+    gate_public_api: {
+      id: "gate_public_api",
+      status: "unsupported",
+      executionTier: "tier0_static",
+    },
+    gate_architecture_fitness: {
+      id: "gate_architecture_fitness",
+      status: "unsupported",
+      executionTier: "tier0_static",
+    },
+    gate_project_tests: {
+      id: "gate_project_tests",
+      status: "unsupported",
+      executionTier: "tier1_exec",
+    },
+    gate_external_checks: {
+      id: "gate_external_checks",
+      status: "unsupported",
+      executionTier: "tier1_exec",
+    },
+    dead_code_analysis: {
+      id: "dead_code_analysis",
+      status: "unsupported",
+      executionTier: "tier1_exec",
+    },
+  },
+};
+
+export function createJavaScriptLanguageAdapter(): LanguageAdapter {
+  return {
+    languageId: JAVASCRIPT_LANGUAGE_ID,
+    capabilities: JAVASCRIPT_CAPABILITY_MATRIX,
+    detector: createJavaScriptProjectDetector(),
+    analysis: createJavaScriptStaticAnalysisProvider(),
+    syntaxAndPatch: createJavaScriptPatchSupport(),
+    verification: createJavaScriptVerificationSupport(),
+    worktreeDependency: null,
+    nativeTransform: null,
+    dispose(): void {
+      // Sessions own and dispose their individual JS source maps.
+    },
+  };
+}
+
 export {
+  JAVASCRIPT_LANGUAGE_ID,
   TYPESCRIPT_LANGUAGE_ID,
+  createJavaScriptProjectDetector,
+  createJavaScriptStaticAnalysisProvider,
   createTsDeadCodeProvider,
   createTsDepcruiseCheckProvider,
   createTsExternalLintCheckProvider,

@@ -13,7 +13,8 @@ export type LanguagePortErrorCode =
   | "VERIFICATION_FAILED"
   | "DEPENDENCY_RESOLUTION_FAILED"
   | "TRANSFORM_UNSUPPORTED"
-  | "TRANSFORM_FAILED";
+  | "TRANSFORM_FAILED"
+  | "CAPABILITY_UNSUPPORTED";
 
 export interface LanguagePortError {
   readonly code: LanguagePortErrorCode;
