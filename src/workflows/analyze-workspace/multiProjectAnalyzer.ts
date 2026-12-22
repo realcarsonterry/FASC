@@ -192,18 +192,30 @@ function createEmptyCategoryCounts(): Record<UnknownCategory, number> {
   };
 }
 
+function unknownDedupKey(item: ResidualUnknown): string {
+  return `${item.file}\0${String(item.position.line)}:${String(item.position.column)}\0${item.category}\0${item.rawCategory}`;
+}
+
 function mergeUnknownReports(
   entries: readonly ProjectUnitAnalysisEntry[],
   contractSummary: ContractDiscoveryReport,
 ): UnknownScanReport {
   const items: ResidualUnknown[] = [];
+  const seenKeys = new Set<string>();
   const bySeverity: Record<UnknownSeverity, number> = { blocking: 0, warning: 0, info: 0 };
   const byCategory = createEmptyCategoryCounts();
   const limitations = new Set<string>(ANALYSIS_LIMITATIONS);
 
-  for (const entry of entries) {
+  const orderedEntries = [...entries].sort(
+    (l, r) => (l.language === "javascript" ? 1 : 0) - (r.language === "javascript" ? 1 : 0),
+  );
+
+  for (const entry of orderedEntries) {
     if (entry.status !== "ok") continue;
     for (const item of entry.unknowns.items) {
+      const key = unknownDedupKey(item);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
       items.push(item);
       bySeverity[item.severity] += 1;
       byCategory[item.category] += 1;
@@ -212,6 +224,9 @@ function mergeUnknownReports(
   }
 
   for (const item of contractSummary.unknowns) {
+    const key = unknownDedupKey(item);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
     items.push(item);
     bySeverity[item.severity] += 1;
     byCategory[item.category] += 1;
@@ -221,6 +236,26 @@ function mergeUnknownReports(
     summary: { total: items.length, bySeverity, byCategory },
     items,
     limitations: [...limitations],
+  };
+}
+
+function checkAllProjectsUnavailableView(
+  byProject: readonly ProjectUnitAnalysisEntry[],
+  view: GraphView | undefined,
+): WorkflowError | null {
+  if (
+    view === undefined ||
+    byProject.length === 0 ||
+    !byProject.every(
+      (entry) => entry.status === "error" && entry.error.code === "GRAPH_VIEW_UNAVAILABLE",
+    )
+  ) {
+    return null;
+  }
+  const projectIds = byProject.map((entry) => entry.projectId).join(", ");
+  return {
+    code: "GRAPH_VIEW_UNAVAILABLE",
+    message: `No project unit in workspace (${projectIds}) supports requested graph view '${view}'.`,
   };
 }
 
@@ -236,6 +271,9 @@ export async function runMultiProjectAnalyze(
       await analyzeIsolatedProject(ports, input.targetPath, doctorReport.descriptor, unit, input.view),
     );
   }
+
+  const viewErr = checkAllProjectsUnavailableView(byProject, input.view);
+  if (viewErr !== null) return err(viewErr);
 
   let contractSummary: ContractDiscoveryReport = EMPTY_CONTRACTS;
   if (ports.discoverContracts !== undefined) {

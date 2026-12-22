@@ -58,11 +58,61 @@ function filterFindingsForProject(
   );
 }
 
+function stripCoveredFilesFromSnapshot(
+  snap: PlanSnapshotData,
+  coveredFiles: ReadonlySet<import("../../shared/workspacePath.js").WorkspacePath>,
+): PlanSnapshotData {
+  if (coveredFiles.size === 0) return snap;
+  const remainingFiles = snap.dependencyGraph.files.filter((f) => !coveredFiles.has(f.path));
+  if (remainingFiles.length === snap.dependencyGraph.files.length) return snap;
+
+  const remainingSet = new Set(remainingFiles.map((f) => f.path));
+  const edges = snap.dependencyGraph.edges.filter(
+    (e) => remainingSet.has(e.from) && remainingSet.has(e.to),
+  );
+  const cycles = snap.dependencyGraph.cycles.filter((c) => c.files.some((f) => remainingSet.has(f)));
+  const runtimeEdgeCount = edges.filter((e) => e.kind === "runtime").length;
+  const filesInCyclesCount = new Set(cycles.flatMap((c) => c.files)).size;
+  const items = snap.unknowns.items.filter((u) => !coveredFiles.has(u.file));
+  const bySeverity = { blocking: 0, warning: 0, info: 0 };
+  const byCategory = { ...snap.unknowns.summary.byCategory };
+  for (const key of Object.keys(byCategory) as (keyof typeof byCategory)[]) byCategory[key] = 0;
+  for (const item of items) {
+    bySeverity[item.severity] += 1;
+    byCategory[item.category] += 1;
+  }
+
+  return {
+    ...snap,
+    dependencyGraph: {
+      ...snap.dependencyGraph,
+      files: remainingFiles,
+      hotspots: snap.dependencyGraph.hotspots.filter((f) => remainingSet.has(f.path)),
+      edges,
+      cycles,
+      summary: {
+        fileCount: remainingFiles.length,
+        edgeCount: edges.length,
+        runtimeEdgeCount,
+        typeOnlyEdgeCount: edges.length - runtimeEdgeCount,
+        cycleCount: cycles.length,
+        filesInCyclesCount,
+      },
+    },
+    unknowns: {
+      ...snap.unknowns,
+      items,
+      summary: { total: items.length, bySeverity, byCategory },
+    },
+  };
+}
+
 async function planIsolatedProject(
   unit: ProjectUnitDescriptor,
   resolveSnapshot: ResolvePlanSnapshotFn,
   evolution: EvolutionEvidenceReport | undefined,
   externalFindings: readonly ExternalEvidenceFinding[] | undefined,
+  coveredFiles: Set<import("../../shared/workspacePath.js").WorkspacePath>,
 ): Promise<ProjectUnitPlanEntry> {
   try {
     const snapResult = await resolveSnapshot(unit);
@@ -76,7 +126,13 @@ async function planIsolatedProject(
       };
     }
 
-    const snap = snapResult.value;
+    const snap =
+      unit.language === "javascript"
+        ? stripCoveredFilesFromSnapshot(snapResult.value, coveredFiles)
+        : snapResult.value;
+    if (unit.language !== "javascript") {
+      for (const f of snap.dependencyGraph.files) coveredFiles.add(f.path);
+    }
     const projectFindings = filterFindingsForProject(unit, snap.dependencyGraph, externalFindings);
     const plan = buildRefactorPlan({
       dependencyGraph: snap.dependencyGraph,
@@ -140,6 +196,28 @@ function collectMultiProjectLimitations(
   return [...limitations];
 }
 
+async function planProjectsWithDeduplication(
+  projects: readonly ProjectUnitDescriptor[],
+  resolveSnapshot: ResolvePlanSnapshotFn,
+  evolution: EvolutionEvidenceReport | undefined,
+  externalFindings: readonly ExternalEvidenceFinding[] | undefined,
+): Promise<readonly ProjectUnitPlanEntry[]> {
+  const ordered = [...projects].sort(
+    (l, r) => (l.language === "javascript" ? 1 : 0) - (r.language === "javascript" ? 1 : 0),
+  );
+  const coveredFiles = new Set<import("../../shared/workspacePath.js").WorkspacePath>();
+  const byProjectMap = new Map<string, ProjectUnitPlanEntry>();
+  for (const unit of ordered) {
+    byProjectMap.set(
+      unit.projectId,
+      await planIsolatedProject(unit, resolveSnapshot, evolution, externalFindings, coveredFiles),
+    );
+  }
+  return projects
+    .map((unit) => byProjectMap.get(unit.projectId))
+    .filter((entry): entry is ProjectUnitPlanEntry => entry !== undefined);
+}
+
 export async function runMultiProjectPlan(
   ports: PlanRefactorPorts,
   input: PlanRefactorInput,
@@ -149,17 +227,12 @@ export async function runMultiProjectPlan(
   sarifEvidence?: LoadedSarifEvidence,
 ): Promise<Result<PlanRefactorReport, PlanWorkflowError>> {
   const projects = doctorReport.descriptor.projects;
-  const byProject: ProjectUnitPlanEntry[] = [];
-  for (const unit of projects) {
-    byProject.push(
-      await planIsolatedProject(
-        unit,
-        resolveSnapshot,
-        evolution,
-        sarifEvidence?.externalFindings,
-      ),
-    );
-  }
+  const byProject = await planProjectsWithDeduplication(
+    projects,
+    resolveSnapshot,
+    evolution,
+    sarifEvidence?.externalFindings,
+  );
 
   let contractSummary: ContractDiscoveryReport = EMPTY_CONTRACTS;
   if (ports.discoverContracts !== undefined) {

@@ -72,40 +72,54 @@ function toPlanSnapshotData(
   };
 }
 
+async function ensureBaseSnapshotParts(
+  session: PlanAnalysisSessionPort,
+  partialCached: CachedProjectAnalysisSnapshot | null | undefined,
+) {
+  if (
+    partialCached?.dependencyGraph !== undefined &&
+    partialCached.unknowns !== undefined &&
+    partialCached.architectureFitness !== undefined &&
+    partialCached.relatedTestsByFile !== undefined
+  ) {
+    return ok({
+      dependencyGraph: partialCached.dependencyGraph,
+      unknowns: partialCached.unknowns,
+      architectureFitness: partialCached.architectureFitness,
+      relatedTestsByFile: partialCached.relatedTestsByFile,
+    });
+  }
+  const graphResult = await session.analyzeDependencyGraph();
+  if (!graphResult.ok) return graphResult;
+  const unknownsResult = await session.scanUnknowns();
+  if (!unknownsResult.ok) return unknownsResult;
+  const fitnessResult = await session.captureArchitectureFitness(graphResult.value);
+  if (!fitnessResult.ok) return fitnessResult;
+  const relatedResult = await session.discoverRelatedTests();
+  if (!relatedResult.ok) return relatedResult;
+  return ok({
+    dependencyGraph: graphResult.value,
+    unknowns: unknownsResult.value,
+    architectureFitness: fitnessResult.value,
+    relatedTestsByFile: relatedResult.value,
+  });
+}
+
 async function capturePlanSnapshot(
   session: PlanAnalysisSessionPort,
   projectUnit: ProjectUnitDescriptor,
   partialCached?: CachedProjectAnalysisSnapshot | null,
 ): Promise<Result<{ readonly planData: PlanSnapshotData; readonly cacheValue: CachedProjectAnalysisSnapshot }, AnalysisError>> {
-  let graph = partialCached?.dependencyGraph;
-  let unknowns = partialCached?.unknowns;
-  let fitness = partialCached?.architectureFitness;
-  let relatedTests = partialCached?.relatedTestsByFile;
-
-  if (graph === undefined || unknowns === undefined || fitness === undefined || relatedTests === undefined) {
-    const graphResult = await session.analyzeDependencyGraph();
-    if (!graphResult.ok) return graphResult;
-    const unknownsResult = await session.scanUnknowns();
-    if (!unknownsResult.ok) return unknownsResult;
-    const fitnessResult = await session.captureArchitectureFitness(graphResult.value);
-    if (!fitnessResult.ok) return fitnessResult;
-    const relatedResult = await session.discoverRelatedTests();
-    if (!relatedResult.ok) return relatedResult;
-    graph = graphResult.value;
-    unknowns = unknownsResult.value;
-    fitness = fitnessResult.value;
-    relatedTests = relatedResult.value;
-  }
+  const baseRes = await ensureBaseSnapshotParts(session, partialCached);
+  if (!baseRes.ok) return baseRes;
 
   const builtinDiagResult = await collectOptionalBuiltinDiagnostics(session);
   if (!builtinDiagResult.ok) return builtinDiagResult;
 
   const complete = {
-    dependencyGraph: graph,
-    unknowns,
-    architectureFitness: fitness,
-    relatedTestsByFile: relatedTests,
+    ...baseRes.value,
     builtinDiagnostics: builtinDiagResult.value,
+    ...(partialCached?.rawFacts !== undefined ? { rawFacts: partialCached.rawFacts } : {}),
   };
   return ok({ planData: toPlanSnapshotData(projectUnit, complete), cacheValue: complete });
 }

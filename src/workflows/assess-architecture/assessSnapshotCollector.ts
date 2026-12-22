@@ -121,6 +121,7 @@ async function collectSingleUnitSnapshot(
     unknowns: snap.unknowns,
     architectureFitness: snap.fitness,
     relatedTestsByFile: snap.relatedTests,
+    ...(cached?.rawFacts !== undefined ? { rawFacts: cached.rawFacts } : {}),
     ...(cached?.builtinDiagnostics !== undefined
       ? { builtinDiagnostics: cached.builtinDiagnostics }
       : {}),
@@ -183,11 +184,24 @@ export async function collectProjectAssessmentSnapshots(
   return ok({ snapshots, byProject, extraLimitations });
 }
 
+function orderSnapshotsByPrecedence(
+  snapshots: readonly CollectedUnitSnapshot[],
+): readonly CollectedUnitSnapshot[] {
+  return [...snapshots].sort(
+    (l, r) => (l.unit.language === "javascript" ? 1 : 0) - (r.unit.language === "javascript" ? 1 : 0),
+  );
+}
+
+function unknownKey(item: ResidualUnknown): string {
+  return `${item.file}\0${String(item.position.line)}:${String(item.position.column)}\0${item.category}\0${item.rawCategory}`;
+}
+
 function mergeUnknowns(
   snapshots: readonly CollectedUnitSnapshot[],
   contractSummary: ContractDiscoveryReport | undefined,
 ): UnknownScanReport {
   const items: ResidualUnknown[] = [];
+  const seen = new Set<string>();
   const bySeverity: Record<UnknownSeverity, number> = { blocking: 0, warning: 0, info: 0 };
   const byCategory: Record<UnknownCategory, number> = {
     dynamic_import: 0, dynamic_execution: 0, metaprogramming: 0, unresolved_import: 0,
@@ -196,8 +210,11 @@ function mergeUnknowns(
   };
   const limitations = new Set<string>(ANALYSIS_LIMITATIONS);
 
-  for (const snap of snapshots) {
+  for (const snap of orderSnapshotsByPrecedence(snapshots)) {
     for (const item of snap.unknowns.items) {
+      const key = unknownKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
       items.push(item);
       bySeverity[item.severity] += 1;
       byCategory[item.category] += 1;
@@ -205,6 +222,9 @@ function mergeUnknowns(
     for (const lim of snap.unknowns.limitations) limitations.add(lim);
   }
   for (const item of contractSummary?.unknowns ?? []) {
+    const key = unknownKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
     items.push(item);
     bySeverity[item.severity] += 1;
     byCategory[item.category] += 1;
@@ -212,39 +232,72 @@ function mergeUnknowns(
   return { summary: { total: items.length, bySeverity, byCategory }, items, limitations: [...limitations] };
 }
 
+interface AssessMergeAcc {
+  readonly fileMap: Map<WorkspacePath, FileMetrics>;
+  readonly edgeMap: Map<string, DependencyEdge>;
+  readonly cycleMap: Map<string, DependencyCycle>;
+  readonly hatchMap: Map<string, EscapeHatchFinding>;
+  readonly complexityMap: Map<WorkspacePath, FileComplexityMetrics>;
+  readonly relatedTests: Record<WorkspacePath, readonly WorkspacePath[]>;
+  readonly projectByFile: Record<WorkspacePath, FileProjectOwner>;
+}
+
+function accumulateSnapshot(acc: AssessMergeAcc, snap: CollectedUnitSnapshot, prefix: string): void {
+  for (const file of snap.graph.files) {
+    if (!acc.fileMap.has(file.path)) {
+      acc.fileMap.set(file.path, file);
+      acc.projectByFile[file.path] = { projectId: snap.unit.projectId, language: snap.unit.language };
+    }
+  }
+  for (const edge of snap.graph.edges) {
+    const key = `${edge.from}\0${edge.to}`;
+    const prev = acc.edgeMap.get(key);
+    if (prev === undefined || (prev.kind === "type-only" && edge.kind === "runtime")) {
+      acc.edgeMap.set(key, edge);
+    }
+  }
+  for (const cycle of snap.graph.cycles) {
+    const sig = [...cycle.files].sort().join("\0");
+    if (!acc.cycleMap.has(sig)) acc.cycleMap.set(sig, { ...cycle, id: `${prefix}${cycle.id}` });
+  }
+  for (const hatch of snap.fitness.escapeHatches) {
+    const key = `${hatch.file}\0${String(hatch.position.line)}:${String(hatch.position.column)}\0${hatch.rawKind}`;
+    if (!acc.hatchMap.has(key)) acc.hatchMap.set(key, hatch);
+  }
+  for (const fc of snap.fitness.fileComplexity) {
+    if (!acc.complexityMap.has(fc.file)) acc.complexityMap.set(fc.file, fc);
+  }
+  for (const [file, tests] of Object.entries(snap.relatedTests) as [WorkspacePath, readonly WorkspacePath[]][]) {
+    if (acc.relatedTests[file] === undefined) acc.relatedTests[file] = tests;
+  }
+}
+
 export function mergeCollectedSnapshots(
   snapshots: readonly CollectedUnitSnapshot[],
   contractSummary: ContractDiscoveryReport | undefined,
 ): MergedAssessmentSnapshots {
-  const edges: DependencyEdge[] = [];
-  const cycles: DependencyCycle[] = [];
-  const files: FileMetrics[] = [];
-  const escapeHatches: EscapeHatchFinding[] = [];
-  const fileComplexity: FileComplexityMetrics[] = [];
-  const relatedTests: Record<WorkspacePath, readonly WorkspacePath[]> = {};
-  const projectByFile: Record<WorkspacePath, FileProjectOwner> = {};
-  let runtimeEdgeCount = 0;
-  let typeOnlyEdgeCount = 0;
-  let filesInCyclesCount = 0;
+  const acc: AssessMergeAcc = {
+    fileMap: new Map(),
+    edgeMap: new Map(),
+    cycleMap: new Map(),
+    hatchMap: new Map(),
+    complexityMap: new Map(),
+    relatedTests: {},
+    projectByFile: {},
+  };
 
-  for (const snap of snapshots) {
+  for (const snap of orderSnapshotsByPrecedence(snapshots)) {
     const prefix = snapshots.length > 1 ? `${snap.unit.projectId}:` : "";
-    edges.push(...snap.graph.edges);
-    cycles.push(...snap.graph.cycles.map((c) => ({ ...c, id: `${prefix}${c.id}` })));
-    files.push(...snap.graph.files);
-    runtimeEdgeCount += snap.graph.summary.runtimeEdgeCount;
-    typeOnlyEdgeCount += snap.graph.summary.typeOnlyEdgeCount;
-    filesInCyclesCount += snap.graph.summary.filesInCyclesCount;
-    escapeHatches.push(...snap.fitness.escapeHatches);
-    fileComplexity.push(...snap.fitness.fileComplexity);
-    for (const file of snap.graph.files) {
-      projectByFile[file.path] = { projectId: snap.unit.projectId, language: snap.unit.language };
-    }
-    for (const [file, tests] of Object.entries(snap.relatedTests) as [WorkspacePath, readonly WorkspacePath[]][]) {
-      relatedTests[file] = tests;
-    }
+    accumulateSnapshot(acc, snap, prefix);
   }
 
+  const files = [...acc.fileMap.values()];
+  const edges = [...acc.edgeMap.values()];
+  const cycles = [...acc.cycleMap.values()];
+  const escapeHatches = [...acc.hatchMap.values()];
+  const fileComplexity = [...acc.complexityMap.values()];
+  const runtimeEdgeCount = edges.filter((e) => e.kind === "runtime").length;
+  const filesInCyclesCount = new Set(cycles.flatMap((c) => c.files)).size;
   const hotspots = [...files].sort((l, r) =>
     r.hotspotScore !== l.hotspotScore ? r.hotspotScore - l.hotspotScore : l.path.localeCompare(r.path),
   );
@@ -253,14 +306,21 @@ export function mergeCollectedSnapshots(
       graphGranularity: "file",
       hotspotFormula: HOTSPOT_SCORE_FORMULA,
       summary: {
-        fileCount: files.length, edgeCount: edges.length, runtimeEdgeCount,
-        typeOnlyEdgeCount, cycleCount: cycles.length, filesInCyclesCount,
+        fileCount: files.length,
+        edgeCount: edges.length,
+        runtimeEdgeCount,
+        typeOnlyEdgeCount: edges.length - runtimeEdgeCount,
+        cycleCount: cycles.length,
+        filesInCyclesCount,
       },
-      edges, cycles, files, hotspots,
+      edges,
+      cycles,
+      files,
+      hotspots,
     },
     unknowns: mergeUnknowns(snapshots, contractSummary),
     fitness: { cycleCount: cycles.length, cycles, escapeHatches, fileComplexity },
-    relatedTests,
-    projectByFile,
+    relatedTests: acc.relatedTests,
+    projectByFile: acc.projectByFile,
   };
 }

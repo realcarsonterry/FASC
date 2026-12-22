@@ -193,6 +193,28 @@ function findOwningProjectUnit(
   return best;
 }
 
+function resolveOwnerWithExplicitProject(
+  filePath: WorkspacePath,
+  projects: readonly ProjectUnitDescriptor[],
+  explicitProjectId: string | undefined,
+): ProjectUnitDescriptor | null {
+  const owner = findOwningProjectUnit(filePath, projects);
+  if (owner === null || explicitProjectId === undefined || owner.projectId === explicitProjectId) {
+    return owner;
+  }
+  const explicitUnit = projects.find((u) => u.projectId === explicitProjectId);
+  if (
+    explicitUnit !== undefined &&
+    owner.language === "javascript" &&
+    explicitUnit.language !== "javascript" &&
+    explicitUnit.rootPath === owner.rootPath &&
+    isPathInsideProjectRoot(filePath, explicitUnit.rootPath)
+  ) {
+    return explicitUnit;
+  }
+  return owner;
+}
+
 function validateProjectOwnership(
   targetEntries: readonly TargetPathEntry[],
   projects: readonly ProjectUnitDescriptor[],
@@ -204,7 +226,7 @@ function validateProjectOwnership(
   let hasUnownedNonContractPath = false;
 
   for (const entry of targetEntries) {
-    const owner = findOwningProjectUnit(entry.path, projects);
+    const owner = resolveOwnerWithExplicitProject(entry.path, projects, input.projectId);
     if (owner === null) {
       if (!hitContractPaths.has(entry.path)) hasUnownedNonContractPath = true;
       continue;
