@@ -264,7 +264,7 @@ describe("language port contract (frozen capability, error-code, and snapshot su
       symbols_and_references: "partial",
       refactor_slice: "supported",
       verified_patch: "supported",
-      native_move_symbol: "unsupported",
+      native_move_symbol: "partial",
       native_rename_symbol: "partial",
       gate_typecheck: "requires_toolchain",
       gate_public_api: "supported",

@@ -331,7 +331,7 @@ describe("Python native renameSymbol E2E in real temporary Git worktree transact
       });
       expect(moveBlocked.status).toBe("blocked");
       if (moveBlocked.status === "blocked") {
-        expect(moveBlocked.reason.code).toBe("TRANSFORM_UNSUPPORTED");
+        expect(moveBlocked.reason.code).toBe("UNSAFE_REFERENCE_PATTERN");
       }
 
       expect(spawnCount).toBe(0);

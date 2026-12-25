@@ -1,5 +1,4 @@
 import type { TreeSitterRuntime } from "../../../platform/treesitter/index.js";
-import { err } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type {
   ApplyTransformPlanInput,
@@ -12,6 +11,7 @@ import type {
   TransformReceipt,
 } from "../../contracts/public.js";
 import { PYTHON_LANGUAGE_ID } from "../runtime/pythonConfigParser.js";
+import { planPythonMoveSymbol } from "./pythonMovePlanner.js";
 import { applyPythonTransformPlan } from "./pythonRenameApplier.js";
 import { planPythonRenameSymbol } from "./pythonRenamePlanner.js";
 
@@ -25,14 +25,7 @@ export function createPythonNativeTransformProvider(
     async planMoveSymbol(
       input: PlanMoveSymbolInput,
     ): Promise<Result<MoveSymbolTransformPlan, RefactoringError>> {
-      return Promise.resolve(
-        err({
-          code: "TRANSFORM_UNSUPPORTED",
-          message:
-            "Python native moveSymbol is not supported yet; use verifiedPatch instead.",
-          evidence: { symbolId: input.symbolId },
-        }),
-      );
+      return planPythonMoveSymbol(runtime, input);
     },
 
     async planRenameSymbol(

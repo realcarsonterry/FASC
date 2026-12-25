@@ -460,14 +460,16 @@ describe("Python P5 patchSupport, Public API, L2 typecheck, test runner, and PYT
     );
     expect(capturedEnv?.PYTHONDONTWRITEBYTECODE).toBe("1");
 
-    // 4. Adapter exposes worktreeDependency, verification/patchSupport, and Tier 0 renameSymbol nativeTransform
+    // 4. Adapter exposes worktreeDependency, verification/patchSupport, and Tier 0 renameSymbol/moveSymbol nativeTransform
     const adapter = createPythonLanguageAdapter({ verification: { processRunner: runner, platform: "win32" } });
     expect(adapter.worktreeDependency).not.toBeNull();
     expect(adapter.nativeTransform).not.toBeNull();
+    expect(adapter.capabilities.capabilities.native_move_symbol.status).toBe("partial");
     const moveRes = await adapter.nativeTransform?.planMoveSymbol({
       workspaceRoot: dir,
       symbolId: "sym:v1|src/sample/mod.py|function|run",
       targetPath: "src/sample/other.py",
+      allowPlainClass: true,
     });
     expect(moveRes?.ok).toBe(false);
     if (moveRes !== undefined && !moveRes.ok) {

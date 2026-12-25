@@ -66,6 +66,15 @@ export function isPythonDunderName(name: string): boolean {
   return PYTHON_DUNDER_PATTERN.test(name);
 }
 
+export function isValidPythonIdentifier(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.trim() === name &&
+    VALID_PYTHON_IDENTIFIER_PATTERN.test(name) &&
+    !PYTHON_KEYWORDS.has(name)
+  );
+}
+
 export function validatePythonNewIdentifierName(
   newName: string,
   symbolId: string,

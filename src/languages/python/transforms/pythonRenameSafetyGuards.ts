@@ -34,24 +34,41 @@ const DYNAMIC_REFLECTION_ATTRS: ReadonlySet<string> = new Set([
 
 const DYNAMIC_MODULE_HOOKS: ReadonlySet<string> = new Set(["__getattr__", "__dir__"]);
 
-const COMMON_PYTHON_BUILTINS: ReadonlySet<string> = new Set([
-  "abs", "all", "any", "bool", "bytes", "callable", "chr", "classmethod", "dict",
-  "dir", "enumerate", "filter", "float", "format", "frozenset", "getattr", "globals",
-  "hasattr", "hash", "id", "input", "int", "isinstance", "issubclass", "iter", "len",
-  "list", "locals", "map", "max", "min", "next", "object", "open", "ord", "pow",
-  "print", "property", "range", "repr", "reversed", "round", "set", "setattr", "slice",
-  "sorted", "staticmethod", "str", "sum", "super", "tuple", "type", "vars", "zip",
+export const COMMON_PYTHON_BUILTINS: ReadonlySet<string> = new Set([
+  "ArithmeticError", "AssertionError", "AttributeError", "BaseException", "BlockingIOError",
+  "BrokenPipeError", "BufferError", "BytesWarning", "ChildProcessError", "ConnectionAbortedError",
+  "ConnectionError", "ConnectionRefusedError", "ConnectionResetError", "DeprecationWarning",
+  "EOFError", "Ellipsis", "EnvironmentError", "Exception", "False", "FileExistsError",
+  "FileNotFoundError", "FloatingPointError", "FutureWarning", "GeneratorExit", "IOError",
+  "ImportError", "ImportWarning", "IndentationError", "IndexError", "InterruptedError",
+  "IsADirectoryError", "KeyError", "KeyboardInterrupt", "LookupError", "MemoryError",
+  "ModuleNotFoundError", "NameError", "None", "NotADirectoryError", "NotImplemented",
+  "NotImplementedError", "OSError", "OverflowError", "PendingDeprecationWarning",
+  "PermissionError", "ProcessLookupError", "RecursionError", "ReferenceError", "ResourceWarning",
+  "RuntimeError", "RuntimeWarning", "StopAsyncIteration", "StopIteration", "SyntaxError",
+  "SyntaxWarning", "SystemError", "SystemExit", "TabError", "TimeoutError", "True", "TypeError",
+  "UnboundLocalError", "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeError",
+  "UnicodeTranslateError", "UnicodeWarning", "UserWarning", "ValueError", "Warning",
+  "ZeroDivisionError",
+  "abs", "aiter", "all", "anext", "any", "ascii", "bin", "bool", "breakpoint", "bytearray",
+  "bytes", "callable", "chr", "classmethod", "complex", "dict", "dir", "divmod", "enumerate",
+  "filter", "float", "format", "frozenset", "getattr", "globals", "hasattr", "hash", "help",
+  "hex", "id", "input", "int", "isinstance", "issubclass", "iter", "len", "list", "locals",
+  "map", "max", "memoryview", "min", "next", "object", "oct", "open", "ord", "pow", "print",
+  "property", "range", "repr", "reversed", "round", "set", "setattr", "slice", "sorted",
+  "staticmethod", "str", "sum", "super", "tuple", "type", "vars", "zip",
 ]);
 
-function checkFileSyntaxAndTruncation(
+export function checkPythonFilesSyntaxAndTruncation(
   context: PythonProjectContext,
   target: PythonTopLevelDecl,
+  operationLabel = "renameSymbol",
 ): RefactoringError | null {
   if (context.truncated) {
     return {
       code: "UNSAFE_REFERENCE_PATTERN",
       message:
-        "Python file scanner reached the maximum entry/file bound; refusing native renameSymbol because all consumers cannot be statically proven.",
+        `Python file scanner reached the maximum entry/file bound; refusing native ${operationLabel} because all consumers cannot be statically proven (use verified_patch instead).`,
       evidence: { symbolId: target.symbolId, file: target.file },
     };
   }
@@ -59,7 +76,7 @@ function checkFileSyntaxAndTruncation(
     if (file.tree.rootNode.hasError) {
       return {
         code: "UNSAFE_REFERENCE_PATTERN",
-        message: `Python file '${file.workspacePath}' contains syntax errors; refusing native renameSymbol fail-closed.`,
+        message: `Python file '${file.workspacePath}' contains syntax errors; refusing native ${operationLabel} fail-closed (use verified_patch instead).`,
         evidence: { symbolId: target.symbolId, file: file.workspacePath },
       };
     }
@@ -94,6 +111,7 @@ function inspectDynamicCallNode(
   callNode: SyntaxNode,
   aliases: ReturnType<typeof collectImportlibAliases>,
   target: PythonTopLevelDecl,
+  operationLabel: string,
 ): RefactoringError | null {
   const fnNode = callNode.childForFieldName("function");
   if (fnNode === null) return null;
@@ -103,7 +121,7 @@ function inspectDynamicCallNode(
     if (DYNAMIC_CALL_BUILTINS.has(fnNode.text) || aliases.importFnAliases.has(fnNode.text)) {
       return {
         code: "UNSAFE_DYNAMIC_USAGE",
-        message: `File '${file.workspacePath}' calls dynamic reflection/execution primitive '${fnNode.text}(...)'; refusing Python native renameSymbol fail-closed.`,
+        message: `File '${file.workspacePath}' calls dynamic reflection/execution primitive '${fnNode.text}(...)'; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
         evidence: { symbolId: target.symbolId, file: file.workspacePath, position: pos },
       };
     }
@@ -113,7 +131,7 @@ function inspectDynamicCallNode(
     if (aliases.moduleAliases.has(obj) && (attr === "import_module" || attr === "reload")) {
       return {
         code: "UNSAFE_DYNAMIC_USAGE",
-        message: `File '${file.workspacePath}' calls '${obj}.${attr}(...)'; refusing Python native renameSymbol fail-closed.`,
+        message: `File '${file.workspacePath}' calls '${obj}.${attr}(...)'; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
         evidence: { symbolId: target.symbolId, file: file.workspacePath, position: pos },
       };
     }
@@ -121,16 +139,17 @@ function inspectDynamicCallNode(
   return null;
 }
 
-function checkFileDynamicAndReflection(
+export function checkPythonFileDynamicAndReflection(
   fileIndex: PythonFileIndex,
   target: PythonTopLevelDecl,
+  operationLabel = "renameSymbol",
 ): RefactoringError | null {
   const { file } = fileIndex;
   for (const imp of fileIndex.imports) {
     if (imp.dottedModule === "inspect" || imp.dottedModule?.startsWith("inspect.") === true) {
       return {
         code: "UNSAFE_DYNAMIC_USAGE",
-        message: `File '${file.workspacePath}' imports 'inspect' reflection module; refusing Python native renameSymbol fail-closed.`,
+        message: `File '${file.workspacePath}' imports 'inspect' reflection module; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
         evidence: { symbolId: target.symbolId, file: file.workspacePath, position: imp.position },
       };
     }
@@ -141,7 +160,7 @@ function checkFileDynamicAndReflection(
   walkSyntaxTree(file.tree.rootNode, (node) => {
     if (foundError !== null) return false;
     if (node.type === "call") {
-      foundError = inspectDynamicCallNode(file, node, aliases, target);
+      foundError = inspectDynamicCallNode(file, node, aliases, target, operationLabel);
       return foundError === null;
     }
     if (node.type === "attribute") {
@@ -150,7 +169,7 @@ function checkFileDynamicAndReflection(
       if (DYNAMIC_REFLECTION_ATTRS.has(attr) || (aliases.sysAliases.has(obj) && attr === "modules")) {
         foundError = {
           code: "UNSAFE_DYNAMIC_USAGE",
-          message: `File '${file.workspacePath}' accesses dynamic reflection attribute '${obj}.${attr}'; refusing Python native renameSymbol fail-closed.`,
+          message: `File '${file.workspacePath}' accesses dynamic reflection attribute '${obj}.${attr}'; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
           evidence: {
             symbolId: target.symbolId,
             file: file.workspacePath,
@@ -165,10 +184,11 @@ function checkFileDynamicAndReflection(
   return foundError;
 }
 
-function checkExposedModuleHooksAndDunderAll(
+export function checkPythonExposedModuleHooksAndDunderAll(
   projectIndex: PythonTransformProjectIndex,
   exposedFiles: ReadonlySet<WorkspacePath>,
   target: PythonTopLevelDecl,
+  operationLabel = "renameSymbol",
 ): RefactoringError | null {
   for (const filePath of exposedFiles) {
     const fileIndex = projectIndex.fileIndexByPath.get(filePath);
@@ -176,7 +196,7 @@ function checkExposedModuleHooksAndDunderAll(
     if (fileIndex.dunderAll.kind === "dynamic") {
       return {
         code: "UNSAFE_DYNAMIC_USAGE",
-        message: `File '${filePath}' defines a dynamic __all__ (${fileIndex.dunderAll.reason}); refusing Python native renameSymbol fail-closed.`,
+        message: `File '${filePath}' defines a dynamic __all__ (${fileIndex.dunderAll.reason}); refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
         evidence: { symbolId: target.symbolId, file: filePath, position: fileIndex.dunderAll.position },
       };
     }
@@ -184,7 +204,7 @@ function checkExposedModuleHooksAndDunderAll(
       if (decl.topLevel && DYNAMIC_MODULE_HOOKS.has(decl.shortName)) {
         return {
           code: "UNSAFE_DYNAMIC_USAGE",
-          message: `Exposed module '${filePath}' defines dynamic module hook '${decl.shortName}'; refusing Python native renameSymbol fail-closed.`,
+          message: `Exposed module '${filePath}' defines dynamic module hook '${decl.shortName}'; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
           evidence: { symbolId: target.symbolId, file: filePath, position: decl.position },
         };
       }
@@ -193,11 +213,12 @@ function checkExposedModuleHooksAndDunderAll(
   return null;
 }
 
-function checkWildcardAndImportTimingSafety(
+export function checkPythonWildcardAndImportTimingSafety(
   projectIndex: PythonTransformProjectIndex,
   exposedFiles: ReadonlySet<WorkspacePath>,
   scopeFiles: ReadonlySet<WorkspacePath>,
   target: PythonTopLevelDecl,
+  operationLabel = "renameSymbol",
 ): RefactoringError | null {
   for (const fileIndex of projectIndex.fileIndexByPath.values()) {
     const inScope = scopeFiles.has(fileIndex.file.workspacePath);
@@ -207,7 +228,7 @@ function checkWildcardAndImportTimingSafety(
         if (inScope || targetsExposed || imp.isUnresolvedInternal) {
           return {
             code: "UNSAFE_REFERENCE_PATTERN",
-            message: `Wildcard import 'from ${imp.rawSpecifier} import *' in '${fileIndex.file.workspacePath}' obscures static symbol bindings; refusing Python native renameSymbol fail-closed.`,
+            message: `Wildcard import 'from ${imp.rawSpecifier} import *' in '${fileIndex.file.workspacePath}' obscures static symbol bindings; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
             evidence: { symbolId: target.symbolId, file: fileIndex.file.workspacePath, position: imp.position },
           };
         }
@@ -215,14 +236,14 @@ function checkWildcardAndImportTimingSafety(
       if (imp.isUnresolvedInternal && (inScope || target.isExported)) {
         return {
           code: "UNSAFE_REFERENCE_PATTERN",
-          message: `Unresolved internal import '${imp.rawSpecifier}' in '${fileIndex.file.workspacePath}' prevents proving all consumers statically; refusing Python native renameSymbol fail-closed.`,
+          message: `Unresolved internal import '${imp.rawSpecifier}' in '${fileIndex.file.workspacePath}' prevents proving all consumers statically; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
           evidence: { symbolId: target.symbolId, file: fileIndex.file.workspacePath, position: imp.position },
         };
       }
       if (!imp.isTopLevel && imp.targetFile !== null && exposedFiles.has(imp.targetFile)) {
         return {
           code: "UNSAFE_REFERENCE_PATTERN",
-          message: `Non-top-level import from '${imp.rawSpecifier}' in '${fileIndex.file.workspacePath}' has dynamic import timing; refusing Python native renameSymbol fail-closed.`,
+          message: `Non-top-level import from '${imp.rawSpecifier}' in '${fileIndex.file.workspacePath}' has dynamic import timing; refusing Python native ${operationLabel} fail-closed (use verified_patch instead).`,
           evidence: { symbolId: target.symbolId, file: fileIndex.file.workspacePath, position: imp.position },
         };
       }
@@ -310,9 +331,9 @@ export function runPythonRenameSafetyGuards(params: {
   const { context, projectIndex, exposedFiles, scopeFiles, target, newName } = params;
 
   const baseErr =
-    checkFileSyntaxAndTruncation(context, target) ??
-    checkExposedModuleHooksAndDunderAll(projectIndex, exposedFiles, target) ??
-    checkWildcardAndImportTimingSafety(projectIndex, exposedFiles, scopeFiles, target) ??
+    checkPythonFilesSyntaxAndTruncation(context, target, "renameSymbol") ??
+    checkPythonExposedModuleHooksAndDunderAll(projectIndex, exposedFiles, target, "renameSymbol") ??
+    checkPythonWildcardAndImportTimingSafety(projectIndex, exposedFiles, scopeFiles, target, "renameSymbol") ??
     checkTopLevelConflicts({ projectIndex, exposedFiles, target, newName });
   if (baseErr !== null) return baseErr;
 
@@ -323,7 +344,7 @@ export function runPythonRenameSafetyGuards(params: {
         .filter((f): f is PythonFileIndex => f !== undefined);
 
   for (const fileIndex of filesToScanDynamic) {
-    const dynErr = checkFileDynamicAndReflection(fileIndex, target);
+    const dynErr = checkPythonFileDynamicAndReflection(fileIndex, target, "renameSymbol");
     if (dynErr !== null) return dynErr;
   }
   return null;

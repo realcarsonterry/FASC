@@ -291,11 +291,12 @@ describe("Python native static renameSymbol (unit)", () => {
         if (!res.ok) expect(res.error.code).toBe(expectedCode);
       };
 
-      // moveSymbol unsupported in 16A
+      // TS-only moveSymbol option rejected fail-closed
       const moveRes = await provider.planMoveSymbol({
         workspaceRoot: os.tmpdir(),
         symbolId: "sym:v1|src/a.py|function|fn",
         targetPath: "src/b.py",
+        allowPlainClass: true,
       });
       expect(moveRes.ok).toBe(false);
       if (!moveRes.ok) expect(moveRes.error.code).toBe("TRANSFORM_UNSUPPORTED");

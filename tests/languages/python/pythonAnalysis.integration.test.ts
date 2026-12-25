@@ -105,7 +105,7 @@ describe("Python L1 static analysis integration (messy-python-monolith)", () => 
     expect(pyMatrix?.capabilities.gate_public_api.status).toBe("supported");
     expect(pyMatrix?.capabilities.gate_architecture_fitness.status).toBe("supported");
     expect(pyMatrix?.capabilities.gate_project_tests.status).toBe("requires_toolchain");
-    expect(pyMatrix?.capabilities.native_move_symbol.status).toBe("unsupported");
+    expect(pyMatrix?.capabilities.native_move_symbol.status).toBe("partial");
     expect(pyMatrix?.capabilities.native_rename_symbol.status).toBe("partial");
 
     const analyzed = await app.analyzeWorkspace({ targetPath: MESSY_PYTHON_DIR });

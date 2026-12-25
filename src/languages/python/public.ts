@@ -51,8 +51,10 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     native_move_symbol: {
       id: "native_move_symbol",
-      status: "unsupported",
+      status: "partial",
       executionTier: "tier0_static",
+      notes:
+        "Tier 0 conservative static AST move for standalone top-level Python functions within the same project (relative/absolute imports, aliases, package re-exports, static __all__, comments/indentation preservation, and post-write syntax+indentation checks); mutable module state, private dependencies, decorators, circular imports, wildcard imports, dynamic attributes/reflection, non-top-level functions, and unprovable consumers fail closed (fallback: verified_patch).",
     },
     native_rename_symbol: {
       id: "native_rename_symbol",

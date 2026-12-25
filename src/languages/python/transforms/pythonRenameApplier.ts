@@ -15,6 +15,8 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
+  MoveSymbolTransformPlan,
+  MoveSymbolTransformReceipt,
   PlannedRenameEdit,
   RefactoringError,
   RefactoringFileWriter,
@@ -22,6 +24,8 @@ import type {
   RenameSymbolTransformReceipt,
   TransformReceipt,
 } from "../../contracts/public.js";
+import { planPythonMoveWithRewrites } from "./pythonMovePlanner.js";
+import { computePythonMovePlanFingerprint } from "./pythonMoveValidation.js";
 import {
   rollbackPythonWrittenFiles,
   verifyWrittenPythonSyntax,
@@ -196,15 +200,109 @@ function buildPythonRenameReceipt(
   };
 }
 
+function buildPythonMoveReceipt(
+  plan: MoveSymbolTransformPlan,
+  rewritten: readonly PythonRewrittenFile[],
+  readBack: ReadonlyMap<WorkspacePath, string>,
+  totalProjectFiles: number,
+): MoveSymbolTransformReceipt {
+  const appliedFiles = buildAppliedFileSummaries(plan.fileChanges, rewritten, readBack);
+  const existingModified = appliedFiles.filter((f) => f.action !== "create").length;
+  return {
+    schemaVersion: "1.0",
+    operation: "moveSymbol",
+    planFingerprint: plan.planFingerprint,
+    symbolId: plan.symbolId,
+    sourceFile: plan.sourceFile,
+    targetFile: plan.targetFile,
+    preserveReExport: plan.preserveReExport,
+    appliedFiles,
+    untouchedFilesCount: Math.max(0, totalProjectFiles - existingModified),
+    syntaxVerified: true,
+  };
+}
+
+function hydrateMoveRewritesFromDisk(
+  boundary: WorkspaceBoundary,
+  rewritten: readonly PythonRewrittenFile[],
+): readonly PythonRewrittenFile[] {
+  return rewritten.map((item) => {
+    if (item.originalContent === null) return item;
+    const absRes = boundary.toAbsolutePath(item.workspacePath);
+    if (!absRes.ok || !fs.existsSync(absRes.value)) return item;
+    const diskOriginal = fs.readFileSync(absRes.value, "utf8");
+    return {
+      workspacePath: item.workspacePath,
+      originalContent: diskOriginal,
+      updatedContent: preserveLineEndings(item.updatedContent, diskOriginal),
+    };
+  });
+}
+
+async function computeRewritesForPlan(params: {
+  readonly runtime: TreeSitterRuntime;
+  readonly boundary: WorkspaceBoundary;
+  readonly input: ApplyTransformPlanInput;
+  readonly plan: RenameSymbolTransformPlan | MoveSymbolTransformPlan;
+}): Promise<
+  Result<{ readonly rewritten: readonly PythonRewrittenFile[]; readonly totalProjectFiles: number }, RefactoringError>
+> {
+  const { runtime, boundary, input, plan } = params;
+  if (plan.operation === "renameSymbol") {
+    if (computePythonRenamePlanFingerprint(plan) !== plan.planFingerprint) {
+      return err({
+        code: "STALE_PLAN_FINGERPRINT",
+        message: "TransformPlan fingerprint does not match its payload.",
+        evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+      });
+    }
+    const diskErr = verifyDiskFingerprints(boundary, plan);
+    if (diskErr !== null) return err(diskErr);
+    const rewrittenRes = computePythonRewritesInMemory(boundary, plan);
+    return rewrittenRes.ok ? ok({ rewritten: rewrittenRes.value, totalProjectFiles: 0 }) : rewrittenRes;
+  }
+
+  if (computePythonMovePlanFingerprint(plan) !== plan.planFingerprint) {
+    return err({
+      code: "STALE_PLAN_FINGERPRINT",
+      message: "TransformPlan fingerprint does not match its payload.",
+      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+    });
+  }
+  const diskErr = verifyDiskFingerprints(boundary, plan);
+  if (diskErr !== null) return err(diskErr);
+
+  const recomputedRes = await planPythonMoveWithRewrites(runtime, {
+    workspaceRoot: input.workspaceRoot,
+    symbolId: plan.symbolId,
+    targetPath: plan.targetFile,
+    preserveReExport: plan.preserveReExport,
+    projectConfigPath: plan.projectConfigPath ?? plan.tsconfigPath,
+    expectedSourceFingerprint: plan.sourceFingerprint,
+  });
+  if (!recomputedRes.ok) return recomputedRes;
+  if (recomputedRes.value.plan.planFingerprint !== plan.planFingerprint) {
+    return err({
+      code: "STALE_PLAN_FINGERPRINT",
+      message: "Workspace state changed since MoveSymbolTransformPlan was generated.",
+      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+    });
+  }
+  return ok({
+    rewritten: hydrateMoveRewritesFromDisk(boundary, recomputedRes.value.rewrittenFiles),
+    totalProjectFiles: recomputedRes.value.totalProjectFiles,
+  });
+}
+
 export async function applyPythonTransformPlan(
   runtime: TreeSitterRuntime,
   input: ApplyTransformPlanInput,
 ): Promise<Result<TransformReceipt, RefactoringError>> {
   const { plan } = input;
-  if (plan.operation !== "renameSymbol") {
+  if (plan.operation !== "renameSymbol" && plan.operation !== "moveSymbol") {
     return err({
       code: "TRANSFORM_UNSUPPORTED",
-      message: `Python native transform does not support '${plan.operation}'; only 'renameSymbol' is supported (use 'verifiedPatch' for other edits).`,
+      message: `Python native transform does not support '${plan.operation}'; use 'verified_patch' instead.`,
       evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
     });
   }
@@ -219,19 +317,9 @@ export async function applyPythonTransformPlan(
   }
   const boundary = boundaryRes.value;
 
-  if (computePythonRenamePlanFingerprint(plan) !== plan.planFingerprint) {
-    return err({
-      code: "STALE_PLAN_FINGERPRINT",
-      message: "TransformPlan fingerprint does not match its payload.",
-      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
-    });
-  }
-  const diskErr = verifyDiskFingerprints(boundary, plan);
-  if (diskErr !== null) return err(diskErr);
-
-  const rewrittenRes = computePythonRewritesInMemory(boundary, plan);
-  if (!rewrittenRes.ok) return rewrittenRes;
-  const rewritten = rewrittenRes.value;
+  const computedRes = await computeRewritesForPlan({ runtime, boundary, input, plan });
+  if (!computedRes.ok) return computedRes;
+  const { rewritten, totalProjectFiles } = computedRes.value;
 
   const originals = new Map<WorkspacePath, string | null>(
     rewritten.map((item) => [item.workspacePath, item.originalContent]),
@@ -266,5 +354,7 @@ export async function applyPythonTransformPlan(
     });
   }
 
-  return ok(buildPythonRenameReceipt(plan, rewritten, verifiedRes.value));
+  return plan.operation === "renameSymbol"
+    ? ok(buildPythonRenameReceipt(plan, rewritten, verifiedRes.value))
+    : ok(buildPythonMoveReceipt(plan, rewritten, verifiedRes.value, totalProjectFiles));
 }
