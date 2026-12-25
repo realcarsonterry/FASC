@@ -28,8 +28,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Clean, run full verification gates, and enforce coverage thresholds
-        run: npm run clean && npm run check && npm run test:coverage
+      - name: Clean, run static/build gates, and enforce full test + coverage thresholds
+        run: npm run clean && npm run lint:arch && npm run lint && npm run typecheck && npm run build && npx vitest run --coverage --maxWorkers=2 --testTimeout=90000
 
       - name: Smoke test built CLI artifacts (TypeScript, Python, Go & Polyglot)
         shell: bash

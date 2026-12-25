@@ -82,13 +82,23 @@ export function collectTrustedAncestorNodeModulesRoots(
   return roots;
 }
 
+function canonicalizeRootPath(rootPath: string): string {
+  const resolved = path.resolve(rootPath);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 export function collectTrustedNodeBoundaryRoots(
   canonicalRepoRoot: string,
   extraTrustedRoots: readonly string[] = [],
 ): readonly string[] {
-  const markedAncestors = collectMarkedAncestors(canonicalRepoRoot);
+  const canonicalRoot = canonicalizeRootPath(canonicalRepoRoot);
+  const markedAncestors = collectMarkedAncestors(canonicalRoot);
   const ancestorNodeModulesRoots = collectTrustedAncestorNodeModulesRoots(markedAncestors);
-  const roots: string[] = [canonicalRepoRoot, ...ancestorNodeModulesRoots];
+  const roots: string[] = [canonicalRoot, ...ancestorNodeModulesRoots];
   const seen = new Set<string>(roots.map((item) => (IS_WIN32 ? item.toLowerCase() : item)));
 
   for (const extraRoot of extraTrustedRoots) {

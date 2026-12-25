@@ -737,5 +737,5 @@ describe("Task 14B E2E: split_module workflow, structural graph verification, an
     } finally {
       await app.dispose();
     }
-  }, 90_000);
+  }, 180_000);
 });

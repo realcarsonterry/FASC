@@ -73,10 +73,24 @@ function mustResolveContext(
 function stubVirtualJunctions(mappings: ReadonlyArray<readonly [string, string]>): void {
   const originalRealpath = fs.realpathSync.native;
   const originalLstat = fs.lstatSync;
-  const normalizedPairs = mappings.map(([linkAbs, targetAbs]) => [
-    path.resolve(linkAbs).toLowerCase(),
-    originalRealpath(targetAbs),
-  ] as const);
+  const normalizedPairs: Array<readonly [string, string]> = [];
+  const seenKeys = new Set<string>();
+  for (const [linkAbs, targetAbs] of mappings) {
+    const targetReal = originalRealpath(targetAbs);
+    const linkForms = [path.resolve(linkAbs)];
+    try {
+      linkForms.push(originalRealpath(linkAbs));
+    } catch {
+      // Keep raw resolved path only if linkAbs does not yet exist on disk.
+    }
+    for (const form of linkForms) {
+      const lower = form.toLowerCase();
+      if (!seenKeys.has(lower)) {
+        seenKeys.add(lower);
+        normalizedPairs.push([lower, targetReal] as const);
+      }
+    }
+  }
 
   vi.spyOn(fs.realpathSync, "native").mockImplementation((rawPath) => {
     const resolved = path.resolve(String(rawPath));

@@ -415,16 +415,24 @@ describe("M30 30.3 local TS compiler authorization, comparability & diagnostic t
 
     const localTscAbs = path.resolve(repoDir, "node_modules", "typescript", "bin", "tsc");
     const localTsPkgAbs = path.resolve(repoDir, "node_modules", "typescript");
+    const localTscReal = fs.realpathSync.native(localTscAbs);
+    const localTsPkgReal = fs.realpathSync.native(localTsPkgAbs);
     const evilTscAbs = fs.realpathSync.native(path.join(evilOutsideDir, "bin", "tsc"));
     const evilTsPkgAbs = fs.realpathSync.native(evilOutsideDir);
 
     const originalRealpath = fs.realpathSync.native;
     vi.spyOn(fs.realpathSync, "native").mockImplementation((rawPath: fs.PathLike, options?: unknown) => {
-      const resolved = path.resolve(String(rawPath));
-      if (resolved.toLowerCase() === localTscAbs.toLowerCase()) {
+      const resolvedLower = path.resolve(String(rawPath)).toLowerCase();
+      if (
+        resolvedLower === localTscAbs.toLowerCase() ||
+        resolvedLower === localTscReal.toLowerCase()
+      ) {
         return evilTscAbs;
       }
-      if (resolved.toLowerCase() === localTsPkgAbs.toLowerCase()) {
+      if (
+        resolvedLower === localTsPkgAbs.toLowerCase() ||
+        resolvedLower === localTsPkgReal.toLowerCase()
+      ) {
         return evilTsPkgAbs;
       }
       return originalRealpath(rawPath, options as Parameters<typeof originalRealpath>[1]);

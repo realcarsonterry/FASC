@@ -5,6 +5,8 @@ import { buildSanitizedProcessEnv } from "./envSanitizer.js";
 import { buildWindowsKillTreeCommand } from "./windowsKillTreeScript.js";
 
 const POSIX_SIGKILL_GRACE_MS = 150;
+const WINDOWS_TASKKILL_SETTLE_MS = 100;
+const WINDOWS_ROOT_EXIT_WAIT_MS = 500;
 const MAX_HELPER_STDERR_BYTES = 4_096;
 
 export const TASKKILL_TIMEOUT_MS = 3_000;
@@ -174,6 +176,23 @@ function resolveWindowsKillConfig(options?: KillProcessTreeOptions): ResolvedWin
   };
 }
 
+function isPidStillAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error: unknown) {
+    return extractNodeErrorCode(error) === "EPERM";
+  }
+}
+
+async function waitForWindowsTaskkillTeardown(pid: number): Promise<void> {
+  const deadline = Date.now() + WINDOWS_ROOT_EXIT_WAIT_MS;
+  while (Date.now() < deadline && isPidStillAlive(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await new Promise((resolve) => setTimeout(resolve, WINDOWS_TASKKILL_SETTLE_MS));
+}
+
 async function killWindowsProcessTree(
   child: ChildProcess,
   pid: number,
@@ -196,6 +215,9 @@ async function killWindowsProcessTree(
     timeoutMs: config.taskkillTimeoutMs,
   });
   if (taskkillResult.ok) {
+    if (options?.runWindowsHelper === undefined) {
+      await waitForWindowsTaskkillTeardown(safePid);
+    }
     return;
   }
 
@@ -203,10 +225,19 @@ async function killWindowsProcessTree(
   // both `pwsh` and `powershell.exe` run the same zero-WMI/CIM Win32 Toolhelp32 snapshot
   // bottom-up killer that verifies creation times, holds handles, terminates leaves first,
   // and waits for all descendant handles to exit before returning.
+  // `-InputFormat None` prevents Windows PowerShell 5.1 from blocking on headless CI stdin.
   const killTreeCommand = buildWindowsKillTreeCommand(safePid, process.pid);
+  const psArgs = [
+    "-NoProfile",
+    "-NonInteractive",
+    "-InputFormat",
+    "None",
+    "-Command",
+    killTreeCommand,
+  ];
   const pwshResult = await config.runHelper({
     executable: "pwsh",
-    args: ["-NoProfile", "-NonInteractive", "-Command", killTreeCommand],
+    args: psArgs,
     env: helperEnv,
     timeoutMs: config.pwshTimeoutMs,
   });
@@ -217,7 +248,7 @@ async function killWindowsProcessTree(
   if (pwshResult.errorCode === "ENOENT") {
     const powershellResult = await config.runHelper({
       executable: "powershell.exe",
-      args: ["-NoProfile", "-NonInteractive", "-Command", killTreeCommand],
+      args: psArgs,
       env: helperEnv,
       timeoutMs: config.powershellTimeoutMs,
     });
