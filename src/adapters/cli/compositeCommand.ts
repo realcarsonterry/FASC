@@ -247,7 +247,7 @@ export function registerCompositeSubcommand(
   const cmd = refactorCommand
     .command("composite")
     .description(
-      "Execute a rollback-safe single-worktree compositeChangeset (e.g., split_module) with optional StructuralGoal verification.",
+      "Execute a rollback-safe single-worktree compositeChangeset (e.g., extract_function, split_module, decouple_class) with optional StructuralGoal verification.",
     )
     .argument("<workspace>", "Path to target workspace")
     .requiredOption("--plan-file <jsonPath>", "Path to JSON compositeChangeset plan file")

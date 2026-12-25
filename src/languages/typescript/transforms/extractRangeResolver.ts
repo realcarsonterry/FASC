@@ -16,6 +16,7 @@ import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { RefactoringError } from "../../contracts/public.js";
+import { checkClassMethodExtractGuards } from "./extractClassGuards.js";
 import { resolveSliceTextAndCommentOwnership } from "./extractCommentBoundary.js";
 import { getNodePosition } from "./runtimePurityGuards.js";
 import { detectLocalFileStyle } from "./styleAndCommentFidelity.js";
@@ -157,9 +158,15 @@ function resolveClassMethodBody(params: {
     return makeRangeError("INVALID_EXTRACT_RANGE", msg, indexed.symbolId, indexed.file, getNodePosition(sourceFile, classDecl));
   }
   const fn = matched[0];
-  if (fn.isGenerator()) {
-    return makeRangeError("UNSAFE_CONTROL_FLOW", `Generator method '${fn.getName()}' is rejected for extractFunction.`, indexed.symbolId, indexed.file, getNodePosition(sourceFile, fn));
-  }
+  const methodGuardErr = checkClassMethodExtractGuards({
+    sourceFile,
+    sourcePath: indexed.file,
+    symbolId: indexed.symbolId,
+    className: indexed.name,
+    classDecl,
+    method: fn,
+  });
+  if (methodGuardErr !== null) return err(methodGuardErr);
   const body = fn.getBody();
   if (body === undefined || !Node.isBlock(body)) {
     return makeRangeError("INVALID_EXTRACT_RANGE", `Method '${fn.getName()}' has no block body.`, indexed.symbolId, indexed.file, getNodePosition(sourceFile, fn));

@@ -10,6 +10,7 @@ import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { RefactoringError } from "../../contracts/public.js";
+import { checkDynamicOrReflectiveNode, checkDynamicThisAccess } from "./extractClassGuards.js";
 import { getNodePosition } from "./runtimePurityGuards.js";
 
 export interface ControlFlowAnalysisResult {
@@ -118,6 +119,8 @@ function checkLexicalBindingNode(
   sourcePath: WorkspacePath,
   symbolId: string,
 ): RefactoringError | null {
+  const dynamicThisErr = checkDynamicThisAccess(node, sourceFile, sourcePath, symbolId);
+  if (dynamicThisErr !== null) return dynamicThisErr;
   const kind = node.getKind();
   if (kind === SyntaxKind.ThisKeyword) {
     return makeUnsafeError(sourceFile, sourcePath, symbolId, node, "Selection references 'this', which changes binding when extracted to a standalone function.");
@@ -259,8 +262,19 @@ export function analyzeExtractControlFlow(params: {
     }
   };
 
+  const walkDynamic = (node: Node): void => {
+    if (failure !== null) return;
+    failure = checkDynamicOrReflectiveNode(node, sourceFile, sourcePath, symbolId);
+    if (failure !== null) return;
+    for (const child of node.getChildren()) {
+      walkDynamic(child);
+    }
+  };
+
   for (const stmt of selectedStatements) {
     walkLexical(stmt);
+    if (failure !== null) return err(failure);
+    walkDynamic(stmt);
     if (failure !== null) return err(failure);
     walkSameFn(stmt);
     if (failure !== null) return err(failure);
