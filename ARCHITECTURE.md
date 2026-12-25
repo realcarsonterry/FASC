@@ -324,6 +324,16 @@ flowchart LR
   - `src/languages/contracts/transformTypes.ts` 增量扩展 `MoveClosureOptions`、`PlanMoveSymbolInput.{closure?, allowPlainClass?}`、`MoveSymbolPlanPayload.{movedPrivateSymbols?, closure?, allowPlainClass?}` 与错误码 `COMMENT_OWNERSHIP_UNCLEAR` / `SHARED_PRIVATE_DEPENDENCY` / `CLOSURE_LIMIT_EXCEEDED` / `CIRCULAR_INITIALIZATION_BLOCKED`；默认保守行为保持不变（未显式开启时私有依赖仍报 `PRIVATE_DEPENDENCY_BLOCKED`，类仍报 `UNSUPPORTED_SYMBOL_KIND`）。
   - `src/languages/typescript/transforms/privateClosureAnalyzer.ts` 与 `supportChecker.ts` / `semanticGuards.ts` / `importRewriter.ts` / `consumerImportRewriter.ts` 仅迁移可证明归属唯一、未超 `maxSymbols` 且初始化顺序可保持的私有依赖，共享私有依赖、循环/前向初始化、可变状态、装饰器、抽象类、`static {}` 块及非纯静态字段初始化一律显式拒绝；CLI（`--include-private-closure` / `--closure-max-symbols` / `--allow-plain-class`）与 MCP（`apply_safe_refactor_step.{closure, allowPlainClass}`，保持 16 工具不变）透传至同一工作流事务与回滚防线。
 
+### 3.12 可回滚组合变更与基线驱动的结构目标验证（M33 任务 13 / 切片 33.5、33.6，D-18 / U-02）
+
+- **单项目单意图组合变更计划与单 Worktree 原子执行（33.5）**：
+  - `src/workflows/execute-safe-step/{compositeChangeTypes,compositeChangeMerge,compositeChangePlan,compositeSubStepRunner,compositeChangeExecutor}.ts` 复用既有多文件 `verifiedPatch` 与原生变换，在组合根经 `readFileFingerprint` 窄端口注入（保持 `workflows-layer-isolation` 零违规）下冻结原始文件指纹、步骤 DAG 依赖（拒绝自环/循环依赖）、每步读写集与累计变更预算（`maxTotalFiles` / `maxTotalChangedLines`）；兼容的无重叠且基线指纹一致的同文件 `edit_hunks` 合并为唯一最终操作，冲突并发写、指纹冲突与任何形式混批 `lock_behavior` / 测试文件编辑（`mode: "lock_behavior"` / `intent: "add_characterization_tests"` / `allowTestFileEdits` / `isTestFilePath`）一律 fail-closed 返回 `CHANGESET_CONFLICT`。
+  - 执行期先校验冻结基线指纹，再在**单一受锁 Git Worktree** 内按拓扑顺序逐步复核前置与语法（并校验步间中间指纹防绕过）、步间与末步后检查 `AbortSignal` 取消、末尾统一运行全套必需验证门禁并产生**单次原子提交**（合并收据中的所有真实变更路径进入暂存集）；第 N 步失败、终验失败、步间取消、跨项目或状态漂移均完整回滚且零半提交、零孤儿 Worktree。
+  - **当前触达面**：`compositeChangeset` 与 `structuralGoal` 当前经公开应用层接口 `Application.executeSafeRefactorStep` 及 `workflows/execute-safe-step`（`planCompositeChangeset` / `executeSafeRefactorStep`）触达，CLI `refactorFormatter.ts` 已同步支持组合计划文本格式化；既有 CLI 子命令与 MCP 16 工具对外 Wire Schema 保持不变。
+- **基线驱动防作弊 `StructuralGoal` 验证（33.6）**：
+  - `src/modules/verification/domain/{structuralGoalEvaluator,structuralGraphGoalEvaluator}.ts` 与 `architectureFitnessDiff.ts` / `architectureFitnessGate.ts` 新增 `StructuralGoal`（`intent: "extract_function" | "split_module" | "decouple_class"`，`metric: "max_complexity" | "cycle_count" | "cross_boundary_edges"`，`baseline` 严格由真实基线快照计算并审计忽略调用方自报值）与违规码 `STRUCTURAL_GOAL_UNMET`。
+  - `modules/analysis` 增量在 `ArchitectureFitnessSnapshot` 提供 `dependencyEdges`，工作流 `symbolMetricsCapture.ts` 复用既有 `extractRefactorSlice` 为基线与候选采集目标符号、拆出函数与受影响文件符号级复杂度；纯搬文件未降复杂度、把复杂度转嫁给既有辅助符号、删除目标或受影响生产代码行数骤降（<25%）、改统计范围导致未触碰基线文件从候选快照消失或基线/候选度量不可比一律 `STRUCTURAL_GOAL_UNMET` 阻断并如实报告原因；`workflows/evidence/verificationSanitizer.ts` 完整保留并脱敏 `structuralGoalEvaluation`。
+
 ---
 
 ## 4. 双门禁与排除说明

@@ -510,7 +510,7 @@ describe("Task 12 Stage 3: Opt-in bounded private closure & plain class moveSymb
     }
   });
 
-  it("commits opt-in plain class move in Git worktree with real behavior test and rolls back cleanly when cross-public-entry breaks Public API", async () => {
+  it("rolls back opt-in plain class move cleanly when cross-public-entry breaks Public API", async () => {
     const { repoDir, managedTempRoot, initialSha } = createTempTsWorkspace(
       {
         "package.json": JSON.stringify(
@@ -562,44 +562,105 @@ describe("Task 12 Stage 3: Opt-in bounded private closure & plain class moveSymb
       reason: "Verify plain class move behavior in isolated fixture.",
     };
 
-    // 1) Breaking public API (preserveReExport: false on package export entry) -> full rollback!
-    const beforeRollback = snapshotFiles(repoDir);
-    const blockedRes = await app.executeSafeRefactorStep({
-      targetPath: repoDir,
-      dryRun: false,
-      executionAuthorization: execAuth,
-      transform: {
-        kind: "moveSymbol",
-        symbolId: "sym:v1|src/index.ts|class|InvoiceCalculator",
-        targetFile: "src/invoiceCalculator.ts",
-        preserveReExport: false,
-        allowPlainClass: true,
-      },
-    });
-    expect(blockedRes.status).toBe("rolled_back");
-    expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(initialSha);
-    expect(snapshotFiles(repoDir)).toEqual(beforeRollback);
+    try {
+      // 1) Breaking public API (preserveReExport: false on package export entry) -> full rollback!
+      const beforeRollback = snapshotFiles(repoDir);
+      const blockedRes = await app.executeSafeRefactorStep({
+        targetPath: repoDir,
+        dryRun: false,
+        executionAuthorization: execAuth,
+        transform: {
+          kind: "moveSymbol",
+          symbolId: "sym:v1|src/index.ts|class|InvoiceCalculator",
+          targetFile: "src/invoiceCalculator.ts",
+          preserveReExport: false,
+          allowPlainClass: true,
+        },
+      });
+      expect(blockedRes.status).toBe("rolled_back");
+      expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(initialSha);
+      expect(snapshotFiles(repoDir)).toEqual(beforeRollback);
+    } finally {
+      await app.dispose();
+    }
+  });
 
-    // 2) Preserving re-export succeeds and commits cleanly
-    const committedRes = await app.executeSafeRefactorStep({
-      targetPath: repoDir,
-      dryRun: false,
-      executionAuthorization: execAuth,
-      transform: {
-        kind: "moveSymbol",
-        symbolId: "sym:v1|src/index.ts|class|InvoiceCalculator",
-        targetFile: "src/invoiceCalculator.ts",
-        preserveReExport: true,
-        allowPlainClass: true,
+  it("commits opt-in plain class move in Git worktree with real behavior test when preserving re-export", async () => {
+    const { repoDir, managedTempRoot, initialSha } = createTempTsWorkspace(
+      {
+        "package.json": JSON.stringify(
+          {
+            name: "plain-class-fixture",
+            version: "1.0.0",
+            type: "module",
+            exports: { ".": "./src/index.ts" },
+            scripts: { test: "node test/invoice.test.mjs" },
+          },
+          null,
+          2,
+        ),
+        "test/invoice.test.mjs": [
+          "import assert from 'node:assert/strict';",
+          "import fs from 'node:fs';",
+          "import path from 'node:path';",
+          "const idx = fs.readFileSync(path.resolve('src/index.ts'), 'utf8');",
+          "assert.ok(idx.includes('InvoiceCalculator'), 'index must still export InvoiceCalculator');",
+          "",
+        ].join("\n"),
+        "src/index.ts": [
+          "/** Plain invoice calculator. */",
+          "export class InvoiceCalculator {",
+          "  public static readonly DEFAULT_TAX = 0.1;",
+          "  constructor(private readonly rate: number = InvoiceCalculator.DEFAULT_TAX) {}",
+          "  compute(amount: number): number {",
+          "    return amount * (1 + this.rate);",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+        "src/consumer.ts": [
+          "import { InvoiceCalculator } from './index.js';",
+          "export function calcTotal(amount: number): number {",
+          "  return new InvoiceCalculator().compute(amount);",
+          "}",
+          "",
+        ].join("\n"),
       },
-    });
-    expect(committedRes.status).toBe("committed");
-    expect(git(repoDir, ["rev-parse", "HEAD"])).not.toBe(initialSha);
-    expect(fs.readFileSync(path.join(repoDir, "src/invoiceCalculator.ts"), "utf8")).toContain(
-      "export class InvoiceCalculator",
+      { initGit: true },
     );
-    expect(fs.readFileSync(path.join(repoDir, "src/index.ts"), "utf8")).toContain(
-      'export { InvoiceCalculator } from "./invoiceCalculator.js";',
-    );
+
+    const app = createApplication({ sandboxOptions: { managedTempRoot } });
+    const execAuth = {
+      granted: true as const,
+      scope: "project_test_execution" as const,
+      grantedBy: "test:task12",
+      reason: "Verify plain class move behavior in isolated fixture.",
+    };
+
+    try {
+      // 2) Preserving re-export succeeds and commits cleanly
+      const committedRes = await app.executeSafeRefactorStep({
+        targetPath: repoDir,
+        dryRun: false,
+        executionAuthorization: execAuth,
+        transform: {
+          kind: "moveSymbol",
+          symbolId: "sym:v1|src/index.ts|class|InvoiceCalculator",
+          targetFile: "src/invoiceCalculator.ts",
+          preserveReExport: true,
+          allowPlainClass: true,
+        },
+      });
+      expect(committedRes.status).toBe("committed");
+      expect(git(repoDir, ["rev-parse", "HEAD"])).not.toBe(initialSha);
+      expect(fs.readFileSync(path.join(repoDir, "src/invoiceCalculator.ts"), "utf8")).toContain(
+        "export class InvoiceCalculator",
+      );
+      expect(fs.readFileSync(path.join(repoDir, "src/index.ts"), "utf8")).toContain(
+        'export { InvoiceCalculator } from "./invoiceCalculator.js";',
+      );
+    } finally {
+      await app.dispose();
+    }
   });
 });
