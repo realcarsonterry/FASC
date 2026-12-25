@@ -1,108 +1,98 @@
-# `FASC` — Fixing Any Shit Code
+<div align="center">
+  <br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/fasc-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/fasc-logo-light.png" />
+    <img src="./docs/assets/fasc-logo-light.png" alt="FASC" width="300" />
+  </picture>
 
-> **Transactional Git worktree & deterministic verification control plane for AI coding agents (TypeScript, Python, Go + read-only JS graph)**
+  <br /><br />
 
-[English](./README.md) · [简体中文](./README.zh-CN.md) · [Runnable Examples](./examples/README.md) · [Architecture](./ARCHITECTURE.md) · [Security & Limitations](./docs/security-and-limitations.md)
+  <p>
+    <a href="https://github.com/realcarsonterry/fasc/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/realcarsonterry/fasc/ci.yml?branch=main&logo=githubactions&logoColor=white&label=CI" alt="CI" /></a>
+    <img src="https://img.shields.io/badge/node-%E2%89%A522.0-brightgreen?logo=nodedotjs&logoColor=white" alt="Node.js >=22" />
+    <img src="https://img.shields.io/badge/MCP-16%20tools-blue" alt="MCP 16 Tools" />
+    <img src="https://img.shields.io/badge/languages-TS%20%7C%20Python%20%7C%20Go%20%7C%20JS%20(RO)-informational" alt="Languages" />
+    <img src="https://img.shields.io/badge/circular%20deps-0%20%2F%20520%20modules-brightgreen" alt="0 Circular Deps" />
+    <img src="https://img.shields.io/badge/coverage-86.5%25-brightgreen" alt="V8 Coverage 86.5%" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-yellow" alt="MIT License" /></a>
+  </p>
 
-AI agents write code fast, but silently break public APIs, pass tests against stale servers, or corrupt multi-file refactors. `fasc` enforces isolated worktree transactions, semantic cross-language verification, and clean rollback via CLI & MCP.
+  <p>
+    <strong>Transactional Git worktree &amp; deterministic verification control plane for AI coding agents</strong><br />
+    <sub>Stop AI refactors from silently breaking public APIs, passing tests against stale servers, or corrupting multi-file changes.</sub>
+  </p>
 
-![fasc catching a false-green refactor](docs/assets/fasc-demo.gif)
+  <p>
+    <a href="./README.md">English</a> ·
+    <a href="./README.zh-CN.md">简体中文</a> ·
+    <a href="#-live-demo--catch-in-the-act-examples">Live Demo</a> ·
+    <a href="#-how-it-works">Architecture</a> ·
+    <a href="#-exact-12-capability-cross-language-matrix">Capabilities</a> ·
+    <a href="./docs/security-and-limitations.md">Security &amp; Limits</a>
+  </p>
+</div>
 
-### 30-Second Zero-Risk Read-Only Check (Zero Target Execution)
+---
+
+## 🎯 Why `fasc`?
+
+AI coding agents write code fast, but they routinely fail in silent, expensive ways. `fasc` wraps every write operation in an **isolated Git worktree transaction** guarded by **deterministic cross-language verification gates** — exposed identically via **CLI** and **16 MCP tools**.
+
+| Real-World Failure Mode | ❌ Without `fasc` (Bare AI Agent) | ✅ With `fasc` Control Plane |
+|---|---|---|
+| **Stale-Server False Green** | Smoke test ignores candidate port, hits old `200 OK` server, exits `0` → broken code committed. | Loopback witness proxy (`127.0.0.1`) verifies real requests hit the candidate instance; `0` hits → `TEST_TARGET_UNVERIFIED` + **0-byte rollback**. |
+| **Silent Public API Break** | Narrowing `public` → `private` or `export *` → `export type *` compiles with **0 `tsc` errors** → breaks downstream consumers. | Semantic `ts.Type`-graph `PublicApiGate` v3.0 catches `BREAKING_PUBLIC_API_CHANGE` and rolls back automatically. |
+| **Half-Broken Multi-File Edit** | Agent fails on step 3 of 5, leaving dirty uncommitted files and broken imports in your working tree. | Single locked Git worktree (`compositeChangeset`), per-step AST syntax checks, 1 atomic commit only if all required gates pass. |
+| **Fake Complexity Reduction** | Agent moves a 400-line function to another file or adds `// @ts-ignore` / `as any` to silence checks. | `ArchitectureFitnessGate` blocks net-new escape hatches, new cycles, and pure-relocation `StructuralGoal` fakes (`STRUCTURAL_GOAL_UNMET`). |
+| **Unauthorized Target Execution** | Tool silently runs `npm test`, `npm install`, or target `.js` linter configs during inspection. | Strict **Tier 0** zero-execution analysis by default; every Tier 1 execution scope requires explicit opt-in authorization (**0 spawns** otherwise). |
+
+---
+
+## 🎬 Live Demo & Catch-in-the-Act Examples
+
+<div align="center">
+  <img src="./docs/assets/fasc-demo.svg" alt="fasc live terminal demo catching false-green service tests and silent Public API breaks" width="100%" />
+  <br />
+  <sub><em>Verbatim output captured from <code>node examples/01-false-green-service/demo.mjs</code> and <code>node examples/02-silent-api-break/demo.mjs</code>.</em></sub>
+</div>
+
+<br />
+
+Run all three self-contained demos locally — each runs the real `fasc` CLI inside an isolated OS temporary Git repo (never touching your working tree or host state):
+
+| Demo | What `fasc` Catches | Copy & Run |
+|---|---|---|
+| 🧪 **[`01-false-green-service`](./examples/01-false-green-service/)** | Stale `main` server returns `200 OK` while candidate returns `500` — catches both real `500` (`TEST_EXIT_NON_ZERO`) and smoke tests ignoring `BASE` (`TEST_TARGET_UNVERIFIED`), rolling back `main`. | `node examples/01-false-green-service/demo.mjs` |
+| 🛡️ **[`02-silent-api-break`](./examples/02-silent-api-break/)** | Narrowing `public apiToken` → `private` and `export *` → `export type *` pass `tsc` with **0 errors** — semantic `PublicApiGate` catches `BREAKING_PUBLIC_API_CHANGE` and rolls back. | `node examples/02-silent-api-break/demo.mjs` |
+| 🔪 **[`03-god-file-safe-patch`](./examples/03-god-file-safe-patch/)** | On a 3,000-line TS file, surgical `edit_hunks` touching 2 distant lines counts exact Myers `changedLines = 4` and commits cleanly; full same-length `replace_full` (6,000 diff lines) is blocked (`BLAST_RADIUS_EXCEEDED`). | `node examples/03-god-file-safe-patch/demo.mjs` |
+
+> 📖 Full expected outputs & walkthroughs: [`examples/README.md`](./examples/README.md)
+
+---
+
+## ⚡ 30-Second Quickstart & MCP Setup
+
+> **Preview notice:** Current package version is `0.1.0` (source-level preview). Until published to npm, clone and build locally (`git clone https://github.com/realcarsonterry/fasc.git && cd fasc && npm ci && npm run build`) and replace `npx fasc` with `node dist/composition/cliEntry.js`.
+
+### 1. Zero-Risk Read-Only Inspection (Tier 0 — 0 Target Execution)
 
 ```bash
-npx fasc doctor --explain-gates .   # Inspect projects, capabilities & Tier 0 gate plan (0 spawns)
+npx fasc doctor --explain-gates .   # Discover TS/Py/Go/JS units, capabilities & Tier 0 gate plan
 npx fasc assess .                   # Git churn/co-change, module topology & tech-debt report
+npx fasc slice . --file src/app.ts  # Surgical clusters, private closure candidates & consumers
 ```
 
-### 3-Line MCP Setup (Preview Safely with `--dry-run`, Zero Writes)
+### 2. 3-Line MCP Client Setup (`--dry-run` Preview — Zero Writes)
 
 ```bash
 npx fasc setup --client claude --dry-run   # Claude Desktop JSON
 npx fasc setup --client cursor --dry-run   # Cursor JSON
-npx fasc setup --client codex --dry-run    # Codex TOML (comment-preserving)
+npx fasc setup --client codex --dry-run    # Codex TOML (comment-preserving, round-trip verified)
 ```
 
-> **Status & package note:** Current package version is `0.1.0` (source-level preview). Until published on npm, run from a local build (`git clone ... && npm ci && npm run build`, then replace `npx fasc` with `node dist/composition/cliEntry.js`).
-
----
-
-## Catch-in-the-Act Runnable Examples
-
-Three self-contained demos run the real `fasc` CLI against isolated temporary Git repositories (never mutating your checkout or host state):
-
-| Example | What `fasc` catches | Run command |
-|---|---|---|
-| [`examples/01-false-green-service/`](./examples/01-false-green-service/) | Stale `main` server returns `200 OK` while candidate returns `500` — loopback witness proxy catches both real `500` failures (`TEST_EXIT_NON_ZERO`) and smoke tests that ignore `BASE` and exit `0` against the stale server (`TEST_TARGET_UNVERIFIED`), rolling back `main`. | `node examples/01-false-green-service/demo.mjs` |
-| [`examples/02-silent-api-break/`](./examples/02-silent-api-break/) | Narrowing an exported TS class property (`public` → `private`) and replacing `export *` with `export type *` both compile with **0 `tsc` errors** — semantic `ts.Type`-graph `PublicApiGate` catches `BREAKING_PUBLIC_API_CHANGE` and rolls back. | `node examples/02-silent-api-break/demo.mjs` |
-| [`examples/03-god-file-safe-patch/`](./examples/03-god-file-safe-patch/) | On an exact 3,000-line TS file, surgical `edit_hunks` touching 2 distant lines counts exact Myers `changedLines = 4` and commits cleanly, while a full 3,000-line same-length `replace_full` rewrite is blocked (`BLAST_RADIUS_EXCEEDED`, 6,000 diff lines). | `node examples/03-god-file-safe-patch/demo.mjs` |
-
-See [`examples/README.md`](./examples/README.md) for expected outputs and walkthroughs.
-
----
-
-## Exact 12-Capability Cross-Language Matrix
-
-100% synchronized with `TYPESCRIPT_CAPABILITY_MATRIX`, `PYTHON_CAPABILITY_MATRIX`, `GO_CAPABILITY_MATRIX`, and `JAVASCRIPT_CAPABILITY_MATRIX` in source code. Unsupported capabilities fail closed (`CAPABILITY_UNSUPPORTED`) rather than degrading silently.
-
-| Capability (`CapabilityId`) | TypeScript | Python | Go | JavaScript (Read-Only) | Execution Tier & Notes |
-|---|---|---|---|---|---|
-| `dependency_graph` | `supported` (`file`) | `supported` (`file`) | `supported` (`package`) | `partial` (`file`) | `tier0_static` — Go models internal packages (0 false intra-package cycles); JS supports `.js`/`.mjs`/`.cjs` only (`.jsx` & dynamic specifiers unsupported) |
-| `symbols_and_references` | `supported` | `partial` | `partial` | `unsupported` | `tier0_static` — Python & Go are AST/import/package-scoped without runtime execution |
-| `refactor_slice` | `supported` | `supported` | `supported` | `unsupported` | `tier0_static` — file/declaration clusters, bottlenecks, consumers, related tests |
-| `verified_patch` | `supported` | `supported` | `supported` | `unsupported` | `tier0_static` — bounded Myers diff, post-write AST syntax (+ Python indentation) & local reverse rollback |
-| `native_move_symbol` | `supported` | `partial` | `partial` | `unsupported` | `tier0_static` — TS full (opt-in exclusive private closure & plain class); Py same-project / Go same-package standalone top-level functions (fallback: `verified_patch`) |
-| `native_rename_symbol` | `supported` | `partial` | `partial` | `unsupported` | `tier0_static` — TS full; Py/Go conservative static bindings (dynamic/reflection/decorators/implicit interfaces/cgo fail closed) |
-| `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`pyright`, `mypy`) | `requires_toolchain` (`go`) | `unsupported` (`none`) | TS `tier0_static` (opt-in local `tsc` via `--allow-local-toolchain --typecheck-engine local`); Py & Go `tier1_exec` |
-| `gate_public_api` | `supported` | `supported` | `supported` | `unsupported` | `tier0_static` — v3.0 logical identity `(projectId, scopeId, qualifiedName)`, 5 scope modes; TS `ts.Type` canonicalization; Py/Go AST-normalized signatures (limitations disclosed) |
-| `gate_architecture_fitness` | `supported` | `supported` | `supported` | `unsupported` | `tier0_static` — anti-cheat escape hatches, cycles, complexity & baseline-anchored `StructuralGoal` |
-| `gate_project_tests` | `requires_toolchain` (`node`, `npm`) | `requires_toolchain` (`pytest`, `python`) | `requires_toolchain` (`go`) | `unsupported` | `tier1_exec` — blocked unless explicitly authorized (`--allow-exec` / `allowProjectTestExecution: true`); supports `managed-service` loopback witness proxy |
-| `gate_external_checks` | `requires_toolchain` (`oxlint`, `biome`, `eslint`, `opengrep`, `depcruise`) | `requires_toolchain` (`ruff`, `opengrep`) | `requires_toolchain` (`golangci-lint`, `opengrep`) | `unsupported` | `tier1_exec` — net-new delta gate; executable configs require explicit `executable_config_execution` authorization (0 spawns otherwise) |
-| `dead_code_analysis` | `requires_toolchain` (`knip`) | `unsupported` | `requires_toolchain` (`deadcode`) | `unsupported` | `tier1_exec` — opt-in (`--include-dead-code` / `includeDeadCode: true`); 0 subprocesses by default |
-
-Other languages present in a repository are honestly reported as `inventory_only` in `discover` and fail closed on write operations.
-
----
-
-## What `fasc` explicitly does NOT claim
-
-- **Not an OS-level security sandbox:** Git worktrees, canonical `git-common-dir` cross-process write locks, and allowlisted child-process environments provide **working-tree rollback isolation**, not security confinement against malicious target code. Once you explicitly authorize Tier 1 execution (`--allow-exec`, `--allow-local-toolchain`, `--allow-managed-service`, `--allow-build`, etc.), child processes run with your current OS user's permissions. Run untrusted repositories inside an external container or VM.
-- **Not a mathematical proof of zero runtime behavior change:** Passing `TypeCheckGate`, `PublicApiGate`, `ArchitectureFitnessGate`, `ExternalChecksGate`, and finite `ProjectTestGate` yields structured multi-evidence confidence — never a formal proof. Every gate reports one of 5 explicit states (`passed`, `failed`, `skipped`, `needs_approval`, `inconclusive`); `fasc` never upgrades `skipped`, `needs_approval`, or `inconclusive` to `passed`.
-- **Never executes target tests, package installs, local compilers, or executable configs without explicit authorization:** Default read-only analysis (`discover`, `doctor`, `analyze`, `assess`, `plan`, `slice`) is strictly Tier 0 with zero target code execution. `fasc` never implicitly runs `npm test`, `pytest`, `unittest`, `go test`, `npm install`, `pip install`, lifecycle scripts, local `node_modules/typescript/bin/tsc`, or executable repo configs (`eslint.config.*`, `.eslintrc.*`, `.dependency-cruiser.{cjs,js,mjs}`, `knip.{ts,js,mjs,cjs}`), and never runs `git push` or `git reset --hard`.
-- **No fabricated coverage or unmeasured benchmark superiority claims:** Narrow Public API scopes explicitly name `uncoveredExports` instead of fabricating percentages. In-repo regression, contract, and fault-injection suites verify control-plane mechanics, but `fasc` does **not** yet claim statistically proven net win rates over bare AI coding agents or large external open-source monorepo generalization (tracked in a separate benchmark repo; see below).
-- **No hidden language promises:** JavaScript is strictly `readonly_graph` (zero write/patch/verification claims); Python and Go native `moveSymbol`/`renameSymbol` are conservative `partial` subsets that fail closed on dynamic semantics and direct callers to `verified_patch`.
-
----
-
-## Architecture Invariants & Self-Verification Data
-
-`fasc` enforces its own engineering rules mechanically on every build (`npm run check`):
-
-- **Zero circular dependencies & strict layering (`npm run lint:arch`):** **520** production modules and **3,504** dependency edges cruised with **0 violations** and **0 cycles** via `dependency-cruiser` + `public.ts` `ExportAllDeclaration` ban.
-- **7 language-agnostic business modules with 0 direct cross-module coupling:** `workspace`, `contracts`, `sarif`, `analysis`, `patching`, `sandbox`, and `verification` have zero direct imports between one another (`no-unregistered-cross-module-import`), isolated from concrete language packages (`languages/{typescript,python,go}`), external tool integrations (`integrations/opengrep`), and shared CLI/MCP input contracts (`adapters/contracts`). `ts-morph`/`typescript` imports are sealed inside `src/languages/typescript/` (`no-ts-morph-outside-ts-language`).
-- **Hard code-cohesion ceilings (`npm run lint` — ESLint `error`):** max **350** effective lines/file, max **70** effective lines/function, max cyclomatic complexity **15**, zero `any`, zero `@ts-ignore`/`@ts-nocheck`, zero empty `catch`.
-- **Enforced V8 coverage floors (`npm run test:coverage`):** global floor `75% lines / 75% statements / 62% branches / 82% functions` plus stricter per-directory anti-regression floors across **10 core directories** (up to `85% lines / 92% functions` on `src/modules/patching/**`). Latest full verified run (`npm run test:coverage`): **86.49% lines / 84.25% statements / 72.43% branches / 92.83% functions** across 140 test files (703 passed, 1 skipped when optional host linters are not installed).
-- **Independent benchmark repository (placeholder):** Paired same-budget AI agent evaluations and external open-source repository generalization suites are tracked separately at [`realcarsonterry/fasc-benchmark` *(placeholder — repository link pending publication)*](https://github.com/realcarsonterry/fasc-benchmark). See [`docs/release-readiness-report.md`](./docs/release-readiness-report.md) for the current audited evidence ledger.
-
----
-
-## Requirements & Local Setup
-
-- **Node.js `>= 22.0.0`**
-- **Git** (required for write worktree transactions & Git evolution analysis; read-only static analysis works without Git)
-- **Optional L2 toolchains:** Python (`pyright`/`mypy`, `pytest`/`unittest`, `ruff`), Go (`go`, `golangci-lint`, `deadcode`), TypeScript external checkers (`oxlint`/`biome`/`eslint`/`depcruise`/`knip`), cross-language (`opengrep`)
-
-```bash
-git clone https://github.com/realcarsonterry/fasc.git
-cd fasc
-npm ci
-npm run build
-node dist/composition/cliEntry.js --help
-```
-
-### MCP Server Registration
-
-`fasc` serves MCP over stdio via `fasc serve` (or `fasc-server`). `stdout` is 100% reserved for JSON-RPC frames; all logs go to `stderr`.
+<details>
+<summary>📋 Manual MCP Server JSON / TOML Snippet (<code>fasc serve</code> · 16 Tools)</summary>
 
 ```json
 {
@@ -115,19 +105,71 @@ node dist/composition/cliEntry.js --help
 }
 ```
 
-Use `fasc setup --client <claude|cursor|codex> --dry-run` to preview config edits (JSON for Claude/Cursor, comment-preserving TOML for Codex) with atomic backup and fail-closed conflict detection before removing `--dry-run`.
+`stdout` is 100% reserved for JSON-RPC 2.0 frames; all logs go to `stderr`. An agent workflow skill covering all 16 tools and the **8-Step Control Plane SOP** is shipped at [`.agents/skills/monolith-refactor/SKILL.md`](./.agents/skills/monolith-refactor/SKILL.md).
+
+</details>
 
 ---
 
-## CLI Commands & 16 MCP Tools
+## 🏗️ How It Works
 
-### CLI Commands
+<div align="center">
+  <img src="./docs/assets/fasc-architecture.svg" alt="fasc transactional control-plane architecture flow" width="100%" />
+</div>
+
+- **7 language-agnostic core modules with 0 direct cross-module coupling:** `workspace`, `contracts`, `sarif`, `analysis`, `patching`, `sandbox`, and `verification` (`no-unregistered-cross-module-import`).
+- **Compiler dependency sealing:** `ts-morph`/`typescript` are strictly sealed inside `src/languages/typescript/`; Python & Go parse via pure JS/WASM `web-tree-sitter`.
+- **Self-verifying codebase (`npm run check && npm run test:coverage`):**
+  - 🔗 **520** production modules · **3,504** dependency edges · **0** circular dependencies · **0** architecture violations (`dependency-cruiser`)
+  - 📏 **ESLint hard ceilings:** ≤ **350** effective lines/file · ≤ **70** lines/function · cyclomatic complexity ≤ **15** · zero `any` / `@ts-ignore` / empty `catch`
+  - 🧪 **V8 Coverage (140 test files, 703 passed, 1 skipped when optional host linters absent):** **86.49% lines** · **84.25% statements** · **72.43% branches** · **92.83% functions** across 10 per-directory floors
+
+---
+
+## 🧩 Exact 12-Capability Cross-Language Matrix
+
+100% synchronized with `TYPESCRIPT_CAPABILITY_MATRIX`, `PYTHON_CAPABILITY_MATRIX`, `GO_CAPABILITY_MATRIX`, and `JAVASCRIPT_CAPABILITY_MATRIX`. Unsupported capabilities always fail closed (`CAPABILITY_UNSUPPORTED`).
+
+> Legend: 🟢 `supported` · 🟡 `partial` · 🔧 `requires_toolchain` (Tier 1) · ⛔ `unsupported`
+
+| Capability (`CapabilityId`) | TypeScript | Python | Go | JavaScript (RO) | Tier & Notes |
+|---|---|---|---|---|---|
+| `dependency_graph` | 🟢 `file` | 🟢 `file` | 🟢 `package` | 🟡 `file` | `tier0_static` — Go models internal packages (0 intra-package false cycles); JS supports `.js`/`.mjs`/`.cjs` only |
+| `symbols_and_references` | 🟢 `supported` | 🟡 `partial` | 🟡 `partial` | ⛔ `unsupported` | `tier0_static` — Python & Go are AST/import/package-scoped without runtime execution |
+| `refactor_slice` | 🟢 `supported` | 🟢 `supported` | 🟢 `supported` | ⛔ `unsupported` | `tier0_static` — clusters, closure candidates, bottlenecks, consumers & related tests |
+| `verified_patch` | 🟢 `supported` | 🟢 `supported` | 🟢 `supported` | ⛔ `unsupported` | `tier0_static` — bounded Myers diff, post-write AST (+ Python indent) check & reverse rollback |
+| `native_move_symbol` | 🟢 `supported` | 🟡 `partial` | 🟡 `partial` | ⛔ `unsupported` | `tier0_static` — TS full (opt-in exclusive private closure & plain class); Py/Go standalone top-level fns |
+| `native_rename_symbol` | 🟢 `supported` | 🟡 `partial` | 🟡 `partial` | ⛔ `unsupported` | `tier0_static` — TS full; Py/Go conservative static bindings (dynamic/reflection/decorators/cgo fail closed) |
+| `gate_typecheck` | 🟢 `builtin` | 🔧 `pyright`/`mypy` | 🔧 `go` | ⛔ `none` | TS `tier0_static` (opt-in local `tsc` via `--allow-local-toolchain`); Py/Go `tier1_exec` |
+| `gate_public_api` | 🟢 `supported` | 🟢 `supported` | 🟢 `supported` | ⛔ `unsupported` | `tier0_static` — v3.0 logical identity `(projectId, scopeId, qualifiedName)`, 5 scope modes |
+| `gate_architecture_fitness` | 🟢 `supported` | 🟢 `supported` | 🟢 `supported` | ⛔ `unsupported` | `tier0_static` — anti-cheat escape hatches, cycles, complexity & baseline-anchored `StructuralGoal` |
+| `gate_project_tests` | 🔧 `node`/`npm` | 🔧 `pytest`/`py` | 🔧 `go` | ⛔ `unsupported` | `tier1_exec` — blocked unless `--allow-exec`; supports `managed-service` loopback witness proxy |
+| `gate_external_checks` | 🔧 `oxlint`/`biome`/`eslint`/`opengrep`/`depcruise` | 🔧 `ruff`/`opengrep` | 🔧 `golangci-lint`/`opengrep` | ⛔ `unsupported` | `tier1_exec` — net-new delta gate; executable configs need `executable_config_execution` (0 spawns otherwise) |
+| `dead_code_analysis` | 🔧 `knip` | ⛔ `unsupported` | 🔧 `deadcode` | ⛔ `unsupported` | `tier1_exec` — opt-in (`--include-dead-code`); 0 subprocesses by default |
+
+Other languages are reported honestly as `inventory_only` in `discover` and fail closed on write operations.
+
+---
+
+## 🚫 Honest Boundaries — What `fasc` Explicitly Does NOT Claim
+
+- **Not an OS-level security sandbox:** Git worktrees, canonical `git-common-dir` cross-process locks, and allowlisted child environments provide **working-tree rollback isolation**, not OS confinement against malicious target code. Once you explicitly authorize Tier 1 execution, child processes run with your OS user permissions — run untrusted repos in a container or VM.
+- **Not a mathematical proof of zero runtime behavior change:** Passing all 5 gates gives structured multi-evidence confidence, never a formal proof. Every gate outputs one of 5 explicit states (`passed`, `failed`, `skipped`, `needs_approval`, `inconclusive`); `fasc` never upgrades `skipped`/`needs_approval`/`inconclusive` to `passed`.
+- **Zero implicit target execution or destructive Git operations:** Default read-only analysis runs 0 target scripts, compilers, installs, or executable configs (`eslint.config.*`, `.eslintrc.*`, `.dependency-cruiser.{cjs,js,mjs}`, `knip.*`). Never runs `git push` or `git reset --hard`.
+- **No unmeasured benchmark superiority claims:** In-repo regression, contract, and fault-injection suites verify control-plane mechanics, while paired same-budget LLM agent evaluations and external open-source monorepo generalization are tracked separately at [`realcarsonterry/fasc-benchmark` *(placeholder — pending publication)*](https://github.com/realcarsonterry/fasc-benchmark). See [`docs/release-readiness-report.md`](./docs/release-readiness-report.md) for the full audited evidence ledger.
+
+---
+
+## 📚 CLI & 16 MCP Tools Reference
+
+<details>
+<summary>💻 <strong>15 CLI Commands</strong> (click to expand)</summary>
 
 | Command | Mode | Description |
 |---|---|---|
-| `doctor <workspace> [--explain-gates] [--project <id>] [--public-api-mode <m>] [--json]` | Read-only (Tier 0) | Workspace health, discovered TS/Py/Go/JS units, stack inventory, revision fingerprint, and Tier 0 verification gate plan |
+| `doctor <workspace> [--explain-gates] [--project <id>] [--public-api-mode <m>] [--json]` | Read-only (Tier 0) | Workspace health, discovered TS/Py/Go/JS units, stack inventory, revision fingerprint, and Tier 0 gate plan |
 | `discover <workspace> [--json]` | Read-only (Tier 0) | Full-repo stack inventory (`full_control_plane` / `readonly_graph` / `inventory_only`), multi-project discovery & OpenAPI/Protobuf/SQL contract links |
-| `assess <workspace> [--project <id>] [--since-days <n>] [--module-depth <n>] [--sarif <path...>] [--include-dead-code] [--json]` | Read-only (opt-in L2 dead code) | Evidence-driven architecture & tech-debt assessment with Git churn/co-change, module rollup, Tier 0 SARIF 2.1 fusion, and opt-in dead-code bloat |
+| `assess <workspace> [--project <id>] [--since-days <n>] [--module-depth <n>] [--sarif <path...>] [--include-dead-code] [--json]` | Read-only (opt-in L2) | Evidence-driven architecture & tech-debt assessment with Git churn/co-change, module rollup, Tier 0 SARIF 2.1 fusion, and opt-in dead-code bloat |
 | `analyze <workspace> [--project <id>] [--view facts\|files\|runtime\|packages] [--unknowns-limit <n>] [--only-blocking] [--json]` | Read-only (Tier 0) | Dependency graph, Tarjan SCC cycles, self-loops, hotspots, and static unknowns |
 | `plan <workspace> [--project <id>] [--sarif <path...>] [--json]` | Read-only (Tier 0) | Evolution-calibrated bottom-up refactor plan with ordered `workOrders` |
 | `slice <workspace> --file <path> [--project <id>] [--symbol <id>] [--max-consumers <n>] [--json]` | Read-only (Tier 0) | Surgical single-file refactor slice (clusters, closure candidates, bottlenecks, consumers, related tests) |
@@ -141,7 +183,10 @@ Use `fasc setup --client <claude|cursor|codex> --dry-run` to preview config edit
 | `setup --client <claude\|cursor\|codex> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write | Safely register `fasc` in verified MCP client configs with backup & rollback on write failure |
 | `serve` | MCP stdio | Start MCP stdio server (16 tools) |
 
-### MCP Tools (16 Tools)
+</details>
+
+<details>
+<summary>🔌 <strong>16 MCP Tools</strong> (click to expand)</summary>
 
 | Tool | Mode | Purpose |
 |---|---|---|
@@ -162,17 +207,22 @@ Use `fasc setup --client <claude|cursor|codex> --dry-run` to preview config edit
 | `sandbox_maintenance` | Read / Write (`apply?`) | Inspect or recover orphaned worktrees, branches, and stale locks |
 | `rollback_evidence` | Write (`apply?`) | Non-destructive `git revert --no-edit` rollback by `evidenceId` |
 
-An agent workflow skill covering all 16 tools and the **8-Step Control Plane SOP** is shipped at [`.agents/skills/monolith-refactor/SKILL.md`](./.agents/skills/monolith-refactor/SKILL.md).
+</details>
 
 ---
 
-## Development & Verification
+## 🛠️ Requirements & Development
+
+- **Node.js `>= 22.0.0`** · **Git** (required for write worktrees & Git evolution; pure static analysis works without Git)
+- **Optional L2 toolchains:** Python (`pyright`/`mypy`, `pytest`/`unittest`, `ruff`), Go (`go`, `golangci-lint`, `deadcode`), TypeScript external checkers (`oxlint`/`biome`/`eslint`/`depcruise`/`knip`), cross-language (`opengrep`)
 
 ```bash
+git clone https://github.com/realcarsonterry/fasc.git
+cd fasc
 npm ci
 npm run clean && npm run check && npm run test:coverage
 ```
 
-## License
+## 📄 License
 
 [MIT](./LICENSE)

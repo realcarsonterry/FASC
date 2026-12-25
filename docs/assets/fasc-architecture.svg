@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="316" viewBox="0 0 1120 316" role="img" aria-label="fasc transactional control-plane architecture flow">
+  <defs>
+    <pattern id="dotgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="0.7" fill="#27272a"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#52525b"/>
+    </marker>
+    <marker id="arrAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a1a1aa"/>
+    </marker>
+    <style>
+      .mono { font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, ui-monospace, monospace; }
+      .idx  { font-size: 10.5px; font-weight: 700; fill: #71717a; letter-spacing: 0.08em; }
+      .idxB { font-size: 10.5px; font-weight: 700; fill: #5b6bff; letter-spacing: 0.08em; }
+      .h    { font-family: 'Segoe UI', -apple-system, Inter, sans-serif; font-size: 13.5px; font-weight: 700; fill: #f4f4f5; }
+      .s    { font-size: 11px; fill: #a1a1aa; }
+      .dim  { font-size: 11px; fill: #71717a; }
+      .hdr  { font-size: 12px; font-weight: 700; fill: #e4e4e7; letter-spacing: 0.06em; }
+    </style>
+  </defs>
+
+  <!-- Pure obsidian geek canvas -->
+  <rect width="1120" height="316" rx="8" fill="#000000"/>
+  <rect width="1120" height="316" rx="8" fill="url(#dotgrid)" opacity="0.65"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="314.5" rx="7.5" fill="none" stroke="#27272a" stroke-width="1.2"/>
+
+  <!-- Top spec bar -->
+  <line x1="24" y1="42" x2="1096" y2="42" stroke="#18181b" stroke-width="1"/>
+  <rect x="24" y="18" width="6" height="12" fill="#3b4dff"/>
+  <text x="38" y="28" class="mono hdr">FASC // TRANSACTIONAL CONTROL-PLANE PIPELINE</text>
+  <text x="1096" y="28" text-anchor="end" class="mono dim">TIER 0 (0 EXEC)  →  LOCKED WORKTREE  →  5-GATE DIFF  →  COMMIT | ROLLBACK</text>
+
+  <!-- Node 01: Caller -->
+  <g transform="translate(24, 72)">
+    <rect width="176" height="152" rx="4" fill="#09090b" stroke="#27272a" stroke-width="1.2"/>
+    <line x1="0" y1="30" x2="176" y2="30" stroke="#18181b" stroke-width="1"/>
+    <text x="12" y="19" class="mono idx">01 / CALLER</text>
+    <text x="12" y="54" class="h">AI Agent / CLI</text>
+    <text x="12" y="78" class="mono s">› Claude / Cursor</text>
+    <text x="12" y="96" class="mono s">› Codex (TOML)</text>
+    <text x="12" y="114" class="mono s">› 16 MCP Tools</text>
+    <text x="12" y="132" class="mono s">› Thin CLI Entry</text>
+  </g>
+
+  <line x1="200" y1="148" x2="236" y2="148" stroke="#52525b" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- Node 02: Tier 0 Preflight -->
+  <g transform="translate(242, 72)">
+    <rect width="204" height="152" rx="4" fill="#09090b" stroke="#27272a" stroke-width="1.2"/>
+    <line x1="0" y1="30" x2="204" y2="30" stroke="#18181b" stroke-width="1"/>
+    <text x="12" y="19" class="mono idx">02 / TIER 0 · 0 EXEC</text>
+    <text x="12" y="54" class="h">Preflight &amp; Baseline</text>
+    <text x="12" y="78" class="mono s">› Graph / Cycles / Slice</text>
+    <text x="12" y="96" class="mono s">› SHA-256 Fingerprints</text>
+    <text x="12" y="114" class="mono s">› Myers Blast-Radius</text>
+    <text x="12" y="132" class="mono s">› Scope &amp; Approvals</text>
+  </g>
+
+  <line x1="446" y1="148" x2="482" y2="148" stroke="#52525b" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- Node 03: Isolated Git Worktree -->
+  <g transform="translate(488, 72)">
+    <rect width="204" height="152" rx="4" fill="#09090b" stroke="#3f3f46" stroke-width="1.2"/>
+    <rect x="0" y="0" width="204" height="2" fill="#3b4dff"/>
+    <line x1="0" y1="30" x2="204" y2="30" stroke="#18181b" stroke-width="1"/>
+    <text x="12" y="19" class="mono idxB">03 / ISOLATED WORKTREE</text>
+    <text x="12" y="54" class="h">Locked Execution</text>
+    <text x="12" y="78" class="mono s">› Canonical Repo Lock</text>
+    <text x="12" y="96" class="mono s">› Native AST / Patch</text>
+    <text x="12" y="114" class="mono s">› Composite DAG Steps</text>
+    <text x="12" y="132" class="mono s">› Post-Write AST Check</text>
+  </g>
+
+  <line x1="692" y1="148" x2="728" y2="148" stroke="#52525b" stroke-width="1.4" marker-end="url(#arr)"/>
+
+  <!-- Node 04: 5-Gate Pipeline -->
+  <g transform="translate(734, 56)">
+    <rect width="200" height="184" rx="4" fill="#09090b" stroke="#3f3f46" stroke-width="1.2"/>
+    <rect x="0" y="0" width="200" height="2" fill="#e4e4e7"/>
+    <line x1="0" y1="30" x2="200" y2="30" stroke="#18181b" stroke-width="1"/>
+    <text x="12" y="19" class="mono idx" fill="#d4d4d8">04 / 5-GATE PIPELINE</text>
+    <text x="12" y="52" class="h">Baseline vs Candidate</text>
+    <text x="12" y="76" class="mono s">1. TypeCheck Diff</text>
+    <text x="12" y="95" class="mono s">2. Public API v3.0</text>
+    <text x="12" y="114" class="mono s">3. Fitness + Goal</text>
+    <text x="12" y="133" class="mono s">4. External Checks</text>
+    <text x="12" y="152" class="mono s">5. Tests + Witness</text>
+    <text x="12" y="170" class="mono dim">   (opt-in Tier 1)</text>
+  </g>
+
+  <!-- Branching hairline connectors -->
+  <path d="M934 116 H954 V96 H970" fill="none" stroke="#71717a" stroke-width="1.4" marker-end="url(#arrAccent)"/>
+  <path d="M934 180 H954 V200 H970" fill="none" stroke="#71717a" stroke-width="1.4" marker-end="url(#arrAccent)"/>
+
+  <!-- Outcome A: Commit (monochrome + single crisp emerald dot) -->
+  <g transform="translate(976, 56)">
+    <rect width="120" height="82" rx="4" fill="#09090b" stroke="#27272a" stroke-width="1.2"/>
+    <circle cx="16" cy="24" r="3.5" fill="#22c55e"/>
+    <text x="27" y="28" class="h">Commit</text>
+    <text x="12" y="50" class="mono s">1 atomic FF</text>
+    <text x="12" y="67" class="mono dim">+ evidenceId</text>
+  </g>
+
+  <!-- Outcome B: Rollback (monochrome + single crisp red dot) -->
+  <g transform="translate(976, 158)">
+    <rect width="120" height="82" rx="4" fill="#09090b" stroke="#27272a" stroke-width="1.2"/>
+    <circle cx="16" cy="24" r="3.5" fill="#ef4444"/>
+    <text x="27" y="28" class="h">Rollback</text>
+    <text x="12" y="50" class="mono s">0-byte main</text>
+    <text x="12" y="67" class="mono dim">+ exact diff</text>
+  </g>
+
+  <!-- Footer bar -->
+  <rect x="24" y="262" width="1072" height="34" rx="4" fill="#09090b" stroke="#18181b" stroke-width="1"/>
+  <text x="560" y="283" text-anchor="middle" class="mono" font-size="10.8" fill="#a1a1aa">AUDIT &amp; RECOVERY  ·  <tspan fill="#e4e4e7">fasc rollback --evidence &lt;id&gt;</tspan>  ·  <tspan fill="#e4e4e7">fasc sandbox recover</tspan>  ·  NEVER RUNS <tspan fill="#e4e4e7">git push</tspan> OR <tspan fill="#e4e4e7">git reset --hard</tspan></text>
+</svg>
