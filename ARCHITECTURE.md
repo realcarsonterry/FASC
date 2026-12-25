@@ -20,7 +20,7 @@ src/
 │   ├── contracts/          # 唯一跨语言只读 DTO、12 项能力矩阵、原始事实、外部工具/变换契约与 5+1 异步窄端口（仅依赖 shared/）
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
-│   ├── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
+│   ├── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 │   └── go/                 # Go 双粒度控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 ├── integrations/           # 跨语言只读外部工具集成子包（仅经 <pkg>/public.ts 由 composition/ 装配）
 │   └── opengrep/           # Opengrep / Semgrep 本地安全规则只读检查器（零联网、零目标仓缓存污染）
@@ -172,7 +172,7 @@ flowchart LR
 | `refactor_slice` | `supported` | `supported` | `supported` | `tier0_static` |
 | `verified_patch` | `supported` | `supported` | `supported` | `tier0_static` |
 | `native_move_symbol` | `supported` | `unsupported` | `partial`（Tier 0 静态同包独立顶层函数搬迁，自动增删 import 并保留 `//go:build` 与注释；跨包/构建标签不兼容/未决构建标签/同名或别名冲突/`init()` 与变量初始化顺序风险/方法接收者/反射/cgo/dot-import fail-closed） | `tier0_static` |
-| `native_rename_symbol` | `supported` | `unsupported` | `partial`（Tier 0 静态保守语义重命名；未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed） | `tier0_static` |
+| `native_rename_symbol` | `supported` | `partial`（Tier 0 静态可绑定保守语义重命名；星号导入/动态属性/反射/装饰器/未解析或非顶层导入/作用域冲突 fail-closed） | `partial`（Tier 0 静态保守语义重命名；未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed） | `tier0_static` |
 | `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`pyright`/`mypy`) | `requires_toolchain` (`go vet`) | TS `tier0_static` / Py & Go `tier1_exec` |
 | `gate_public_api` | `supported` | `supported`（AST 签名局限写入 `limitations`） | `supported`（大写导出 AST 规范化签名） | `tier0_static` |
 | `gate_architecture_fitness` | `supported` | `supported` | `supported` | `tier0_static` |
@@ -190,7 +190,8 @@ flowchart LR
       - `detector/`：`pythonProjectDetector.ts`（`pyproject.toml` > `setup.cfg` > `setup.py` > `requirements.txt`）；
       - `analysis/`：Tier 0 依赖/复杂性/5 类逃生舱（零 docstring 误报）/7 类 `ResidualUnknown`/符号/L1 引用/切片与相关测试采集；
       - `patchSupport/`：`pythonPatchSupport.ts`（Tree-sitter `ERROR`/`MISSING` 扫描 + AST 块级缩进/Tab 混用校验，精确定位 `file:line:column` 触发 `POST_WRITE_PARSE_FAILED` 与本地逆序回滚）；
-      - `verification/`：`pythonSignatureNormalizer.ts` + `pythonPublicApi.ts`（格式无关 AST Public API 快照与跨模块重导出追踪）、`pythonToolchainProbe.ts`（3-OS `.venv` 优先与 `--version` 活体探测过滤 WindowsApps stub）、`pythonTypeChecker.ts`（L2 `pyright --outputjson` / `mypy` 无缓存污染执行与路径脱敏）、`pythonTestRunner.ts`（L2 `.venv` pytest → `pytest` → `python -m pytest` → `python -m unittest` 及只读主仓 `.venv` `WorktreeDependencyProviderPort`）、`pythonVerificationSupport.ts`。
+      - `verification/`：`pythonSignatureNormalizer.ts` + `pythonPublicApi.ts`（格式无关 AST Public API 快照与跨模块重导出追踪）、`pythonToolchainProbe.ts`（3-OS `.venv` 优先与 `--version` 活体探测过滤 WindowsApps stub）、`pythonTypeChecker.ts`（L2 `pyright --outputjson` / `mypy` 无缓存污染执行与路径脱敏）、`pythonTestRunner.ts`（L2 `.venv` pytest → `pytest` → `python -m pytest` → `python -m unittest` 及只读主仓 `.venv` `WorktreeDependencyProviderPort`）、`pythonVerificationSupport.ts`；
+      - `transforms/`（M33 任务 16A）：Tier 0 纯 Tree-sitter + `pythonModuleResolver` 保守式顶层符号 `renameSymbol`（覆盖模块内调用、相对/绝对导入、导入别名保留、`__init__.py` 再导出、静态 `__all__` 同步更新、LEGB 遮蔽与 `publicExportPolicy`/`PublicApiGate` 保护；星号导入/动态属性/反射/装饰器/未解析或非顶层导入/作用域冲突一律 fail-closed 零写入；`moveSymbol` 保留 `TRANSFORM_UNSUPPORTED` / `unsupported` 留给 16B）。
   - `src/platform/`：`fs/`（边界防穿越、`resolveProjectRoot`、原子写入）、`process/`（`shell:false`、进程树强杀、输出截断、env 白名单）、`git-cli/`、`config/`、`storage/`（无共享索引原子持久化 + 跨进程文件写锁）、`treesitter/`（纯 JS/WASM 运行时与迭代 `TreeCursor` 原语）。
   - `src/modules/`（7 个全语言无关业务模块）：`workspace/`（含 Tier 0 `stackInventory`）、`contracts/`（Tier 0 OpenAPI/Protobuf/SQL 确定性契约与引用置信度扫描）、`sarif/`（Tier 0 通用 SARIF 2.1.0 解析、单文件 16 MiB 上限、严格 UTF-8 与越界 URI 零路径泄漏脱敏）、`analysis/`（含纯领域 Git 演化 Churn/Co-change、模块级拓扑聚合与 `Ca`/`Ce`/`instability`、6+1 类证据驱动架构质量与技术债体检、格式无关外部发现融合排序与 `wo-ext-*`/`wo-lock-ext-*` 工单生成）、`patching/`、`sandbox/`、`verification/`（`capabilityPolicy.ts` 透传诚实 `limitations`、`projectTestGate.ts` 按 `worktree sourceRoots` 优先 + 主仓只读 `site-packages` 顺序拼接 `PYTHONPATH`）。
   - `src/workflows/`、`src/adapters/{cli,mcp}/`、`src/composition/`：全异步编排、多子项目容错聚合与跨子项目写边界防线（`CROSS_PROJECT_PATCH_BLOCKED` / `CONTRACT_IMPACT_WARNING`）、只读 `assess-architecture` 工作流、16 MCP 工具（含 `discover_workspace`、`assess_architecture`、`describe_patch_contract` 与 `get_patch_fingerprint` + `readCache`）+ 薄 CLI（含 `discover`、`assess` 与 `--project`）、统一 `createWorkflowPorts.ts` 装配。

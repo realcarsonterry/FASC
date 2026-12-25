@@ -8,6 +8,7 @@ import { createPythonStaticAnalysisProvider } from "./analysis/pythonAnalysisSes
 import { createPythonProjectDetector } from "./detector/pythonProjectDetector.js";
 import { createPythonPatchSupport } from "./patchSupport/pythonPatchSupport.js";
 import { PYTHON_LANGUAGE_ID } from "./runtime/pythonConfigParser.js";
+import { createPythonNativeTransformProvider } from "./transforms/pythonNativeTransformProvider.js";
 import {
   PYTHON_PUBLIC_API_LIMITATION,
   capturePythonPublicApiSnapshot,
@@ -55,8 +56,10 @@ export const PYTHON_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     native_rename_symbol: {
       id: "native_rename_symbol",
-      status: "unsupported",
+      status: "partial",
       executionTier: "tier0_static",
+      notes:
+        "Tier 0 conservative static AST rename for top-level Python symbols (relative/absolute imports, aliases, __init__.py re-exports, static __all__, and lexical shadowing protection); wildcard imports, dynamic attributes/reflection, decorators, and unresolved/non-top-level consumers fail closed.",
     },
     gate_typecheck: {
       id: "gate_typecheck",
@@ -120,7 +123,7 @@ export function createPythonLanguageAdapter(
     syntaxAndPatch: createPythonPatchSupport(runtime),
     verification: createPythonVerificationSupport(options?.verification),
     worktreeDependency: createPythonWorktreeDependencyProvider(options?.verification?.platform),
-    nativeTransform: null,
+    nativeTransform: createPythonNativeTransformProvider(runtime),
     tier1Extensions: {
       externalChecks: [
         createPythonRuffCheckProvider(options?.ruff),
@@ -142,6 +145,7 @@ export function createPythonLanguageAdapter(
 export {
   PYTHON_LANGUAGE_ID,
   PYTHON_PUBLIC_API_LIMITATION,
+  createPythonNativeTransformProvider,
   createPythonPatchSupport,
   createPythonProjectDetector,
   createPythonRuffCheckProvider,

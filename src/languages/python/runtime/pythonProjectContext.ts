@@ -7,7 +7,7 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { ProjectUnitDescriptor } from "../../contracts/public.js";
 import { inspectPythonProjectConfig } from "./pythonConfigParser.js";
 import type { PythonProjectConfig } from "./pythonConfigParser.js";
-import { scanPythonSourceFiles } from "./pythonFileScanner.js";
+import { scanPythonSourceFilesWithMeta } from "./pythonFileScanner.js";
 
 export interface ParsedPythonFile {
   readonly workspacePath: WorkspacePath;
@@ -22,6 +22,7 @@ export interface PythonProjectContext {
   readonly config: PythonProjectConfig;
   readonly files: readonly ParsedPythonFile[];
   readonly filesByPath: ReadonlyMap<WorkspacePath, ParsedPythonFile>;
+  readonly truncated: boolean;
   readonly isDisposed: boolean;
   dispose(): void;
 }
@@ -105,7 +106,10 @@ export async function openPythonProjectContext(
     });
   }
 
-  const scanResult = scanPythonSourceFiles({ boundary, projectRootPath: input.projectUnit.rootPath });
+  const scanResult = scanPythonSourceFilesWithMeta({
+    boundary,
+    projectRootPath: input.projectUnit.rootPath,
+  });
   if (!scanResult.ok) {
     return err({
       code:
@@ -119,7 +123,7 @@ export async function openPythonProjectContext(
     });
   }
 
-  const parsedResult = await parseAllScannedFiles(input.runtime, scanResult.value);
+  const parsedResult = await parseAllScannedFiles(input.runtime, scanResult.value.files);
   if (!parsedResult.ok) return parsedResult;
 
   const parsedFiles = parsedResult.value;
@@ -134,6 +138,7 @@ export async function openPythonProjectContext(
     config: configResult.value,
     files: parsedFiles,
     filesByPath,
+    truncated: scanResult.value.truncated,
     get isDisposed(): boolean {
       return disposed;
     },

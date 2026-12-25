@@ -35,6 +35,11 @@ export interface ScannedPythonFile {
   readonly isTestFile: boolean;
 }
 
+export interface ScannedPythonFilesResult {
+  readonly files: readonly ScannedPythonFile[];
+  readonly truncated: boolean;
+}
+
 export interface ScanPythonFilesInput {
   readonly boundary: WorkspaceBoundary;
   readonly projectRootPath: ProjectRootPath;
@@ -119,6 +124,7 @@ interface ScanState {
   readonly maxEntries: number;
   readonly maxFiles: number;
   visitedEntries: number;
+  truncated: boolean;
 }
 
 function inspectAndEnqueueEntry(
@@ -157,6 +163,7 @@ function inspectAndEnqueueEntry(
     return ok(undefined);
   }
   if (state.files.length >= state.maxFiles) {
+    state.truncated = true;
     return ok(undefined);
   }
 
@@ -178,9 +185,9 @@ function shouldSkipScanEntry(entry: fs.Dirent): boolean {
   return !entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.endsWith(".py");
 }
 
-export function scanPythonSourceFiles(
+export function scanPythonSourceFilesWithMeta(
   input: ScanPythonFilesInput,
-): Result<readonly ScannedPythonFile[], PythonScanError> {
+): Result<ScannedPythonFilesResult, PythonScanError> {
   const rootResult = resolveProjectRoot(input.boundary.canonicalRoot, input.projectRootPath);
   if (!rootResult.ok) {
     return err({
@@ -198,6 +205,7 @@ export function scanPythonSourceFiles(
     maxEntries: input.maxVisitedEntries ?? DEFAULT_MAX_VISITED_ENTRIES,
     maxFiles: input.maxSourceFiles ?? DEFAULT_MAX_SOURCE_FILES,
     visitedEntries: 0,
+    truncated: false,
   };
 
   const queue: string[] = [rootResult.value];
@@ -215,7 +223,10 @@ export function scanPythonSourceFiles(
     entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
     for (const entry of entries) {
       state.visitedEntries += 1;
-      if (state.visitedEntries > state.maxEntries) break;
+      if (state.visitedEntries > state.maxEntries) {
+        state.truncated = true;
+        break;
+      }
       if (shouldSkipScanEntry(entry)) continue;
 
       const entryAbs = path.join(currentDir, entry.name);
@@ -223,7 +234,17 @@ export function scanPythonSourceFiles(
       if (!handled.ok) return handled;
     }
   }
+  if (queue.length > 0) {
+    state.truncated = true;
+  }
 
   state.files.sort((left, right) => compareWorkspacePaths(left.workspacePath, right.workspacePath));
-  return ok(state.files);
+  return ok({ files: state.files, truncated: state.truncated });
+}
+
+export function scanPythonSourceFiles(
+  input: ScanPythonFilesInput,
+): Result<readonly ScannedPythonFile[], PythonScanError> {
+  const scanned = scanPythonSourceFilesWithMeta(input);
+  return scanned.ok ? ok(scanned.value.files) : scanned;
 }

@@ -9,10 +9,10 @@
 | 能力 | TypeScript | Python | Go | 说明 |
 |---|---|---|---|---|
 | `apply_verified_patch`（`refactor` / `lock_behavior`） | `supported` | `supported` | `supported` | 受控多文件补丁 + 爆炸半径/指纹校验 + 写后语法校验（TS 语法解析 / Python Tree-sitter WASM + AST 块级缩进校验 / Go Tree-sitter WASM 语法校验）+ 失败本地逆序回滚 + 4 门禁 Worktree 事务 |
-| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `partial` | TS 支持顶层函数/接口/类型/单 `const` 变量及 opt-in 独占私有闭包/普通类；Go 支持同包同构建约束的独立顶层函数搬迁（自动迁入/清理 import 并保留 `//go:build` 与注释，跨包/构建标签不兼容/`init()` 顺序风险/方法/反射等 fail-closed）；Python 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
-| `renameSymbol`（原生语义重命名） | `supported` | `unsupported` | `partial` | TS 基于 Language Service 跨文件语义重命名；Go 支持 Tier 0 静态可证明的同包/跨包/测试/别名/接收者区分重命名（未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed）；Python 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
+| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `partial` | TS 支持顶层函数/接口/类型/单 `const` 变量及 opt-in 独占私有闭包/普通类；Go 支持同包同构建约束的独立顶层函数搬迁（自动迁入/清理 import 并保留 `//go:build` 与注释，跨包/构建标签不兼容/`init()` 顺序风险/方法/反射等 fail-closed）；Python 调用直接 fail-closed 返回 `TRANSFORM_UNSUPPORTED` |
+| `renameSymbol`（原生语义重命名） | `supported` | `partial` | `partial` | TS 基于 Language Service 跨文件语义重命名；Python 支持 Tier 0 静态可绑定的顶层符号重命名（相对/绝对导入、别名保留、`__init__.py` 再导出、静态 `__all__`、LEGB 遮蔽保护；星号导入/动态属性/反射/装饰器/未解析或非顶层导入 fail-closed）；Go 支持 Tier 0 静态可证明的同包/跨包/测试/别名/接收者区分重命名（未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed） |
 | `extractFunction`（受限原生语句块提取） | `supported` | `unsupported` | `unsupported` | 仅支持单入口连续语句、显式输入、0 或 1 个可表达输出、无 `this`/`super`/装饰器/动态反射/跨块跳转/闭包写回；支持 `--verify-complexity-drop` |
-| `compositeChangeset`（单 Worktree 原子组合重构：`extract_function` / `split_module` / `decouple_class`） | `supported` | `supported`（仅 `verifiedPatch` 子步） | `supported`（`verifiedPatch` / `moveSymbol` / `renameSymbol` 子步） | 在单一受锁 Worktree 内按 DAG 顺序组合 `extractFunction` / `moveSymbol` / `renameSymbol` / `verifiedPatch` 并配对基线驱动 `StructuralGoal`；严禁与 `lock_behavior` / 测试文件编辑混批（`CHANGESET_CONFLICT`） |
+| `compositeChangeset`（单 Worktree 原子组合重构：`extract_function` / `split_module` / `decouple_class`） | `supported` | `supported`（`verifiedPatch` / `renameSymbol` 子步） | `supported`（`verifiedPatch` / `moveSymbol` / `renameSymbol` 子步） | 在单一受锁 Worktree 内按 DAG 顺序组合 `extractFunction` / `moveSymbol` / `renameSymbol` / `verifiedPatch` 并配对基线驱动 `StructuralGoal`；严禁与 `lock_behavior` / 测试文件编辑混批（`CHANGESET_CONFLICT`） |
 
 ---
 
@@ -107,6 +107,12 @@
 - **Go `moveSymbol`（`partial`，Tier 0 纯 Tree-sitter + 唯一 `GoBuildSelection`）**：
   - 首批仅支持**同包内独立顶层函数**（`func Foo(...)`）在同目录、同包且构建约束兼容的有效构建文件（已有或新建）间移动；自动迁入目标文件所需 imports、清理源文件不再使用的 imports，保持 `//go:build`、文件注释与 CRLF/BOM 原样；同包导出函数搬迁保持 Go 逻辑包 API 身份，合法通过 `PublicApiGate`。
   - **Fail-Closed 拒绝**：跨包目录/跨 `package`/`*_test.go` 与生产 `.go` 互移（`INVALID_TARGET_PATH`）、越出项目根（`OUTSIDE_PROJECT_BOUNDARY`）、源/目标构建标签或文件名平台后缀不兼容或 `runtime.Caller`（`POSITION_SENSITIVE_SEMANTICS_BLOCKED`）、未决构建标签/dot-import（`UNSAFE_REFERENCE_PATTERN`）、目标文件同名声明或 import 别名/包级符号遮蔽冲突（`TARGET_SYMBOL_CONFLICT`）、`init()`/包级 `var` 初始化顺序风险/blank import（`TOP_LEVEL_SIDE_EFFECT_BLOCKED`）、方法接收者/类型/常量/变量/`main()`（`UNSUPPORTED_SYMBOL_KIND`）、`reflect`/`import "C"`/`//go:embed`/`//go:linkname`/`//export`/无函数体桩声明（`UNSAFE_DYNAMIC_USAGE`）、归属不明注释（`COMMENT_OWNERSHIP_UNCLEAR`）、TS 专用选项 `closure`/`allowPlainClass`（`TRANSFORM_UNSUPPORTED`）。
+
+### 3.2 Python 保守式 Tier 0 原生变换（`renameSymbol`）
+
+- **Python `renameSymbol`（`partial`，Tier 0 纯 Tree-sitter + `pythonModuleResolver`）**：
+  - 仅支持静态可绑定的顶层符号（`function`/`class`/`constant`/`variable`），覆盖模块内定义与调用、相对导入（`from .mod import fn`）、绝对导入（`from pkg.mod import fn`/`import pkg.mod [as m]`/`from pkg import mod`）、导入别名保留（`from .mod import fn as alias` 仅改原导出名不改本地别名）、包 `__init__.py` 再导出、静态 `__all__` 字符串列表同步更新、LEGB 局部同名遮蔽保护及 BOM/CRLF 保真；导出符号受 `publicExportPolicy` 与 `PublicApiGate` 保护。
+  - **Fail-Closed 拒绝**：星号导入 `from ... import *` / 未解析内部导入 / 非顶层延迟或条件导入 / 模块别名作为值逃逸 / 语法错误或扫描截断（`UNSAFE_REFERENCE_PATTERN`）、动态属性与反射（`getattr`/`setattr`/`delattr`/`hasattr`/`globals`/`locals`/`vars`/`__dict__`/`inspect`/`sys.modules`/`importlib.import_module`/`eval`/`exec`/PEP 562 `__getattr__`/自定义 `metaclass`/动态 `__all__` → `UNSAFE_DYNAMIC_USAGE`）、装饰器（`UNSUPPORTED_DECORATOR`）、类方法与 dunder 符号（`UNSUPPORTED_SYMBOL_KIND`）、重复或条件重定义（`UNSUPPORTED_DECLARATION_MERGING`）、顶层/消费者/`__all__`/局部捕获/内建名冲突（`SYMBOL_NAME_CONFLICT`）；`moveSymbol` 保留 `TRANSFORM_UNSUPPORTED`（`unsupported`）。
 
 ---
 
