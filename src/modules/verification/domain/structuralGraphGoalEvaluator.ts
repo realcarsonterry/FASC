@@ -16,6 +16,25 @@ function moduleBucketOf(filePath: WorkspacePath): string {
   return idx <= 0 ? "." : filePath.slice(0, idx);
 }
 
+function resolveScopedModuleBuckets(
+  affectedModules: readonly WorkspacePath[] | undefined,
+  baseline: VerificationArchitectureFitnessSnapshot,
+  candidate: VerificationArchitectureFitnessSnapshot,
+): ReadonlySet<string> | null {
+  if (affectedModules === undefined || affectedModules.length === 0) return null;
+  const knownBuckets = new Set<string>();
+  for (const edge of [...(baseline.dependencyEdges ?? []), ...(candidate.dependencyEdges ?? [])]) {
+    knownBuckets.add(moduleBucketOf(edge.from));
+    knownBuckets.add(moduleBucketOf(edge.to));
+  }
+  for (const metric of [...baseline.fileComplexity, ...candidate.fileComplexity]) {
+    knownBuckets.add(moduleBucketOf(metric.file));
+  }
+  return new Set(
+    affectedModules.map((entry) => (knownBuckets.has(entry) ? entry : moduleBucketOf(entry))),
+  );
+}
+
 function countCrossBoundaryEdges(
   edges: readonly VerificationDependencyEdge[],
   scopedModules: ReadonlySet<string> | null,
@@ -177,9 +196,13 @@ function finalizeDecreasingGraphGoal(params: {
   const deletionFailure = checkGraphBehaviorRetention(params);
   if (deletionFailure !== null) return deletionFailure;
   const met = candidateValue < computedBaseline;
+  const unchangedHint =
+    candidateValue === computedBaseline
+      ? " Purely renaming or relocating code without eliminating a target dependency does not satisfy this structural goal."
+      : "";
   const detail = met
     ? `${metricLabel} strictly decreased from ${String(computedBaseline)} to ${String(candidateValue)}.`
-    : `${metricLabel} did not strictly decrease (baseline=${String(computedBaseline)}, candidate=${String(candidateValue)}).`;
+    : `${metricLabel} did not strictly decrease (baseline=${String(computedBaseline)}, candidate=${String(candidateValue)}).${unchangedHint}`;
   if (!met) {
     violations.push({
       code: "STRUCTURAL_GOAL_UNMET",
@@ -266,10 +289,7 @@ function evaluateCrossBoundaryGoal(params: {
       violations,
     });
   }
-  const scopedModules =
-    request.affectedModules !== undefined && request.affectedModules.length > 0
-      ? new Set(request.affectedModules.map(moduleBucketOf))
-      : null;
+  const scopedModules = resolveScopedModuleBuckets(request.affectedModules, baseline, candidate);
   const computedBaseline = countCrossBoundaryEdges(baseline.dependencyEdges, scopedModules);
   auditReportedBaseline(request, computedBaseline, warnings);
   const scopeError = checkMeasurementScopeIntegrity({

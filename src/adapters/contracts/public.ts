@@ -1,4 +1,26 @@
 export {
+  COMPOSITE_INTENTS,
+  STRUCTURAL_GOAL_INTENTS,
+  STRUCTURAL_GOAL_METRICS,
+  compositeChangesetStrictSchema,
+  compositeChangesetWireSchema,
+  normalizeCompositeChangesetContract,
+  normalizeStructuralGoalContract,
+  structuralGoalStrictSchema,
+  structuralGoalWireSchema,
+} from "./compositeChangesetArgs.js";
+export type {
+  CompositeChangeStepContract,
+  CompositeChangesetContract,
+  CompositeIntentContract,
+  CompositeSubStepTransformContract,
+  ParsedCompositeChangesetArgs,
+  ParsedStructuralGoalArgs,
+  StructuralGoalContract,
+  StructuralGoalIntentContract,
+  StructuralGoalMetricContract,
+} from "./compositeChangesetArgs.js";
+export {
   deleteApprovalScopeStrictSchema,
   deleteApprovalScopeWireSchema,
 } from "./approvalArgs.js";

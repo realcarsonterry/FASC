@@ -12,6 +12,12 @@ function appendGateLines(outcome: SafeRefactorOutcome, lines: string[]): void {
       `  - ${gate.gateId}: [${gate.status.toUpperCase()}] (${gate.reasonCode}) ${gate.summary}`,
     );
     appendTypeCheckGateDetailLines(gate, lines, "    ");
+    if (gate.details.kind === "architecture_fitness" && gate.details.structuralGoalEvaluation !== undefined) {
+      const ev = gate.details.structuralGoalEvaluation;
+      lines.push(
+        `    StructuralGoal [${ev.goal.intent}/${ev.goal.metric}]: met=${String(ev.met)} baseline=${String(ev.goal.baseline)} candidate=${ev.candidateValue !== null ? String(ev.candidateValue) : "n/a"} delta=${ev.delta !== null ? String(ev.delta) : "n/a"} — ${ev.detail}`,
+      );
+    }
   }
 }
 

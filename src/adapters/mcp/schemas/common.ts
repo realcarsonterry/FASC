@@ -23,7 +23,7 @@ import { createWorkspacePath } from "../../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
 export const UNKNOWN_SEVERITIES = ["blocking", "warning", "info"] as const;
-export const REFACTOR_OPERATIONS = ["moveSymbol", "renameSymbol"] as const;
+export const REFACTOR_OPERATIONS = ["moveSymbol", "renameSymbol", "compositeChangeset"] as const;
 
 export const nonEmptyTrimmedString = (label: string) =>
   z.string().trim().min(1, `${label} must be a non-empty string.`);

@@ -5,6 +5,7 @@ import type {
 } from "../../modules/verification/public.js";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
+import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { CleanupDiagnostic, EvidenceReceiptSummary } from "../evidence/index.js";
 import type { SafeRefactorReceiptPayload } from "./changeAdapter.js";
 import {
@@ -194,6 +195,7 @@ async function verifyWithCandidateSession(
   candidateSession: SafeRefactorAnalysisSessionPort,
   input: RunCandidateInput,
   anchored: AnchoredCandidateSnapshot,
+  appliedFiles: readonly WorkspacePath[],
   cleanupDiagnostics: CleanupDiagnostic[],
 ): Promise<VerificationReport> {
   const mergedEnvOverrides: Record<string, string> = {
@@ -233,6 +235,7 @@ async function verifyWithCandidateSession(
         runtimeAvailability,
         readonlyLookupRoots,
         mergedEnvOverrides,
+        appliedFiles,
         ...(anchored.candidateFingerprint !== undefined
           ? { candidateFingerprint: anchored.candidateFingerprint }
           : {}),
@@ -297,11 +300,13 @@ export async function runCandidateInWorktree(
     };
   }
 
+  const appliedFiles = rawReceipt.appliedFiles.map((entry) => entry.path);
   const gateReport = await verifyWithCandidateSession(
     ports,
     openedCandidate.value,
     input,
     anchored,
+    appliedFiles,
     cleanupDiagnostics,
   );
   return { ok: true, rawReceipt, evidenceReceipt, gateReport };

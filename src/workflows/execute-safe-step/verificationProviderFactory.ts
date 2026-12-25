@@ -67,6 +67,7 @@ export interface BuildCandidatePipelineParams {
   readonly runtimeAvailability: RuntimeToolchainAvailability | undefined;
   readonly readonlyLookupRoots: readonly string[];
   readonly mergedEnvOverrides: Readonly<Record<string, string>>;
+  readonly appliedFiles?: readonly WorkspacePath[];
   readonly candidateFingerprint?: string;
   readonly managedServiceOutcome?: ManagedServicePreparationOutcome;
   readonly candidateDriftTracker?: CandidateDriftTrackerPort;
@@ -104,6 +105,7 @@ function resolveArchitectureFitnessPolicy(
   ports: ExecuteSafeRefactorPorts,
   input: RunCandidateInput,
   basePolicy: VerificationPolicy,
+  appliedFiles?: readonly WorkspacePath[],
 ): VerificationPolicy["architectureFitness"] {
   const fitnessContext = input.execution.step.fitnessContext;
   const isTestFilePath = resolveTestFileMatcher(ports, input, basePolicy);
@@ -111,9 +113,13 @@ function resolveArchitectureFitnessPolicy(
     input.structuralGoal ??
     fitnessContext?.structuralGoal ??
     basePolicy.architectureFitness.structuralGoal;
+  const touchedFiles =
+    appliedFiles !== undefined && appliedFiles.length > 0
+      ? [...new Set([...input.execution.step.affectedFiles, ...appliedFiles])]
+      : input.execution.step.affectedFiles;
   return {
     ...basePolicy.architectureFitness,
-    touchedFiles: input.execution.step.affectedFiles,
+    touchedFiles,
     requireCycleReduction:
       basePolicy.architectureFitness.requireCycleReduction || fitnessContext?.patchIntent === "break_cycle",
     ...(structuralGoal !== undefined ? { structuralGoal } : {}),
@@ -126,6 +132,7 @@ function resolveArchitectureFitnessPolicy(
 export function buildEffectiveVerificationPolicy(
   ports: ExecuteSafeRefactorPorts,
   input: RunCandidateInput,
+  appliedFiles?: readonly WorkspacePath[],
 ): VerificationPolicy {
   const basePolicy =
     input.execution.step.verificationPolicyOverride ??
@@ -134,7 +141,7 @@ export function buildEffectiveVerificationPolicy(
   return {
     ...basePolicy,
     publicApi: resolvePublicApiPolicy(input, basePolicy),
-    architectureFitness: resolveArchitectureFitnessPolicy(ports, input, basePolicy),
+    architectureFitness: resolveArchitectureFitnessPolicy(ports, input, basePolicy, appliedFiles),
   };
 }
 
@@ -247,7 +254,7 @@ function buildStaticCandidateProviders(
     plan: input.baseline.externalChecks,
     worktreeRootAbs: input.transaction.worktreePath,
     projectUnit: input.projectUnit,
-    touchedFiles: input.execution.step.affectedFiles,
+    touchedFiles: effectivePolicy.architectureFitness.touchedFiles,
     readonlyLookupRoots,
     envOverrides: mergedEnvOverrides,
     timeoutMsPerTool: effectivePolicy.externalChecks.timeoutMsPerTool,
@@ -281,7 +288,7 @@ function buildStaticCandidateProviders(
           session: candidateSession,
           snapshot: res.value,
           structuralGoal: effectivePolicy.architectureFitness.structuralGoal,
-          affectedFiles: input.execution.step.affectedFiles,
+          affectedFiles: effectivePolicy.architectureFitness.touchedFiles,
         });
         return ok(enriched);
       },
@@ -313,7 +320,7 @@ export function buildCandidatePipelineInput(
 ): RunVerificationPipelineInput {
   const { ports, candidateSession, input, capabilityMatrix, verificationProvider } = params;
   const { runtimeAvailability, readonlyLookupRoots, mergedEnvOverrides } = params;
-  const effectivePolicy = buildEffectiveVerificationPolicy(ports, input);
+  const effectivePolicy = buildEffectiveVerificationPolicy(ports, input, params.appliedFiles);
   const testCommandResolver = resolveCandidateTestCommandPort(
     ports,
     verificationProvider,

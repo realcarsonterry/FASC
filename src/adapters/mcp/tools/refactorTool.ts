@@ -7,6 +7,10 @@ import type {
   UnknownApprovalRecord,
 } from "../../../workflows/execute-safe-step/index.js";
 import {
+  normalizeCompositeChangesetContract,
+  normalizeStructuralGoalContract,
+} from "../../contracts/public.js";
+import {
   formatToolError,
   formatToolJsonError,
   formatToolSuccess,
@@ -20,10 +24,15 @@ import type { McpToolContext } from "../types.js";
 import { buildMcpExecutionAuthorization } from "./mcpExecutionAuth.js";
 
 function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransformRequest {
+  if (args.operation === "compositeChangeset") {
+    return normalizeCompositeChangesetContract(
+      args.compositeChangeset as NonNullable<ApplySafeRefactorArgs["compositeChangeset"]>,
+    );
+  }
   if (args.operation === "moveSymbol") {
     return {
       kind: "moveSymbol",
-      symbolId: args.symbolId,
+      symbolId: args.symbolId as string,
       targetFile: args.targetFile as string,
       preserveReExport: args.preserveReExport ?? true,
       ...(args.closure !== undefined ? { closure: args.closure } : {}),
@@ -32,7 +41,7 @@ function buildTransformRequest(args: ApplySafeRefactorArgs): SafeRefactorTransfo
   }
   return {
     kind: "renameSymbol",
-    symbolId: args.symbolId,
+    symbolId: args.symbolId as string,
     newName: args.newName as string,
   };
 }
@@ -104,6 +113,9 @@ function buildStepInput(
     ...(dependencyStrategy !== undefined ? { dependencyStrategy } : {}),
     ...buildPublicApiScopeInput(args),
     ...buildTestExecutionInput(args),
+    ...(args.structuralGoal !== undefined
+      ? { structuralGoal: normalizeStructuralGoalContract(args.structuralGoal) }
+      : {}),
     ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
@@ -187,7 +199,7 @@ export function registerRefactorTool(server: McpServer, ctx: McpToolContext): vo
     "apply_safe_refactor_step",
     {
       description:
-        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Executes conservative moveSymbol or renameSymbol in an isolated temporary Git worktree, verifies TypeScript diagnostics, Public API preservation, and ONLY executes the target project's package.json test script when allowProjectTestExecution is explicitly true. Defaults to dependencyStrategy.kind='none'; 'node-path-readonly' provides static-only TS fallback without symlinks, and 'explicit-install' requires explicit worktree_dependency_install authorization and runs with --ignore-scripts. Fast-forward merges to the main workspace only if all required gates pass; otherwise rolls back cleanly. Never runs git push. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
+        "WRITE OPERATION (rollback-safe Git worktree transaction; supports dryRun: true for zero-write preview). Executes conservative moveSymbol, renameSymbol, or single-worktree compositeChangeset (e.g., split_module with optional StructuralGoal verification) in an isolated temporary Git worktree, verifies TypeScript diagnostics, Public API preservation, architecture fitness, and ONLY executes the target project's package.json test script when allowProjectTestExecution is explicitly true. Defaults to dependencyStrategy.kind='none'; 'node-path-readonly' provides static-only TS fallback without symlinks, and 'explicit-install' requires explicit worktree_dependency_install authorization and runs with --ignore-scripts. Fast-forward merges to the main workspace only if all required gates pass; otherwise rolls back cleanly. Never runs git push. Rejects concurrent writes to the same workspace with WORKSPACE_BUSY.",
       inputSchema: applySafeRefactorWireSchema,
       annotations: {
         readOnlyHint: false,

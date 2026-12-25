@@ -5,6 +5,7 @@ import type {
   SafeRefactorTransformRequest,
 } from "../../workflows/execute-safe-step/index.js";
 import { parsePublicApiScopeArgs } from "../contracts/public.js";
+import { registerCompositeSubcommand } from "./compositeCommand.js";
 import { buildExecutionAuthorizationFromFlags } from "./executionAuthHelper.js";
 import { formatJson } from "./formatters.js";
 import { registerPatchSubcommand } from "./patchCommand.js";
@@ -345,4 +346,5 @@ export function registerRefactorCommand(
   });
 
   registerPatchSubcommand(refactor, app, io, setExitCode);
+  registerCompositeSubcommand(refactor, app, io, setExitCode);
 }

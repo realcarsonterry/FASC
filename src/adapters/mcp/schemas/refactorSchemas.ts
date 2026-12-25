@@ -1,5 +1,11 @@
 import { z } from "zod";
 import {
+  compositeChangesetStrictSchema,
+  compositeChangesetWireSchema,
+  structuralGoalStrictSchema,
+  structuralGoalWireSchema,
+} from "../../contracts/public.js";
+import {
   REFACTOR_OPERATIONS,
   alternativeVerificationSchema,
   managedServiceProfileSchema,
@@ -85,8 +91,10 @@ export const dependencyStrategyStrictSchema = z
     }
   });
 
+const REFACTOR_APPROVAL_OPERATIONS = ["moveSymbol", "renameSymbol"] as const;
+
 const approvalScopeWireSchema = z.strictObject({
-  operation: z.enum(REFACTOR_OPERATIONS),
+  operation: z.enum(REFACTOR_APPROVAL_OPERATIONS),
   symbolId: z.string(),
   sourceFile: z.string(),
   targetFile: z.string().optional(),
@@ -143,12 +151,14 @@ export const applySafeRefactorWireSchema = z.strictObject({
   projectId: z.string().optional(),
   tsconfigPath: z.string().optional(),
   operation: z.enum(REFACTOR_OPERATIONS),
-  symbolId: z.string(),
+  symbolId: z.string().optional(),
   targetFile: z.string().optional(),
   preserveReExport: z.boolean().optional(),
   closure: moveClosureOptionsWireSchema.optional(),
   allowPlainClass: z.boolean().optional(),
   newName: z.string().optional(),
+  compositeChangeset: compositeChangesetWireSchema.optional(),
+  structuralGoal: structuralGoalWireSchema.optional(),
   dryRun: z.boolean().optional(),
   expectedRevision: z.string().optional(),
   commitMessage: z.string().optional(),
@@ -168,70 +178,104 @@ export const applySafeRefactorWireSchema = z.strictObject({
   entryFiles: z.array(z.string()).optional(),
 });
 
+function rejectForbiddenFields(
+  fields: readonly (readonly [string, unknown])[],
+  ctx: z.RefinementCtx,
+  messageFor: (field: string) => string,
+): void {
+  for (const [field, value] of fields) {
+    if (value !== undefined) {
+      ctx.addIssue({ code: "custom", path: [field], message: messageFor(field) });
+    }
+  }
+}
+
+function validateCompositeOperationFields(
+  data: {
+    readonly symbolId?: string | undefined;
+    readonly targetFile?: string | undefined;
+    readonly preserveReExport?: boolean | undefined;
+    readonly closure?: unknown;
+    readonly allowPlainClass?: boolean | undefined;
+    readonly newName?: string | undefined;
+    readonly compositeChangeset?: unknown;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.compositeChangeset === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["compositeChangeset"],
+      message: "compositeChangeset is required when operation is 'compositeChangeset'.",
+    });
+  }
+  rejectForbiddenFields(
+    [
+      ["symbolId", data.symbolId],
+      ["targetFile", data.targetFile],
+      ["preserveReExport", data.preserveReExport],
+      ["closure", data.closure],
+      ["allowPlainClass", data.allowPlainClass],
+      ["newName", data.newName],
+    ],
+    ctx,
+    (field) => `${field} is not allowed when operation is 'compositeChangeset'.`,
+  );
+}
+
 function validateOperationSpecificFields(
   data: {
     readonly operation: (typeof REFACTOR_OPERATIONS)[number];
+    readonly symbolId?: string | undefined;
     readonly targetFile?: string | undefined;
     readonly preserveReExport?: boolean | undefined;
     readonly closure?: { readonly includePrivateDependencies: boolean; readonly maxSymbols: number } | undefined;
     readonly allowPlainClass?: boolean | undefined;
     readonly newName?: string | undefined;
+    readonly compositeChangeset?: unknown;
   },
   ctx: z.RefinementCtx,
 ): void {
+  if (data.operation === "compositeChangeset") {
+    validateCompositeOperationFields(data, ctx);
+    return;
+  }
+  if (data.symbolId === undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["symbolId"],
+      message: `symbolId is required when operation is '${data.operation}'.`,
+    });
+  }
+  if (data.compositeChangeset !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["compositeChangeset"],
+      message: "compositeChangeset is only allowed when operation is 'compositeChangeset'.",
+    });
+  }
   if (data.operation === "moveSymbol") {
     if (data.targetFile === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["targetFile"],
-        message: "targetFile is required when operation is 'moveSymbol'.",
-      });
+      ctx.addIssue({ code: "custom", path: ["targetFile"], message: "targetFile is required when operation is 'moveSymbol'." });
     }
     if (data.newName !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["newName"],
-        message: "newName is only allowed when operation is 'renameSymbol'.",
-      });
+      ctx.addIssue({ code: "custom", path: ["newName"], message: "newName is only allowed when operation is 'renameSymbol'." });
     }
     return;
   }
-
   if (data.newName === undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["newName"],
-      message: "newName is required when operation is 'renameSymbol'.",
-    });
+    ctx.addIssue({ code: "custom", path: ["newName"], message: "newName is required when operation is 'renameSymbol'." });
   }
-  if (data.targetFile !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["targetFile"],
-      message: "targetFile is only allowed when operation is 'moveSymbol'.",
-    });
-  }
-  if (data.preserveReExport !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["preserveReExport"],
-      message: "preserveReExport is only allowed when operation is 'moveSymbol'.",
-    });
-  }
-  if (data.closure !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["closure"],
-      message: "closure is only allowed when operation is 'moveSymbol'.",
-    });
-  }
-  if (data.allowPlainClass !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["allowPlainClass"],
-      message: "allowPlainClass is only allowed when operation is 'moveSymbol'.",
-    });
-  }
+  rejectForbiddenFields(
+    [
+      ["targetFile", data.targetFile],
+      ["preserveReExport", data.preserveReExport],
+      ["closure", data.closure],
+      ["allowPlainClass", data.allowPlainClass],
+    ],
+    ctx,
+    (field) => `${field} is only allowed when operation is 'moveSymbol'.`,
+  );
 }
 
 export const applySafeRefactorArgsSchema = z
@@ -240,12 +284,14 @@ export const applySafeRefactorArgsSchema = z
     projectId: nonEmptyTrimmedString("projectId").optional(),
     tsconfigPath: nonEmptyTrimmedString("tsconfigPath").optional(),
     operation: z.enum(REFACTOR_OPERATIONS),
-    symbolId: nonEmptyTrimmedString("symbolId"),
+    symbolId: nonEmptyTrimmedString("symbolId").optional(),
     targetFile: nonEmptyTrimmedString("targetFile").optional(),
     preserveReExport: z.boolean().optional(),
     closure: moveClosureOptionsStrictSchema.optional(),
     allowPlainClass: z.boolean().optional(),
     newName: z.string().min(1, "newName must be a non-empty string.").optional(),
+    compositeChangeset: compositeChangesetStrictSchema.optional(),
+    structuralGoal: structuralGoalStrictSchema.optional(),
     dryRun: z.boolean().optional(),
     expectedRevision: nonEmptyTrimmedString("expectedRevision").optional(),
     commitMessage: nonEmptyTrimmedString("commitMessage").optional(),
