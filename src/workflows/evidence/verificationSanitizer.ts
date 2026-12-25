@@ -109,6 +109,7 @@ function sanitizeArchitectureFitnessDetails(
   details: ArchitectureFitnessGateDetails,
   context?: PathSanitizationContext,
 ): ArchitectureFitnessGateDetails {
+  const goalEval = details.structuralGoalEvaluation;
   return {
     kind: "architecture_fitness",
     mode: details.mode,
@@ -123,6 +124,22 @@ function sanitizeArchitectureFitnessDetails(
       message: sanitizeTextForEvidence(v.message, context),
       suggestedFix: sanitizeTextForEvidence(v.suggestedFix, context),
     })),
+    ...(goalEval !== undefined
+      ? {
+          structuralGoalEvaluation: {
+            goal: { ...goalEval.goal },
+            met: goalEval.met,
+            comparable: goalEval.comparable,
+            candidateValue: goalEval.candidateValue,
+            delta: goalEval.delta,
+            trackedSymbols: [...goalEval.trackedSymbols],
+            detail: sanitizeTextForEvidence(goalEval.detail, context),
+            ...(goalEval.incomparabilityReason !== undefined
+              ? { incomparabilityReason: sanitizeTextForEvidence(goalEval.incomparabilityReason, context) }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 

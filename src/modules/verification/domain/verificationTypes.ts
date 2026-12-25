@@ -40,10 +40,17 @@ export type {
   ArchitectureFitnessGatePolicy,
   ArchitectureFitnessViolation,
   ArchitectureFitnessViolationCode,
+  StructuralGoal,
+  StructuralGoalEvaluation,
+  StructuralGoalIntent,
+  StructuralGoalMetric,
+  StructuralGoalRequest,
   VerificationArchitectureFitnessSnapshot,
   VerificationDependencyCycle,
+  VerificationDependencyEdge,
   VerificationEscapeHatchFinding,
   VerificationFileComplexityMetrics,
+  VerificationSymbolComplexityMetric,
 } from "./architectureFitnessTypes.js";
 export { DEFAULT_ARCHITECTURE_FITNESS_POLICY } from "./architectureFitnessTypes.js";
 export type {
@@ -98,7 +105,7 @@ export type GateReasonCode =
   | "PUBLIC_API_SCOPE_INDETERMINATE" | "PUBLIC_API_SCOPE_ENTRY_REMOVED"
   | "PUBLIC_API_SCOPE_UNSUPPORTED"
   | "ANTI_CHEAT_ESCAPE_HATCH_ADDED" | "CYCLE_REGRESSION" | "CYCLE_NOT_REDUCED"
-  | "COMPLEXITY_REGRESSION" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
+  | "COMPLEXITY_REGRESSION" | "STRUCTURAL_GOAL_UNMET" | "ARCHITECTURE_FITNESS_UNAVAILABLE"
   | "NEW_EXTERNAL_CHECK_VIOLATIONS" | "EXECUTABLE_CONFIG_AUTHORIZATION_REQUIRED"
   | "NO_TEST_RUNNER" | "DEFAULT_PLACEHOLDER" | "INVALID_PROJECT_MANIFEST"
   | "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE" | "EXECUTION_AUTHORIZATION_REQUIRED"

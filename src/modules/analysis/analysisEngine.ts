@@ -300,6 +300,7 @@ export function createAnalysisSession(rawSession: LanguageAnalysisFactsSession):
         cycles: graph.value.cycles,
         escapeHatches: facts.value.escapeHatches,
         fileComplexity: facts.value.fileComplexity,
+        dependencyEdges: graph.value.edges.map((edge) => ({ from: edge.from, to: edge.to })),
       });
     },
     async discoverRelatedTests() {

@@ -10,6 +10,7 @@ import type {
   VerificationEscapeHatchFinding,
 } from "./architectureFitnessTypes.js";
 import { evaluateProductionComplexity } from "./complexityFitnessDiff.js";
+import { evaluateStructuralGoal } from "./structuralGoalEvaluator.js";
 
 const LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES: ReadonlySet<StandardEscapeHatchCategory> = new Set([
   "checker_suppression",
@@ -20,6 +21,7 @@ const VIOLATION_PRIORITY: readonly ArchitectureFitnessViolationCode[] = [
   "ANTI_CHEAT_ESCAPE_HATCH_ADDED",
   "CYCLE_REGRESSION",
   "CYCLE_NOT_REDUCED",
+  "STRUCTURAL_GOAL_UNMET",
   "COMPLEXITY_REGRESSION",
 ];
 
@@ -243,6 +245,19 @@ export function evaluateArchitectureFitnessDiff(
     warnings,
   });
 
+  const structuralGoalEvaluation =
+    policy.structuralGoal !== undefined
+      ? evaluateStructuralGoal({
+          request: policy.structuralGoal,
+          baseline,
+          candidate,
+          touchedFiles: policy.touchedFiles,
+          touchedProdFiles: partition.prodFiles,
+          violations,
+          warnings,
+        })
+      : undefined;
+
   const primaryReasonCode = selectPrimaryReasonCode(violations);
   return {
     passed: violations.length === 0,
@@ -253,5 +268,6 @@ export function evaluateArchitectureFitnessDiff(
     netEscapeHatchDeltas: deltas,
     violations,
     warnings,
+    ...(structuralGoalEvaluation !== undefined ? { structuralGoalEvaluation } : {}),
   };
 }

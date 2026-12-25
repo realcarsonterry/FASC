@@ -108,26 +108,19 @@ export async function runArchitectureFitnessGate(
     cycleDelta: diff.cycleDelta,
     netEscapeHatchDeltas: diff.netEscapeHatchDeltas,
     violations: diff.violations,
+    ...(diff.structuralGoalEvaluation !== undefined
+      ? { structuralGoalEvaluation: diff.structuralGoalEvaluation }
+      : {}),
   };
-
-  if (!diff.passed) {
-    return {
-      gateId: "architecture_fitness",
-      status: "failed",
-      reasonCode: diff.primaryReasonCode,
-      summary: `Architecture fitness gate blocked with ${String(diff.violations.length)} violation(s) (${diff.primaryReasonCode}); cycles ${String(diff.baselineCycleCount)} -> ${String(diff.candidateCycleCount)}.`,
-      durationMs: Date.now() - startedAt,
-      warnings: diff.warnings,
-      details,
-    };
-  }
-
+  const durationMs = Date.now() - startedAt;
   return {
     gateId: "architecture_fitness",
-    status: "passed",
-    reasonCode: "PASSED",
-    summary: `Architecture fitness checks passed with 0 violations (cycles ${String(diff.baselineCycleCount)} -> ${String(diff.candidateCycleCount)}).`,
-    durationMs: Date.now() - startedAt,
+    status: diff.passed ? "passed" : "failed",
+    reasonCode: diff.passed ? "PASSED" : diff.primaryReasonCode,
+    summary: diff.passed
+      ? `Architecture fitness checks passed with 0 violations (cycles ${String(diff.baselineCycleCount)} -> ${String(diff.candidateCycleCount)}).`
+      : `Architecture fitness gate blocked with ${String(diff.violations.length)} violation(s) (${diff.primaryReasonCode}); cycles ${String(diff.baselineCycleCount)} -> ${String(diff.candidateCycleCount)}.`,
+    durationMs,
     warnings: diff.warnings,
     details,
   };
