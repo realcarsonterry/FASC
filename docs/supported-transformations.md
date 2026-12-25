@@ -1,6 +1,6 @@
 # Supported Transformations & Patching (v2.2)
 
-> 本文档定义 `fasc` v2.2（TypeScript + Python + Go）的**通用受控补丁引擎（`src/modules/patching/`）**与 **TypeScript 保守式原生 AST 原子变换引擎（`src/languages/typescript/transforms/`）**的支持/拒绝矩阵与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
+> 本文档定义 `fasc` v2.2（TypeScript + Python + Go）的**通用受控补丁引擎（`src/modules/patching/`）**、**TypeScript 保守式原生 AST 原子变换引擎（`src/languages/typescript/transforms/`）**与 **Go 保守式 Tier 0 原生 AST 变换引擎（`src/languages/go/transforms/`）**的支持/拒绝矩阵与稳定错误码。所有不确定场景一律 **fail-closed 拒绝**，严禁“尽力改写”或隐式改变语义。
 
 ---
 
@@ -9,10 +9,10 @@
 | 能力 | TypeScript | Python | Go | 说明 |
 |---|---|---|---|---|
 | `apply_verified_patch`（`refactor` / `lock_behavior`） | `supported` | `supported` | `supported` | 受控多文件补丁 + 爆炸半径/指纹校验 + 写后语法校验（TS 语法解析 / Python Tree-sitter WASM + AST 块级缩进校验 / Go Tree-sitter WASM 语法校验）+ 失败本地逆序回滚 + 4 门禁 Worktree 事务 |
-| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `unsupported` | 支持顶层函数/接口/类型/单 `const` 变量，及 opt-in 独占私有闭包（`closure`）与普通类迁移（`allowPlainClass`）；Python / Go 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
-| `renameSymbol`（原生语义重命名） | `supported` | `unsupported` | `unsupported` | Python / Go 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED`，请统一使用 `apply_verified_patch` |
+| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `partial` | TS 支持顶层函数/接口/类型/单 `const` 变量及 opt-in 独占私有闭包/普通类；Go 支持同包同构建约束的独立顶层函数搬迁（自动迁入/清理 import 并保留 `//go:build` 与注释，跨包/构建标签不兼容/`init()` 顺序风险/方法/反射等 fail-closed）；Python 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
+| `renameSymbol`（原生语义重命名） | `supported` | `unsupported` | `partial` | TS 基于 Language Service 跨文件语义重命名；Go 支持 Tier 0 静态可证明的同包/跨包/测试/别名/接收者区分重命名（未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed）；Python 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
 | `extractFunction`（受限原生语句块提取） | `supported` | `unsupported` | `unsupported` | 仅支持单入口连续语句、显式输入、0 或 1 个可表达输出、无 `this`/`super`/装饰器/动态反射/跨块跳转/闭包写回；支持 `--verify-complexity-drop` |
-| `compositeChangeset`（单 Worktree 原子组合重构：`extract_function` / `split_module` / `decouple_class`） | `supported` | `supported`（仅 `verifiedPatch` 子步） | `supported`（仅 `verifiedPatch` 子步） | 在单一受锁 Worktree 内按 DAG 顺序组合 `extractFunction` / `moveSymbol` / `renameSymbol` / `verifiedPatch` 并配对基线驱动 `StructuralGoal`；严禁与 `lock_behavior` / 测试文件编辑混批（`CHANGESET_CONFLICT`） |
+| `compositeChangeset`（单 Worktree 原子组合重构：`extract_function` / `split_module` / `decouple_class`） | `supported` | `supported`（仅 `verifiedPatch` 子步） | `supported`（`verifiedPatch` / `moveSymbol` / `renameSymbol` 子步） | 在单一受锁 Worktree 内按 DAG 顺序组合 `extractFunction` / `moveSymbol` / `renameSymbol` / `verifiedPatch` 并配对基线驱动 `StructuralGoal`；严禁与 `lock_behavior` / 测试文件编辑混批（`CHANGESET_CONFLICT`） |
 
 ---
 
@@ -77,7 +77,7 @@
 
 | 场景 | 错误码 | 证据字段 |
 |---|---|---|
-| 对不支持原生变换的语言（Python、Go）调用 `moveSymbol`/`renameSymbol` | `CAPABILITY_UNSUPPORTED` | `languageId` |
+| 对不支持原生变换的语言（如 Python 的 `moveSymbol`/`renameSymbol`，或非 TS 的 `extractFunction`）调用对应原生操作 | `CAPABILITY_UNSUPPORTED` / `TRANSFORM_UNSUPPORTED` | `languageId` |
 | 单次补丁跨越 ≥ 2 个 `ProjectUnit.rootPath` 或与显式 `projectId` 冲突 | `CROSS_PROJECT_PATCH_BLOCKED` | `projectIds`, `files` |
 | 修改跨项目共享契约（OpenAPI / Protobuf / SQL DDL）且未携带 `contract_impact:<assetPath>` 人工审批 | `CONTRACT_IMPACT_WARNING` | `assetPath`, `impactedProjectIds` |
 | `preserveReExport: false` 时，消费者存在无法安全重写的引用模式 | `UNSAFE_REFERENCE_PATTERN` | `symbolId`, `file`, `position` |
@@ -98,6 +98,15 @@
 | 顶层接口声明 (`interface Foo {}`) | 同文件无声明合并、无 `declare` | 同步更新 `import type` / `export type` 及类型引用 |
 | 顶层类型别名 (`type Foo = ...`) | 同文件无声明合并、无 `declare` | 同步更新 `import type` / `export type` 及类型引用 |
 | 顶层单标识符变量声明 (`const`/`let`/`var foo = ...`) | 单声明、单标识符绑定、非 `default` 导出、无 `declare` | 同步更新跨文件值引用与导入/导出 |
+
+### 3.1 Go 保守式 Tier 0 原生变换（`renameSymbol` / `moveSymbol`）
+
+- **Go `renameSymbol`（`partial`，Tier 0 纯 Tree-sitter + 唯一 `GoBuildSelection`）**：
+  - 支持静态可证明的同包多文件、`_test.go`/`pkg_test`、import 别名、接收者类型区分方法、局部同名遮蔽与 CRLF/BOM/UTF-8 保真；导出符号受 `publicExportPolicy` 与 `PublicApiGate` 保护。
+  - **Fail-Closed 拒绝**：未决构建标签（`UNSAFE_REFERENCE_PATTERN` / `BUILD_CONTEXT_UNRESOLVED`）、未决接收者/接口隐式实现/匿名嵌入/dot-import（`UNSAFE_REFERENCE_PATTERN`）、`reflect`/`import "C"`/`//go:linkname`/`//export`（`UNSAFE_DYNAMIC_USAGE`）、包级/方法/字段/局部变量捕获冲突（`SYMBOL_NAME_CONFLICT`）、`init`/`main`（`UNSUPPORTED_SYMBOL_KIND`）。
+- **Go `moveSymbol`（`partial`，Tier 0 纯 Tree-sitter + 唯一 `GoBuildSelection`）**：
+  - 首批仅支持**同包内独立顶层函数**（`func Foo(...)`）在同目录、同包且构建约束兼容的有效构建文件（已有或新建）间移动；自动迁入目标文件所需 imports、清理源文件不再使用的 imports，保持 `//go:build`、文件注释与 CRLF/BOM 原样；同包导出函数搬迁保持 Go 逻辑包 API 身份，合法通过 `PublicApiGate`。
+  - **Fail-Closed 拒绝**：跨包目录/跨 `package`/`*_test.go` 与生产 `.go` 互移（`INVALID_TARGET_PATH`）、越出项目根（`OUTSIDE_PROJECT_BOUNDARY`）、源/目标构建标签或文件名平台后缀不兼容或 `runtime.Caller`（`POSITION_SENSITIVE_SEMANTICS_BLOCKED`）、未决构建标签/dot-import（`UNSAFE_REFERENCE_PATTERN`）、目标文件同名声明或 import 别名/包级符号遮蔽冲突（`TARGET_SYMBOL_CONFLICT`）、`init()`/包级 `var` 初始化顺序风险/blank import（`TOP_LEVEL_SIDE_EFFECT_BLOCKED`）、方法接收者/类型/常量/变量/`main()`（`UNSUPPORTED_SYMBOL_KIND`）、`reflect`/`import "C"`/`//go:embed`/`//go:linkname`/`//export`/无函数体桩声明（`UNSAFE_DYNAMIC_USAGE`）、归属不明注释（`COMMENT_OWNERSHIP_UNCLEAR`）、TS 专用选项 `closure`/`allowPlainClass`（`TRANSFORM_UNSUPPORTED`）。
 
 ---
 
@@ -202,5 +211,5 @@
 
 ## 5. 诚实边界说明
 
-- `src/languages/typescript/transforms/` 仅覆盖上述显式列出的 TypeScript 顶层声明、受限语句提取与静态可证明安全场景；其他复杂 TS 重构与全部 Python / Go 重构均通过 `apply_verified_patch` 或 `compositeChangeset` 在 4 门禁 Worktree 事务保护下执行。
+- `src/languages/typescript/transforms/` 与 `src/languages/go/transforms/` 仅覆盖上述显式列出的保守式原生变换与静态可证明安全场景；超出上述边界的复杂 TS/Go 重构与全部 Python 重构均通过 `apply_verified_patch` 或 `compositeChangeset` 在 4 门禁 Worktree 事务保护下执行。
 - 写模块严禁被业务/入口层直接运行期导入（`no-direct-write-module-runtime-import`），所有落盘能力只能经 `composition/` 注入到受 Sandbox 保护的事务工作流中。

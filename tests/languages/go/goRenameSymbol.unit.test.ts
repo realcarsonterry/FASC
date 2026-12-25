@@ -396,11 +396,12 @@ describe("Go native semantic renameSymbol (unit)", () => {
         }
       };
 
-      // moveSymbol is explicitly unsupported (reserved for 15B)
+      // moveSymbol rejects unsupported options (private closure) fail-closed
       const moveRes = await provider.planMoveSymbol({
         workspaceRoot: os.tmpdir(),
         symbolId: "sym:v1|a.go|function|foo",
         targetPath: "b.go",
+        closure: { includePrivateDependencies: true, maxSymbols: 2 },
       });
       expect(moveRes.ok).toBe(false);
       if (!moveRes.ok) expect(moveRes.error.code).toBe("TRANSFORM_UNSUPPORTED");

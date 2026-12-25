@@ -248,6 +248,33 @@ export function createGoBuildTagResolver(
   };
 }
 
+export interface GoFileNameBuildConstraint {
+  readonly os: string | null;
+  readonly arch: string | null;
+}
+
+/**
+ * Extracts the canonical `_GOOS`, `_GOARCH`, or `_GOOS_GOARCH` filename constraint
+ * (ignoring any trailing `_test` suffix), matching `go/build.goodOSArchFile`.
+ */
+export function describeGoFileNameBuildConstraint(fileName: string): GoFileNameBuildConstraint {
+  const stem = fileName.endsWith(".go") ? fileName.slice(0, -3) : fileName;
+  const underscore = stem.indexOf("_");
+  if (underscore < 0) return { os: null, arch: null };
+  const segments = stem.slice(underscore + 1).split("_");
+  const effective =
+    segments[segments.length - 1] === "test" ? segments.slice(0, -1) : segments;
+  const tail = effective[effective.length - 1];
+  if (tail === undefined) return { os: null, arch: null };
+  const beforeTail = effective.length >= 2 ? effective[effective.length - 2] : undefined;
+  if (beforeTail !== undefined && GO_KNOWN_OS_SET.has(beforeTail) && GO_KNOWN_ARCH_SET.has(tail)) {
+    return { os: beforeTail, arch: tail };
+  }
+  if (GO_KNOWN_OS_SET.has(tail)) return { os: tail, arch: null };
+  if (GO_KNOWN_ARCH_SET.has(tail)) return { os: null, arch: tail };
+  return { os: null, arch: null };
+}
+
 /**
  * `go/build.goodOSArchFile` equivalent: only a trailing `_GOOS`, `_GOARCH` or
  * `_GOOS_GOARCH` suffix (after an optional trailing `_test`) constrains a file name.
@@ -257,18 +284,11 @@ export function evaluateGoFileNameConstraint(
   fileName: string,
   resolve: GoBuildTagResolver,
 ): GoBuildTagValue {
-  const stem = fileName.endsWith(".go") ? fileName.slice(0, -3) : fileName;
-  const underscore = stem.indexOf("_");
-  if (underscore < 0) return "true";
-  const segments = stem.slice(underscore + 1).split("_");
-  const effective =
-    segments[segments.length - 1] === "test" ? segments.slice(0, -1) : segments;
-  const tail = effective[effective.length - 1];
-  if (tail === undefined) return "true";
-  const beforeTail = effective.length >= 2 ? effective[effective.length - 2] : undefined;
-  if (beforeTail !== undefined && GO_KNOWN_OS_SET.has(beforeTail) && GO_KNOWN_ARCH_SET.has(tail)) {
-    return combineGoBuildTagAnd(resolve(beforeTail), resolve(tail));
+  const { os, arch } = describeGoFileNameBuildConstraint(fileName);
+  if (os !== null && arch !== null) {
+    return combineGoBuildTagAnd(resolve(os), resolve(arch));
   }
-  if (GO_KNOWN_OS_SET.has(tail) || GO_KNOWN_ARCH_SET.has(tail)) return resolve(tail);
+  if (os !== null) return resolve(os);
+  if (arch !== null) return resolve(arch);
   return "true";
 }

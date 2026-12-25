@@ -69,8 +69,10 @@ export const GO_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     native_move_symbol: {
       id: "native_move_symbol",
-      status: "unsupported",
+      status: "partial",
       executionTier: "tier0_static",
+      notes:
+        "Tier 0 Tree-sitter conservative move for standalone top-level Go functions within the same package and matching active build constraints (auto-migrates required imports and cleans unused imports while preserving //go:build headers and comments); cross-package moves, incompatible/unresolved build constraints, target symbol/alias conflicts, init()/var initialization order risks, methods/non-functions, and reflection/cgo/dot-imports fail closed.",
     },
     native_rename_symbol: {
       id: "native_rename_symbol",

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { deleteFileInBoundarySync } from "../../../platform/fs/atomicWrite.js";
 import type { WorkspaceBoundary } from "../../../platform/fs/workspaceBoundary.js";
 import { collectSyntaxErrors } from "../../../platform/treesitter/index.js";
 import type { TreeSitterRuntime } from "../../../platform/treesitter/index.js";
@@ -9,25 +10,33 @@ import type {
   RefactoringError,
   RefactoringFileWriter,
   RefactoringSyntaxErrorDetail,
-  RenameSymbolTransformPlan,
+  TransformPlan,
 } from "../../contracts/public.js";
 import { isGoSourceFilePath } from "../runtime/goFileScanner.js";
 
 export interface GoRewrittenFile {
   readonly workspacePath: WorkspacePath;
-  readonly originalContent: string;
+  readonly originalContent: string | null;
   readonly updatedContent: string;
 }
 
 export function rollbackGoWrittenFiles(
+  boundary: WorkspaceBoundary,
   writtenPaths: readonly WorkspacePath[],
-  originals: ReadonlyMap<WorkspacePath, string>,
+  originals: ReadonlyMap<WorkspacePath, string | null>,
   writer: RefactoringFileWriter,
 ): readonly string[] {
   const warnings: string[] = [];
   for (const filePath of [...writtenPaths].reverse()) {
     const original = originals.get(filePath);
     if (original === undefined) continue;
+    if (original === null) {
+      const removed = deleteFileInBoundarySync(boundary, filePath);
+      if (!removed.ok) {
+        warnings.push(`Local rollback failed to delete created '${filePath}' [${removed.error.code}].`);
+      }
+      continue;
+    }
     try {
       const restored = writer.writeFile(filePath, original);
       if (!restored.ok) {
@@ -42,9 +51,10 @@ export function rollbackGoWrittenFiles(
 }
 
 export function writeGoFilesSafely(
-  plan: RenameSymbolTransformPlan,
+  boundary: WorkspaceBoundary,
+  plan: Pick<TransformPlan, "symbolId">,
   rewritten: readonly GoRewrittenFile[],
-  originals: ReadonlyMap<WorkspacePath, string>,
+  originals: ReadonlyMap<WorkspacePath, string | null>,
   writer: RefactoringFileWriter,
 ): Result<void, RefactoringError> {
   const writtenBeforeFailure: WorkspacePath[] = [];
@@ -52,7 +62,7 @@ export function writeGoFilesSafely(
     try {
       const writeRes = writer.writeFile(file.workspacePath, file.updatedContent);
       if (!writeRes.ok) {
-        const warnings = rollbackGoWrittenFiles(writtenBeforeFailure, originals, writer);
+        const warnings = rollbackGoWrittenFiles(boundary, writtenBeforeFailure, originals, writer);
         return err({
           code: "FS_WRITE_FAILED",
           message: `Failed to write '${file.workspacePath}': ${writeRes.error.message}`,
@@ -66,7 +76,7 @@ export function writeGoFilesSafely(
       }
       writtenBeforeFailure.push(file.workspacePath);
     } catch (error: unknown) {
-      const warnings = rollbackGoWrittenFiles(writtenBeforeFailure, originals, writer);
+      const warnings = rollbackGoWrittenFiles(boundary, writtenBeforeFailure, originals, writer);
       const detail = error instanceof Error ? error.message : "Unknown write error.";
       return err({
         code: "FS_WRITE_FAILED",

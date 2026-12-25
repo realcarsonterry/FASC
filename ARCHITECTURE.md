@@ -171,7 +171,7 @@ flowchart LR
 | `symbols_and_references` | `supported` | `partial` | `partial` | `tier0_static` |
 | `refactor_slice` | `supported` | `supported` | `supported` | `tier0_static` |
 | `verified_patch` | `supported` | `supported` | `supported` | `tier0_static` |
-| `native_move_symbol` | `supported` | `unsupported` | `unsupported` | `tier0_static` |
+| `native_move_symbol` | `supported` | `unsupported` | `partial`（Tier 0 静态同包独立顶层函数搬迁，自动增删 import 并保留 `//go:build` 与注释；跨包/构建标签不兼容/未决构建标签/同名或别名冲突/`init()` 与变量初始化顺序风险/方法接收者/反射/cgo/dot-import fail-closed） | `tier0_static` |
 | `native_rename_symbol` | `supported` | `unsupported` | `partial`（Tier 0 静态保守语义重命名；未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed） | `tier0_static` |
 | `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`pyright`/`mypy`) | `requires_toolchain` (`go vet`) | TS `tier0_static` / Py & Go `tier1_exec` |
 | `gate_public_api` | `supported` | `supported`（AST 签名局限写入 `limitations`） | `supported`（大写导出 AST 规范化签名） | `tier0_static` |

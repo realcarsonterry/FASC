@@ -392,7 +392,7 @@ describe("Go native renameSymbol E2E in real temporary Git worktree transactions
         expect(unresolved.reason.code).toBe("UNSAFE_REFERENCE_PATTERN");
       }
 
-      const unsupportedMove = await app.executeSafeRefactorStep({
+      const unresolvedMove = await app.executeSafeRefactorStep({
         targetPath: repoDir,
         transform: {
           kind: "moveSymbol",
@@ -400,9 +400,9 @@ describe("Go native renameSymbol E2E in real temporary Git worktree transactions
           targetFile: "internal/pricing/moved.go",
         },
       });
-      expect(unsupportedMove.status).toBe("blocked");
-      if (unsupportedMove.status === "blocked") {
-        expect(unsupportedMove.reason.code).toBe("TRANSFORM_UNSUPPORTED");
+      expect(unresolvedMove.status).toBe("blocked");
+      if (unresolvedMove.status === "blocked") {
+        expect(unresolvedMove.reason.code).toBe("UNSAFE_REFERENCE_PATTERN");
       }
 
       expect(spawnCount).toBe(0);

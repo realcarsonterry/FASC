@@ -15,6 +15,8 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
+  MoveSymbolTransformPlan,
+  MoveSymbolTransformReceipt,
   PlannedRenameEdit,
   RefactoringError,
   RefactoringFileWriter,
@@ -22,6 +24,9 @@ import type {
   RenameSymbolTransformReceipt,
   TransformReceipt,
 } from "../../contracts/public.js";
+import type { GoBuildConditionsInput } from "../runtime/buildConstraints.js";
+import { computeGoMovePlanAndRewrites } from "./goMovePlanner.js";
+import { computeGoMovePlanFingerprint } from "./goMoveValidation.js";
 import {
   rollbackGoWrittenFiles,
   verifyWrittenGoSyntax,
@@ -32,7 +37,7 @@ import { computeGoRenamePlanFingerprint } from "./goRenameValidation.js";
 
 function verifyDiskFingerprints(
   boundary: WorkspaceBoundary,
-  plan: RenameSymbolTransformPlan,
+  plan: Pick<RenameSymbolTransformPlan | MoveSymbolTransformPlan, "symbolId" | "expectedFileFingerprints">,
 ): RefactoringError | null {
   for (const [rawPath, expectedFp] of Object.entries(plan.expectedFileFingerprints)) {
     const parsedPath = createWorkspacePath(rawPath);
@@ -153,13 +158,13 @@ function computeGoRewritesInMemory(
   return ok(outputs);
 }
 
-function buildGoRenameReceipt(
-  plan: RenameSymbolTransformPlan,
+function buildAppliedFileSummaries(
+  fileChanges: readonly (RenameSymbolTransformPlan | MoveSymbolTransformPlan)["fileChanges"][number][],
   rewritten: readonly GoRewrittenFile[],
   readBack: ReadonlyMap<WorkspacePath, string>,
-): RenameSymbolTransformReceipt {
+): readonly AppliedFileSummary[] {
   const originalByPath = new Map(rewritten.map((f) => [f.workspacePath, f.originalContent]));
-  const appliedFiles: AppliedFileSummary[] = plan.fileChanges.map((change) => {
+  return fileChanges.map((change) => {
     const beforeContent = originalByPath.get(change.file) ?? "";
     const afterContent = readBack.get(change.file) ?? "";
     return {
@@ -171,7 +176,13 @@ function buildGoRenameReceipt(
       byteDelta: Buffer.byteLength(afterContent, "utf8") - Buffer.byteLength(beforeContent, "utf8"),
     };
   });
+}
 
+function buildGoRenameReceipt(
+  plan: RenameSymbolTransformPlan,
+  rewritten: readonly GoRewrittenFile[],
+  readBack: ReadonlyMap<WorkspacePath, string>,
+): RenameSymbolTransformReceipt {
   return {
     schemaVersion: "1.0",
     operation: "renameSymbol",
@@ -183,28 +194,135 @@ function buildGoRenameReceipt(
     sourceFile: plan.sourceFile,
     editCount: plan.edits.length,
     affectsPublicApi: plan.affectsPublicApi,
-    appliedFiles,
+    appliedFiles: buildAppliedFileSummaries(plan.fileChanges, rewritten, readBack),
     untouchedFilesCount: 0,
     syntaxVerified: true,
   };
 }
 
-export async function applyGoTransformPlan(
-  runtime: TreeSitterRuntime,
-  input: ApplyTransformPlanInput,
-): Promise<Result<TransformReceipt, RefactoringError>> {
-  const { plan } = input;
-  if (plan.operation !== "renameSymbol") {
+function buildGoMoveReceipt(
+  plan: MoveSymbolTransformPlan,
+  rewritten: readonly GoRewrittenFile[],
+  readBack: ReadonlyMap<WorkspacePath, string>,
+): MoveSymbolTransformReceipt {
+  return {
+    schemaVersion: "1.0",
+    operation: "moveSymbol",
+    planFingerprint: plan.planFingerprint,
+    symbolId: plan.symbolId,
+    sourceFile: plan.sourceFile,
+    targetFile: plan.targetFile,
+    preserveReExport: plan.preserveReExport,
+    appliedFiles: buildAppliedFileSummaries(plan.fileChanges, rewritten, readBack),
+    untouchedFilesCount: 0,
+    syntaxVerified: true,
+  };
+}
+
+async function writeAndVerifyGoRewrites(params: {
+  readonly runtime: TreeSitterRuntime;
+  readonly boundary: WorkspaceBoundary;
+  readonly plan: RenameSymbolTransformPlan | MoveSymbolTransformPlan;
+  readonly rewritten: readonly GoRewrittenFile[];
+  readonly customWriter?: RefactoringFileWriter;
+}): Promise<Result<ReadonlyMap<WorkspacePath, string>, RefactoringError>> {
+  const { runtime, boundary, plan, rewritten, customWriter } = params;
+  const originals = new Map<WorkspacePath, string | null>(
+    rewritten.map((item) => [item.workspacePath, item.originalContent]),
+  );
+  const writer: RefactoringFileWriter =
+    customWriter ?? {
+      writeFile: (workspacePath, content) =>
+        defaultWorkspaceFileWriter.writeFile(boundary, workspacePath, content),
+    };
+
+  const writeRes = writeGoFilesSafely(boundary, plan, rewritten, originals, writer);
+  if (!writeRes.ok) return writeRes;
+
+  const verifiedRes = await verifyWrittenGoSyntax(
+    runtime,
+    boundary,
+    rewritten,
+    customWriter !== undefined,
+  );
+  if (!verifiedRes.ok) {
+    const writtenPaths = rewritten.map((item) => item.workspacePath);
+    const warnings = rollbackGoWrittenFiles(boundary, writtenPaths, originals, writer);
     return err({
-      code: "TRANSFORM_UNSUPPORTED",
-      message: `Go native transform does not support '${plan.operation}'; only 'renameSymbol' is supported.`,
-      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+      code: "POST_WRITE_PARSE_FAILED",
+      message: `Post-write Go syntax verification failed with ${String(verifiedRes.error.length)} diagnostic(s).`,
+      evidence: {
+        symbolId: plan.symbolId,
+        syntaxErrors: verifiedRes.error,
+        writtenFilesBeforeFailure: writtenPaths,
+        ...(warnings.length > 0 ? { localRollbackWarnings: warnings } : {}),
+      },
     });
   }
-  if (computeGoRenamePlanFingerprint(plan) !== plan.planFingerprint) {
+
+  return ok(verifiedRes.value);
+}
+
+async function applyGoMovePlan(
+  runtime: TreeSitterRuntime,
+  boundary: WorkspaceBoundary,
+  plan: MoveSymbolTransformPlan,
+  customWriter: RefactoringFileWriter | undefined,
+  buildConditions: GoBuildConditionsInput | undefined,
+): Promise<Result<MoveSymbolTransformReceipt, RefactoringError>> {
+  if (computeGoMovePlanFingerprint(plan) !== plan.planFingerprint) {
     return err({
       code: "STALE_PLAN_FINGERPRINT",
       message: "TransformPlan fingerprint does not match its payload.",
+      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+    });
+  }
+  const diskErr = verifyDiskFingerprints(boundary, plan);
+  if (diskErr !== null) return err(diskErr);
+
+  const computed = await computeGoMovePlanAndRewrites(
+    runtime,
+    {
+      workspaceRoot: boundary.canonicalRoot,
+      tsconfigPath: plan.tsconfigPath,
+      ...(plan.projectConfigPath !== undefined ? { projectConfigPath: plan.projectConfigPath } : {}),
+      symbolId: plan.symbolId,
+      targetPath: plan.targetFile,
+      preserveReExport: plan.preserveReExport,
+      expectedSourceFingerprint: plan.sourceFingerprint,
+    },
+    buildConditions,
+  );
+  if (!computed.ok) return computed;
+  if (computed.value.plan.planFingerprint !== plan.planFingerprint) {
+    return err({
+      code: "STALE_PLAN_FINGERPRINT",
+      message: "Recomputed Go moveSymbol plan fingerprint differs from the planned fingerprint.",
+      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+    });
+  }
+
+  const verifiedRes = await writeAndVerifyGoRewrites({
+    runtime,
+    boundary,
+    plan,
+    rewritten: computed.value.rewrites,
+    ...(customWriter !== undefined ? { customWriter } : {}),
+  });
+  if (!verifiedRes.ok) return verifiedRes;
+  return ok(buildGoMoveReceipt(plan, computed.value.rewrites, verifiedRes.value));
+}
+
+export async function applyGoTransformPlan(
+  runtime: TreeSitterRuntime,
+  input: ApplyTransformPlanInput,
+  buildConditions?: GoBuildConditionsInput,
+): Promise<Result<TransformReceipt, RefactoringError>> {
+  const { plan } = input;
+  if (plan.operation !== "renameSymbol" && plan.operation !== "moveSymbol") {
+    return err({
+      code: "TRANSFORM_UNSUPPORTED",
+      message: `Go native transform does not support '${plan.operation}'; only 'renameSymbol' and 'moveSymbol' are supported.`,
       evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
     });
   }
@@ -219,45 +337,31 @@ export async function applyGoTransformPlan(
   }
   const boundary = boundaryRes.value;
 
+  if (plan.operation === "moveSymbol") {
+    return applyGoMovePlan(runtime, boundary, plan, input.fileWriter, buildConditions);
+  }
+
+  if (computeGoRenamePlanFingerprint(plan) !== plan.planFingerprint) {
+    return err({
+      code: "STALE_PLAN_FINGERPRINT",
+      message: "TransformPlan fingerprint does not match its payload.",
+      evidence: { symbolId: plan.symbolId, file: plan.sourceFile },
+    });
+  }
   const diskErr = verifyDiskFingerprints(boundary, plan);
   if (diskErr !== null) return err(diskErr);
 
   const rewrittenRes = computeGoRewritesInMemory(boundary, plan);
   if (!rewrittenRes.ok) return rewrittenRes;
-  const rewritten = rewrittenRes.value;
 
-  const originals = new Map<WorkspacePath, string>(
-    rewritten.map((item) => [item.workspacePath, item.originalContent]),
-  );
-  const writer: RefactoringFileWriter =
-    input.fileWriter ?? {
-      writeFile: (workspacePath, content) =>
-        defaultWorkspaceFileWriter.writeFile(boundary, workspacePath, content),
-    };
-
-  const writeRes = writeGoFilesSafely(plan, rewritten, originals, writer);
-  if (!writeRes.ok) return writeRes;
-
-  const verifiedRes = await verifyWrittenGoSyntax(
+  const verifiedRes = await writeAndVerifyGoRewrites({
     runtime,
     boundary,
-    rewritten,
-    input.fileWriter !== undefined,
-  );
-  if (!verifiedRes.ok) {
-    const writtenPaths = rewritten.map((item) => item.workspacePath);
-    const warnings = rollbackGoWrittenFiles(writtenPaths, originals, writer);
-    return err({
-      code: "POST_WRITE_PARSE_FAILED",
-      message: `Post-write Go syntax verification failed with ${String(verifiedRes.error.length)} diagnostic(s).`,
-      evidence: {
-        symbolId: plan.symbolId,
-        syntaxErrors: verifiedRes.error,
-        writtenFilesBeforeFailure: writtenPaths,
-        ...(warnings.length > 0 ? { localRollbackWarnings: warnings } : {}),
-      },
-    });
-  }
+    plan,
+    rewritten: rewrittenRes.value,
+    ...(input.fileWriter !== undefined ? { customWriter: input.fileWriter } : {}),
+  });
+  if (!verifiedRes.ok) return verifiedRes;
 
-  return ok(buildGoRenameReceipt(plan, rewritten, verifiedRes.value));
+  return ok(buildGoRenameReceipt(plan, rewrittenRes.value, verifiedRes.value));
 }

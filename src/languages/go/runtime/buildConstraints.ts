@@ -25,21 +25,30 @@ import {
   GO_BUILD_SELECTION_RULE_VERSION,
   GO_UNKNOWN_CONDITION,
   createGoBuildTagResolver,
+  describeGoFileNameBuildConstraint,
   evaluateGoFileNameConstraint,
   formatGoBuildSelectionFingerprint,
   normalizeGoBuildConditions,
   parseGoVersionMinor,
 } from "./buildConditions.js";
-import type { GoBuildConditions, GoBuildConditionsInput } from "./buildConditions.js";
+import type {
+  GoBuildConditions,
+  GoBuildConditionsInput,
+  GoFileNameBuildConstraint,
+} from "./buildConditions.js";
 import type { ScannedGoFile } from "./goFileScanner.js";
 
 export {
   GO_BUILD_SELECTION_RULE_VERSION,
   GO_UNKNOWN_CONDITION,
+  createGoBuildTagResolver,
+  describeGoFileNameBuildConstraint,
+  evaluateGoFileNameConstraint,
   formatGoBuildSelectionFingerprint,
   normalizeGoBuildConditions,
+  parseGoVersionMinor,
 };
-export type { GoBuildConditions, GoBuildConditionsInput };
+export type { GoBuildConditions, GoBuildConditionsInput, GoFileNameBuildConstraint };
 
 export type GoBuildFileRole = "source" | "test";
 

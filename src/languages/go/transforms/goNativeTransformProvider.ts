@@ -1,5 +1,4 @@
 import type { TreeSitterRuntime } from "../../../platform/treesitter/index.js";
-import { err } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
 import type {
   ApplyTransformPlanInput,
@@ -13,6 +12,7 @@ import type {
 } from "../../contracts/public.js";
 import type { GoBuildConditionsInput } from "../runtime/buildConstraints.js";
 import { GO_LANGUAGE_ID } from "../runtime/goModParser.js";
+import { planGoMoveSymbol } from "./goMovePlanner.js";
 import { applyGoTransformPlan } from "./goRenameApplier.js";
 import { planGoRenameSymbol } from "./goRenamePlanner.js";
 
@@ -31,14 +31,7 @@ export function createGoNativeTransformProvider(
     async planMoveSymbol(
       input: PlanMoveSymbolInput,
     ): Promise<Result<MoveSymbolTransformPlan, RefactoringError>> {
-      return Promise.resolve(
-        err({
-          code: "TRANSFORM_UNSUPPORTED",
-          message:
-            "Go native 'moveSymbol' is not supported yet (reserved for 15B); use 'verifiedPatch' instead.",
-          evidence: { symbolId: input.symbolId },
-        }),
-      );
+      return planGoMoveSymbol(runtime, input, options?.buildConditions);
     },
 
     async planRenameSymbol(
@@ -50,7 +43,7 @@ export function createGoNativeTransformProvider(
     async applyTransformPlan(
       input: ApplyTransformPlanInput,
     ): Promise<Result<TransformReceipt, RefactoringError>> {
-      return applyGoTransformPlan(runtime, input);
+      return applyGoTransformPlan(runtime, input, options?.buildConditions);
     },
   };
 }

@@ -116,7 +116,7 @@ describe("Go dual-granularity analysis, Public API normalization, and L2 verific
     const runtime = createTreeSitterRuntime();
     const adapter = createGoLanguageAdapter({ treeSitterRuntime: runtime });
     expect(adapter.capabilities.graphGranularity).toBe("package");
-    expect(GO_CAPABILITY_MATRIX.capabilities.native_move_symbol.status).toBe("unsupported");
+    expect(GO_CAPABILITY_MATRIX.capabilities.native_move_symbol.status).toBe("partial");
 
     const detected = await adapter.detector.detectProjects({ workspaceRootAbs: dir });
     expect(detected.ok).toBe(true);
