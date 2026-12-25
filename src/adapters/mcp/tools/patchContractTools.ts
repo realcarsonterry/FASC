@@ -1,16 +1,20 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { ZodError } from "zod";
 import {
   formatPatchContractHelp,
+  formatPatchInputIssues,
   getPatchContractExample,
   getPatchContractSchemaDocument,
   parsePatchOperations,
+  toPatchInputIssues,
 } from "../../contracts/public.js";
 import {
   formatToolError,
+  formatToolJsonError,
   formatToolSuccess,
   formatUnexpectedToolError,
-  formatValidationError,
+  sanitizeMcpMessage,
 } from "../responseFormatter.js";
 import {
   describePatchContractArgsSchema,
@@ -59,6 +63,19 @@ function handleDescribePatchContract(ctx: McpToolContext, rawArgs: unknown): Cal
   }
 }
 
+function formatFingerprintArgsIssues(error: ZodError): CallToolResult {
+  const issues = toPatchInputIssues(error, "");
+  return formatToolJsonError({
+    schemaVersion: "1.0",
+    ok: false,
+    error: {
+      code: "INVALID_ARGUMENTS",
+      message: sanitizeMcpMessage(formatPatchInputIssues(issues)),
+    },
+    issues,
+  });
+}
+
 async function handleGetPatchFingerprint(
   ctx: McpToolContext,
   rawArgs: unknown,
@@ -66,7 +83,7 @@ async function handleGetPatchFingerprint(
 ): Promise<CallToolResult> {
   const parsed = getPatchFingerprintArgsSchema.safeParse(rawArgs);
   if (!parsed.success) {
-    return formatValidationError(parsed.error);
+    return formatFingerprintArgsIssues(parsed.error);
   }
 
   const leaseResult = ctx.guard.acquireRead(signal);
@@ -110,7 +127,7 @@ export function registerPatchContractTools(server: McpServer, ctx: McpToolContex
     "get_patch_fingerprint",
     {
       description:
-        "READ-ONLY. Returns the SHA-256 content fingerprint (UTF-8, CRLF normalized to LF, no trailing-newline normalization) of a workspace-relative file — the exact value patch operations must pass as expectedBeforeFingerprint. Returns exists=false with a null fingerprint for an absent file and rejects paths that escape the workspace boundary. Never writes and never returns host absolute paths.",
+        "READ-ONLY. Returns the SHA-256 content fingerprint (UTF-8, CRLF normalized to LF, no trailing-newline normalization) of a workspace-relative file — the exact value patch operations must pass as expectedBeforeFingerprint. Returns exists=false with a null fingerprint for an absent file and rejects paths that escape the workspace boundary. Never writes and never returns host absolute paths. ERROR SURFACE: wire-schema violations (missing/non-string/extra fields) are rejected by the MCP SDK with JSON-RPC -32602 before this handler runs; arguments that pass the wire schema but fail strict validation (for example empty or whitespace-only workspacePath/filePath) return an isError tool result carrying structured `issues[{pointer, code, message}]` identical in shape to apply_verified_patch; business failures (such as workspace-escaping paths) return `{ ok: false, error: { code, message } }` (for example INVALID_FILE_PATH).",
       inputSchema: getPatchFingerprintWireSchema,
       annotations: {
         readOnlyHint: true,

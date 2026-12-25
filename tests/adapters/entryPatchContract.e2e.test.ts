@@ -622,4 +622,62 @@ describe("shared patch entry contract across CLI and MCP", () => {
       await fixture.app.dispose();
     }
   }, 180_000);
+
+  it("pins the get_patch_fingerprint three-tier MCP error surface (R1v-03: SDK -32602 vs structured INVALID_ARGUMENTS vs business INVALID_FILE_PATH)", async () => {
+    const fixture = createFixture();
+    try {
+      await withMcpClient(fixture.app, async (client) => {
+        // (1) Wire-schema violation (missing required filePath) -> MCP SDK rejects with -32602 before handler runs
+        const missingArg = await client.callTool({
+          name: "get_patch_fingerprint",
+          arguments: { workspacePath: fixture.repoDir },
+        });
+        expect(missingArg.isError).toBe(true);
+        const missingText = extractText(missingArg);
+        expect(missingText).toContain("MCP error -32602");
+        expect(missingText).toContain("filePath");
+        expectNoHostPath(missingText, fixture.repoDir);
+
+        // (2) Wire-valid string that fails strict internal schema (whitespace-only filePath) -> structured JSON Pointer issues matching apply_verified_patch
+        const blankFile = await client.callTool({
+          name: "get_patch_fingerprint",
+          arguments: { workspacePath: fixture.repoDir, filePath: "   " },
+        });
+        expect(blankFile.isError).toBe(true);
+        const blankText = extractText(blankFile);
+        expectNoHostPath(blankText, fixture.repoDir);
+        const blankPayload = JSON.parse(blankText) as {
+          readonly ok: boolean;
+          readonly error: { readonly code: string; readonly message: string };
+          readonly issues: readonly {
+            readonly pointer: string;
+            readonly code: string;
+            readonly message: string;
+          }[];
+        };
+        expect(blankPayload.ok).toBe(false);
+        expect(blankPayload.error.code).toBe("INVALID_ARGUMENTS");
+        expect(blankPayload.error.message).toContain("/filePath");
+        expect(blankPayload.issues.map((issue) => issue.pointer)).toEqual(["/filePath"]);
+        expect(blankPayload.issues[0]?.code).toBe("VALUE_TOO_SMALL");
+
+        // (3) Business validation error (workspace boundary escape) -> structured business error matching CLI INVALID_FILE_PATH
+        const escapePath = await client.callTool({
+          name: "get_patch_fingerprint",
+          arguments: { workspacePath: fixture.repoDir, filePath: "../outside.ts" },
+        });
+        expect(escapePath.isError).toBe(true);
+        const escapeText = extractText(escapePath);
+        expectNoHostPath(escapeText, fixture.repoDir);
+        const escapePayload = JSON.parse(escapeText) as {
+          readonly ok: boolean;
+          readonly error: { readonly code: string; readonly message: string };
+        };
+        expect(escapePayload.ok).toBe(false);
+        expect(escapePayload.error.code).toBe("INVALID_FILE_PATH");
+      });
+    } finally {
+      await fixture.app.dispose();
+    }
+  }, 60_000);
 });

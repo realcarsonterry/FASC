@@ -125,7 +125,7 @@ fasc setup --client cursor --dry-run
 | `refactor move / rename <workspace> --symbol <id> [...]` | Write (TS only, `--dry-run`) | Rollback-safe Git worktree `moveSymbol` / `renameSymbol` |
 | `sandbox status / recover <workspace> [--apply] [--json]` | Read / Write | Inspect or recover crash-orphaned worktrees, `fasc/tx/*` branches, and dead-PID locks |
 | `rollback <workspace> --evidence <id> [--apply] [--json]` | Write (default dry-run) | Non-destructive `git revert --no-edit` by persisted `evidenceId` |
-| `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write | Safely register `fasc` in verified MCP client configs (`claude`, `cursor`) |
+| `setup --client <name> [--dry-run] [--config-path <path>] [--overwrite-existing] [--json]` | Config write | Safely register `fasc` in verified MCP client configs (`claude`, `cursor`, `codex`) |
 | `serve` | MCP stdio | Start MCP stdio server |
 
 ### MCP Tools (16 Tools)
