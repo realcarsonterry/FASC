@@ -3,6 +3,7 @@ import path from "node:path";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 import type {
+  ClientConfigFormat,
   ClientPathEnvironment,
   ConfigStoreError,
   VerifiedClientName,
@@ -48,6 +49,21 @@ function resolveCursorDefaultPath(homeDir: string): Result<string, ConfigStoreEr
   return ok(path.join(homeDir, ".cursor", "mcp.json"));
 }
 
+function resolveCodexDefaultPath(
+  homeDir: string,
+  env: Readonly<Record<string, string | undefined>>,
+): Result<string, ConfigStoreError> {
+  const codexHome = env["CODEX_HOME"]?.trim();
+  if (codexHome !== undefined && codexHome.length > 0) {
+    return ok(path.join(codexHome, "config.toml"));
+  }
+  return ok(path.join(homeDir, ".codex", "config.toml"));
+}
+
+export function resolveClientConfigFormat(client: VerifiedClientName): ClientConfigFormat {
+  return client === "codex" ? "toml" : "json";
+}
+
 export function resolveVerifiedClientConfigPath(
   client: VerifiedClientName,
   environment: ClientPathEnvironment = {},
@@ -55,6 +71,13 @@ export function resolveVerifiedClientConfigPath(
   const platform = environment.platform ?? process.platform;
   const homeDir = environment.homeDir ?? os.homedir();
   const env = environment.env ?? process.env;
+
+  if (client === "codex") {
+    const codexHome = env["CODEX_HOME"]?.trim();
+    if (codexHome !== undefined && codexHome.length > 0) {
+      return ok(path.join(codexHome, "config.toml"));
+    }
+  }
 
   if (homeDir.trim().length === 0) {
     return err({
@@ -65,6 +88,9 @@ export function resolveVerifiedClientConfigPath(
 
   if (client === "claude") {
     return resolveClaudeDefaultPath(platform, homeDir, env);
+  }
+  if (client === "codex") {
+    return resolveCodexDefaultPath(homeDir, env);
   }
   return resolveCursorDefaultPath(homeDir);
 }

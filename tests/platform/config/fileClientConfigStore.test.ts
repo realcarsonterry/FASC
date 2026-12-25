@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createFileClientConfigStore,
+  resolveClientConfigFormat,
   resolveVerifiedClientConfigPath,
 } from "../../../src/platform/config/index.js";
 
@@ -116,5 +117,66 @@ describe("platform/config — default path resolution and atomic backup writer",
     if (!result.ok) {
       expect(result.error.code).toBe("CONFIG_READ_ERROR");
     }
+  });
+
+  it("resolves codex default config.toml path (~/.codex and $CODEX_HOME) and client formats", () => {
+    expect(resolveClientConfigFormat("codex")).toBe("toml");
+    expect(resolveClientConfigFormat("claude")).toBe("json");
+    expect(resolveClientConfigFormat("cursor")).toBe("json");
+
+    const codexDefault = resolveVerifiedClientConfigPath("codex", {
+      platform: "linux",
+      homeDir: "/home/alice",
+      env: {},
+    });
+    expect(codexDefault.ok).toBe(true);
+    if (codexDefault.ok) {
+      expect(codexDefault.value).toBe(path.join("/home/alice", ".codex", "config.toml"));
+    }
+
+    const codexCustomHome = resolveVerifiedClientConfigPath("codex", {
+      platform: "win32",
+      homeDir: "/users/alice",
+      env: { CODEX_HOME: "/custom/codex-home" },
+    });
+    expect(codexCustomHome.ok).toBe(true);
+    if (codexCustomHome.ok) {
+      expect(codexCustomHome.value).toBe(path.join("/custom/codex-home", "config.toml"));
+    }
+  });
+
+  it("restores original config from backup and cleans temp files when atomic rename fails", () => {
+    const root = createTempDir();
+    const configPath = path.join(root, "config.toml");
+    const original = '# Original Codex config\nmodel = "gpt-5-codex"\n';
+    fs.writeFileSync(configPath, original, "utf8");
+
+    const failingStore = createFileClientConfigStore(
+      {},
+      {
+        renameSync: (_oldPath: string, targetPath: string) => {
+          // Simulate a partial failure that damaged the target before failing
+          fs.unlinkSync(targetPath);
+          throw new Error("Simulated EIO rename failure");
+        },
+      },
+    );
+
+    const writeResult = failingStore.backupAndWriteAtomically(
+      configPath,
+      `${original}\n[mcp_servers.fasc]\ncommand = "npx"\nargs = ["-y", "fasc", "serve"]\n`,
+    );
+    expect(writeResult.ok).toBe(false);
+    if (!writeResult.ok) {
+      expect(writeResult.error.code).toBe("CONFIG_WRITE_ERROR");
+      expect(writeResult.error.recoveredFromBackup).toBe(true);
+      expect(writeResult.error.backupPath).toBeDefined();
+      expect(fs.existsSync(writeResult.error.backupPath as string)).toBe(true);
+    }
+
+    // Target config MUST be fully restored to original content and temp file removed
+    expect(fs.readFileSync(configPath, "utf8")).toBe(original);
+    const remainingFiles = fs.readdirSync(root);
+    expect(remainingFiles.some((name) => name.endsWith(".fasc-tmp"))).toBe(false);
   });
 });

@@ -192,4 +192,148 @@ describe("CLI setup E2E (compiled dist/composition/cliEntry.js)", () => {
     expect(res.status).toBe(2);
     expect(res.stderr).toContain("INVALID_ARGUMENTS");
   }, 15_000);
+
+  it("supports codex TOML setup end-to-end (preview, preserve comments/sections, idempotent, conflict/overwrite, malformed refusal) and claude regression", () => {
+    const root = createTempDir();
+    const codexPath = path.join(root, ".codex", "config.toml");
+    fs.mkdirSync(path.dirname(codexPath), { recursive: true });
+    const initialToml = [
+      "# Keep my Codex comments",
+      'model = "gpt-5-codex"',
+      "",
+      "[mcp_servers.existing]",
+      'command = "uvx"',
+      'args = ["existing-mcp"]',
+      "",
+    ].join("\n");
+    fs.writeFileSync(codexPath, initialToml, "utf8");
+
+    // 1) Dry-run writes zero files or backups
+    const dryRun = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      codexPath,
+      "--dry-run",
+      "--json",
+    ]);
+    expect(dryRun.status, dryRun.stderr).toBe(0);
+    const dryReport = JSON.parse(dryRun.stdout) as SetupClientReport;
+    expect(dryReport.overallStatus).toBe("planned");
+    expect(dryReport.items[0]?.action).toBe("add");
+    expect(fs.readFileSync(codexPath, "utf8")).toBe(initialToml);
+    expect(fs.readdirSync(path.dirname(codexPath))).toEqual(["config.toml"]);
+
+    // 2) Real write creates backup and preserves comment + custom keys + other servers
+    const firstWrite = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      codexPath,
+      "--json",
+    ]);
+    expect(firstWrite.status, firstWrite.stderr).toBe(0);
+    const writeReport = JSON.parse(firstWrite.stdout) as SetupClientReport;
+    expect(writeReport.overallStatus).toBe("succeeded");
+    expect(writeReport.items[0]?.status).toBe("written");
+    expect(writeReport.items[0]?.preservedServerCount).toBe(1);
+    expect(writeReport.items[0]?.backupPath).toBeDefined();
+    expect(fs.readFileSync(writeReport.items[0]?.backupPath as string, "utf8")).toBe(initialToml);
+
+    const writtenToml = fs.readFileSync(codexPath, "utf8");
+    expect(writtenToml).toContain("# Keep my Codex comments");
+    expect(writtenToml).toContain('model = "gpt-5-codex"');
+    expect(writtenToml).toContain("[mcp_servers.existing]");
+    expect(writtenToml).toContain("[mcp_servers.fasc]");
+
+    // 3) Idempotent second run skips without writing another backup
+    const filesBeforeSkip = fs.readdirSync(path.dirname(codexPath)).sort();
+    const secondRun = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      codexPath,
+      "--json",
+    ]);
+    expect(secondRun.status, secondRun.stderr).toBe(0);
+    const skipReport = JSON.parse(secondRun.stdout) as SetupClientReport;
+    expect(skipReport.items[0]?.status).toBe("skipped");
+    expect(fs.readdirSync(path.dirname(codexPath)).sort()).toEqual(filesBeforeSkip);
+
+    // 4) Conflict refusal then --overwrite-existing
+    const customToml = '[mcp_servers.fasc]\ncommand = "node"\nargs = ["./custom.js"]\n';
+    const conflictPath = path.join(root, "conflict.toml");
+    fs.writeFileSync(conflictPath, customToml, "utf8");
+
+    const conflictRes = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      conflictPath,
+      "--json",
+    ]);
+    expect(conflictRes.status).toBe(1);
+    const conflictReport = JSON.parse(conflictRes.stdout) as SetupClientReport;
+    expect(conflictReport.items[0]?.error?.code).toBe("EXISTING_ENTRY_CONFLICT");
+    expect(fs.readFileSync(conflictPath, "utf8")).toBe(customToml);
+
+    const overwriteRes = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      conflictPath,
+      "--overwrite-existing",
+      "--json",
+    ]);
+    expect(overwriteRes.status, overwriteRes.stderr).toBe(0);
+    const overwriteReport = JSON.parse(overwriteRes.stdout) as SetupClientReport;
+    expect(overwriteReport.items[0]?.action).toBe("overwrite");
+    expect(overwriteReport.items[0]?.backupPath).toBeDefined();
+
+    // 5) Malformed TOML fails closed without touching file
+    const badTomlPath = path.join(root, "bad.toml");
+    const badToml = "[mcp_servers.fasc\ncommand = ";
+    fs.writeFileSync(badTomlPath, badToml, "utf8");
+    const badRes = runCompiledCli([
+      "setup",
+      "--client",
+      "codex",
+      "--config-path",
+      badTomlPath,
+      "--json",
+    ]);
+    expect(badRes.status).toBe(1);
+    const badReport = JSON.parse(badRes.stdout) as SetupClientReport;
+    expect(badReport.items[0]?.error?.code).toBe("INVALID_TOML");
+    expect(badReport.items[0]?.manualInstructions).toContain("[mcp_servers.fasc]");
+    expect(fs.readFileSync(badTomlPath, "utf8")).toBe(badToml);
+
+    // 6) Claude JSON regression in isolated temp dir
+    const claudePath = path.join(root, "claude_desktop_config.json");
+    const claudeOriginal = JSON.stringify(
+      { customPref: true, mcpServers: { notes: { command: "node", args: ["notes.js"] } } },
+      null,
+      2,
+    );
+    fs.writeFileSync(claudePath, claudeOriginal, "utf8");
+    const claudeWrite = runCompiledCli([
+      "setup",
+      "--client",
+      "claude",
+      "--config-path",
+      claudePath,
+      "--json",
+    ]);
+    expect(claudeWrite.status, claudeWrite.stderr).toBe(0);
+    const claudeSaved = JSON.parse(fs.readFileSync(claudePath, "utf8")) as Record<string, unknown>;
+    expect(claudeSaved["customPref"]).toBe(true);
+    expect(
+      Object.keys(claudeSaved["mcpServers"] as Record<string, unknown>).sort(),
+    ).toEqual(["fasc", "notes"]);
+  }, 45_000);
 });

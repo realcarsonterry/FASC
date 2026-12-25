@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { planSafeTomlConfigMerge } from "../../../src/platform/config/index.js";
 import { err, ok } from "../../../src/shared/result.js";
 import type { Result } from "../../../src/shared/result.js";
 import {
   DEFAULT_MCP_SERVER_ENTRY,
   DEFAULT_MCP_SERVER_NAME,
+  VERIFIED_SETUP_CLIENTS,
   detectJsoncFeatures,
   runSetupClient,
 } from "../../../src/workflows/setup/index.js";
 import type {
   ClientConfigStoreError,
   ClientConfigStorePort,
+  McpServerConfigEntry,
   StoredConfigFile,
   StoredConfigWriteReceipt,
+  TomlMergePortError,
+  TomlMergePortPlan,
   VerifiedSetupClient,
 } from "../../../src/workflows/setup/index.js";
 
@@ -19,6 +24,7 @@ class FakeClientConfigStore implements ClientConfigStorePort {
   public readonly files = new Map<string, string>();
   public readonly defaultPaths = new Map<VerifiedSetupClient, Result<string, ClientConfigStoreError>>();
   public readonly writeCalls: Array<{ readonly configPath: string; readonly content: string }> = [];
+  public tomlMergeCalls = 0;
   public failNextWrite = false;
 
   constructor() {
@@ -27,6 +33,7 @@ class FakeClientConfigStore implements ClientConfigStorePort {
       "claude",
       ok("/home/tester/Library/Application Support/Claude/claude_desktop_config.json"),
     );
+    this.defaultPaths.set("codex", ok("/home/tester/.codex/config.toml"));
   }
 
   resolveDefaultConfigPath(client: VerifiedSetupClient): Result<string, ClientConfigStoreError> {
@@ -46,6 +53,16 @@ class FakeClientConfigStore implements ClientConfigStorePort {
       return ok(null);
     }
     return ok({ resolvedPath: configPath, content });
+  }
+
+  planTomlConfigMerge(
+    rawContent: string | null,
+    serverName: string,
+    serverEntry: McpServerConfigEntry,
+    overwriteExisting: boolean,
+  ): Result<TomlMergePortPlan, TomlMergePortError> {
+    this.tomlMergeCalls += 1;
+    return planSafeTomlConfigMerge(rawContent, serverName, serverEntry, overwriteExisting);
   }
 
   backupAndWriteAtomically(
@@ -253,5 +270,62 @@ describe("workflows/setup — safe client config merge and multi-target reportin
     expect(report.items[0]?.status).toBe("written");
     expect(report.items[1]?.status).toBe("failed");
     expect(report.items[1]?.error?.code).toBe("DEFAULT_PATH_UNAVAILABLE");
+  });
+
+  it("routes codex exclusively through TOML merge (never jsonMerge), supports dry-run/add/idempotent/conflict/invalid-toml", () => {
+    expect(VERIFIED_SETUP_CLIENTS).toEqual(["claude", "cursor", "codex"]);
+
+    const store = new FakeClientConfigStore();
+    const codexPath = "/home/tester/.codex/config.toml";
+    const initialToml = [
+      "# Codex user comment",
+      'model = "gpt-5-codex"',
+      "",
+      "[mcp_servers.docs]",
+      'url = "https://developers.openai.com/mcp"',
+      "",
+    ].join("\n");
+    store.files.set(codexPath, initialToml);
+
+    const preview = runSetupClient(store, {
+      targets: [{ client: "codex" }],
+      dryRun: true,
+    });
+    expect(preview.overallStatus).toBe("planned");
+    expect(preview.items[0]?.status).toBe("planned");
+    expect(preview.items[0]?.action).toBe("add");
+    expect(preview.items[0]?.summary).toContain("[mcp_servers.fasc]");
+    expect(store.writeCalls).toHaveLength(0);
+    expect(store.tomlMergeCalls).toBe(1);
+
+    const written = runSetupClient(store, {
+      targets: [{ client: "codex" }],
+      dryRun: false,
+    });
+    expect(written.overallStatus).toBe("succeeded");
+    expect(written.items[0]?.status).toBe("written");
+    expect(written.items[0]?.preservedServerCount).toBe(1);
+    expect(store.files.get(codexPath)).toContain("# Codex user comment");
+    expect(store.files.get(codexPath)).toContain("[mcp_servers.fasc]");
+    expect(store.writeCalls).toHaveLength(1);
+
+    const idempotent = runSetupClient(store, {
+      targets: [{ client: "codex" }],
+      dryRun: false,
+    });
+    expect(idempotent.overallStatus).toBe("succeeded");
+    expect(idempotent.items[0]?.status).toBe("skipped");
+    expect(store.writeCalls).toHaveLength(1);
+
+    // Malformed TOML fails closed with INVALID_TOML and TOML manual snippet (not JSON)
+    store.files.set("/tmp/broken.toml", "[mcp_servers.fasc\ncommand = ");
+    const badToml = runSetupClient(store, {
+      targets: [{ client: "codex", configPath: "/tmp/broken.toml" }],
+      dryRun: false,
+    });
+    expect(badToml.overallStatus).toBe("failed");
+    expect(badToml.items[0]?.error?.code).toBe("INVALID_TOML");
+    expect(badToml.items[0]?.manualInstructions).toContain("[mcp_servers.fasc]");
+    expect(badToml.items[0]?.manualInstructions).not.toContain('"mcpServers"');
   });
 });

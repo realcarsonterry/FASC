@@ -1,5 +1,9 @@
 import type { Result } from "../../shared/result.js";
-import type { VerifiedSetupClient } from "./types.js";
+import type {
+  McpServerConfigEntry,
+  SetupEntryDiff,
+  VerifiedSetupClient,
+} from "./types.js";
 
 export type ClientConfigStoreErrorCode =
   | "DEFAULT_PATH_UNAVAILABLE"
@@ -10,6 +14,25 @@ export type ClientConfigStoreErrorCode =
 export interface ClientConfigStoreError {
   readonly code: ClientConfigStoreErrorCode;
   readonly message: string;
+  readonly backupPath?: string;
+  readonly recoveredFromBackup?: boolean;
+}
+
+export type TomlMergePortErrorCode =
+  | "INVALID_TOML"
+  | "UNSUPPORTED_CONFIG_SCHEMA"
+  | "EXISTING_ENTRY_CONFLICT";
+
+export interface TomlMergePortError {
+  readonly code: TomlMergePortErrorCode;
+  readonly message: string;
+  readonly diff?: SetupEntryDiff;
+}
+
+export interface TomlMergePortPlan {
+  readonly action: "create" | "add" | "overwrite" | "none";
+  readonly mergedContent?: string;
+  readonly preservedServerCount: number;
 }
 
 export interface StoredConfigFile {
@@ -29,6 +52,12 @@ export interface ClientConfigStorePort {
   readConfigFile(
     configPath: string,
   ): Result<StoredConfigFile | null, ClientConfigStoreError>;
+  planTomlConfigMerge?(
+    rawContent: string | null,
+    serverName: string,
+    serverEntry: McpServerConfigEntry,
+    overwriteExisting: boolean,
+  ): Result<TomlMergePortPlan, TomlMergePortError>;
   backupAndWriteAtomically(
     configPath: string,
     content: string,

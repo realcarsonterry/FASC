@@ -1,4 +1,16 @@
-export type VerifiedClientName = "claude" | "cursor";
+export type VerifiedClientName = "claude" | "cursor" | "codex";
+
+export type ClientConfigFormat = "json" | "toml";
+
+export interface ClientConfigServerEntry {
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+export interface ClientConfigEntryDiff {
+  readonly existingJson: string;
+  readonly plannedJson: string;
+}
 
 export type ConfigStoreErrorCode =
   | "DEFAULT_PATH_UNAVAILABLE"
@@ -9,6 +21,25 @@ export type ConfigStoreErrorCode =
 export interface ConfigStoreError {
   readonly code: ConfigStoreErrorCode;
   readonly message: string;
+  readonly backupPath?: string;
+  readonly recoveredFromBackup?: boolean;
+}
+
+export type TomlConfigMergeErrorCode =
+  | "INVALID_TOML"
+  | "UNSUPPORTED_CONFIG_SCHEMA"
+  | "EXISTING_ENTRY_CONFLICT";
+
+export interface TomlConfigMergeError {
+  readonly code: TomlConfigMergeErrorCode;
+  readonly message: string;
+  readonly diff?: ClientConfigEntryDiff;
+}
+
+export interface TomlConfigMergePlan {
+  readonly action: "create" | "add" | "overwrite" | "none";
+  readonly mergedContent?: string;
+  readonly preservedServerCount: number;
 }
 
 export interface ExistingClientConfigFile {

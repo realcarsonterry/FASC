@@ -65,19 +65,22 @@ export function registerSetupCommand(
   program
     .command("setup")
     .description(
-      "Safely register fasc in a verified MCP client config (claude, cursor) with backup and atomic write.",
+      "Safely register fasc in a verified MCP client config (claude, cursor, codex) with backup and atomic write.",
     )
     .requiredOption(
       "--client <name>",
-      "Target MCP client name (verified: claude, cursor; repeatable for multi-target runs)",
+      "Target MCP client name (verified: claude, cursor, codex; repeatable for multi-target runs)",
       collectClientOption,
       [],
     )
     .option("--dry-run", "Preview planned config changes with zero file/directory/backup writes")
-    .option("--config-path <path>", "Explicit path to a single client JSON config file")
+    .option(
+      "--config-path <path>",
+      "Explicit path to a single client config file (JSON for claude/cursor, TOML for codex)",
+    )
     .option(
       "--overwrite-existing",
-      "Explicitly overwrite an existing differing mcpServers[\"fasc\"] entry",
+      "Explicitly overwrite an existing differing fasc MCP server entry",
     )
     .option("--json", "Output JSON report")
     .action((options: RawSetupOptions) => {

@@ -6,6 +6,9 @@ export type {
   ClientConfigStorePort,
   StoredConfigFile,
   StoredConfigWriteReceipt,
+  TomlMergePortError,
+  TomlMergePortErrorCode,
+  TomlMergePortPlan,
 } from "./ports.js";
 export { runSetupClient } from "./setupClient.js";
 export {
@@ -14,6 +17,7 @@ export {
   VERIFIED_SETUP_CLIENTS,
 } from "./types.js";
 export type {
+  ClientId,
   McpServerConfigEntry,
   SetupChangeAction,
   SetupClientInput,

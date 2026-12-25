@@ -1,5 +1,6 @@
-export const VERIFIED_SETUP_CLIENTS = ["claude", "cursor"] as const;
+export const VERIFIED_SETUP_CLIENTS = ["claude", "cursor", "codex"] as const;
 export type VerifiedSetupClient = (typeof VERIFIED_SETUP_CLIENTS)[number];
+export type ClientId = VerifiedSetupClient;
 
 export const DEFAULT_MCP_SERVER_NAME = "fasc";
 
@@ -18,6 +19,7 @@ export type SetupErrorCode =
   | "DEFAULT_PATH_UNAVAILABLE"
   | "JSONC_UNSUPPORTED"
   | "INVALID_JSON"
+  | "INVALID_TOML"
   | "UNSUPPORTED_CONFIG_SCHEMA"
   | "EXISTING_ENTRY_CONFLICT"
   | "CONFIG_READ_ERROR"
@@ -50,6 +52,8 @@ export interface SetupItemError {
   readonly code: SetupErrorCode;
   readonly message: string;
   readonly diff?: SetupEntryDiff;
+  readonly backupPath?: string;
+  readonly recoveredFromBackup?: boolean;
 }
 
 export interface SetupTargetItemResult {

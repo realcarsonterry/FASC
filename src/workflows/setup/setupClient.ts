@@ -1,3 +1,5 @@
+import { err } from "../../shared/result.js";
+import type { Result } from "../../shared/result.js";
 import { planSafeClientConfigMerge } from "./jsonMerge.js";
 import type { ClientConfigStorePort } from "./ports.js";
 import {
@@ -17,15 +19,51 @@ import type {
   VerifiedSetupClient,
 } from "./types.js";
 
+const BARE_TOML_KEY = /^[A-Za-z0-9_-]+$/;
+
+interface ConfigMergePlan {
+  readonly action: "create" | "add" | "overwrite" | "none";
+  readonly mergedContent?: string;
+  readonly preservedServerCount: number;
+}
+
 function isVerifiedClient(name: string): name is VerifiedSetupClient {
   return (VERIFIED_SETUP_CLIENTS as readonly string[]).includes(name);
 }
 
+function isTomlClient(client: string): boolean {
+  return client === "codex";
+}
+
+function formatServerLabel(client: string, serverName: string): string {
+  if (isTomlClient(client)) {
+    const key = BARE_TOML_KEY.test(serverName) ? serverName : JSON.stringify(serverName);
+    return `[mcp_servers.${key}]`;
+  }
+  return `mcpServers["${serverName}"]`;
+}
+
 function buildManualInstructions(
+  client: string,
   serverName: string,
   serverEntry: McpServerConfigEntry,
   configPath?: string,
 ): string {
+  if (isTomlClient(client)) {
+    const encodedKey = BARE_TOML_KEY.test(serverName) ? serverName : JSON.stringify(serverName);
+    const encodedArgs = serverEntry.args.map((arg) => JSON.stringify(arg)).join(", ");
+    const snippet = [
+      `[mcp_servers.${encodedKey}]`,
+      `command = ${JSON.stringify(serverEntry.command)}`,
+      `args = [${encodedArgs}]`,
+    ].join("\n");
+    const locationHint =
+      configPath !== undefined
+        ? `Add or merge this TOML table into '${configPath}':`
+        : "Add or merge this TOML table into your Codex config.toml file (or re-run with --config-path <path>):";
+    return `${locationHint}\n${snippet}`;
+  }
+
   const snippet = JSON.stringify(
     {
       mcpServers: {
@@ -55,8 +93,9 @@ function buildFailedItem(
     status: "failed",
     action: "none",
     summary: `[${error.code}] ${error.message}`,
+    ...(error.backupPath !== undefined ? { backupPath: error.backupPath } : {}),
     error,
-    manualInstructions: buildManualInstructions(serverName, serverEntry, configPath),
+    manualInstructions: buildManualInstructions(client, serverName, serverEntry, configPath),
   };
 }
 
@@ -65,7 +104,9 @@ function resolveTargetPath(
   target: SetupTargetRequest,
   serverName: string,
   serverEntry: McpServerConfigEntry,
-): { readonly ok: true; readonly configPath: string } | { readonly ok: false; readonly item: SetupTargetItemResult } {
+):
+  | { readonly ok: true; readonly client: VerifiedSetupClient; readonly configPath: string }
+  | { readonly ok: false; readonly item: SetupTargetItemResult } {
   const normalizedClient = target.client.trim().toLowerCase();
   if (!isVerifiedClient(normalizedClient)) {
     return {
@@ -84,63 +125,80 @@ function resolveTargetPath(
   }
 
   if (target.configPath !== undefined) {
-    return { ok: true, configPath: target.configPath };
+    return { ok: true, client: normalizedClient, configPath: target.configPath };
   }
 
   const resolved = store.resolveDefaultConfigPath(normalizedClient);
   if (!resolved.ok) {
     return {
       ok: false,
-      item: buildFailedItem(
-        normalizedClient,
-        resolved.error,
-        serverName,
-        serverEntry,
-      ),
+      item: buildFailedItem(normalizedClient, resolved.error, serverName, serverEntry),
     };
   }
-  return { ok: true, configPath: resolved.value };
+  return { ok: true, client: normalizedClient, configPath: resolved.value };
 }
 
 function describePlannedAction(
+  client: string,
   action: "create" | "add" | "overwrite",
   serverName: string,
   preservedServerCount: number,
 ): string {
+  const label = formatServerLabel(client, serverName);
   if (action === "create") {
-    return `Dry-run: would create config file with mcpServers["${serverName}"] (zero files written).`;
+    return `Dry-run: would create config file with ${label} (zero files written).`;
   }
   if (action === "overwrite") {
-    return `Dry-run: would back up existing config and overwrite mcpServers["${serverName}"] while preserving ${preservedServerCount} other server(s) (zero files written).`;
+    return `Dry-run: would back up existing config and overwrite ${label} while preserving ${preservedServerCount} other server(s) (zero files written).`;
   }
-  return `Dry-run: would back up existing config and add mcpServers["${serverName}"] while preserving ${preservedServerCount} other server(s) (zero files written).`;
+  return `Dry-run: would back up existing config and add ${label} while preserving ${preservedServerCount} other server(s) (zero files written).`;
 }
 
 function describeWrittenAction(
+  client: string,
   action: "create" | "add" | "overwrite",
   serverName: string,
   preservedServerCount: number,
   backupPath?: string,
 ): string {
+  const label = formatServerLabel(client, serverName);
   const backupNote = backupPath !== undefined ? ` Backup created at '${backupPath}'.` : "";
   if (action === "create") {
-    return `Created config file with mcpServers["${serverName}"].${backupNote}`;
+    return `Created config file with ${label}.${backupNote}`;
   }
   if (action === "overwrite") {
-    return `Overwrote mcpServers["${serverName}"] while preserving ${preservedServerCount} other server(s).${backupNote}`;
+    return `Overwrote ${label} while preserving ${preservedServerCount} other server(s).${backupNote}`;
   }
-  return `Added mcpServers["${serverName}"] while preserving ${preservedServerCount} other server(s).${backupNote}`;
+  return `Added ${label} while preserving ${preservedServerCount} other server(s).${backupNote}`;
+}
+
+function planClientConfigMerge(
+  store: ClientConfigStorePort,
+  client: VerifiedSetupClient,
+  rawContent: string | null,
+  serverName: string,
+  serverEntry: McpServerConfigEntry,
+  overwriteExisting: boolean,
+): Result<ConfigMergePlan, SetupItemError> {
+  // Never pass non-JSON client configs (such as Codex TOML) to jsonMerge.ts.
+  if (client === "codex") {
+    if (store.planTomlConfigMerge === undefined) {
+      return err({
+        code: "UNSUPPORTED_CONFIG_SCHEMA",
+        message: "TOML config merge handler is not configured for Codex.",
+      });
+    }
+    return store.planTomlConfigMerge(rawContent, serverName, serverEntry, overwriteExisting);
+  }
+
+  return planSafeClientConfigMerge(rawContent, serverName, serverEntry, overwriteExisting);
 }
 
 function applyMergePlan(
   store: ClientConfigStorePort,
-  client: string,
+  client: VerifiedSetupClient,
   effectivePath: string,
-  plan: {
-    readonly action: "create" | "add" | "overwrite" | "none";
-    readonly mergedContent?: string;
-    readonly preservedServerCount: number;
-  },
+  plan: ConfigMergePlan,
   options: {
     readonly dryRun: boolean;
     readonly serverName: string;
@@ -148,13 +206,14 @@ function applyMergePlan(
   },
 ): SetupTargetItemResult {
   if (plan.action === "none" || plan.mergedContent === undefined) {
+    const label = formatServerLabel(client, options.serverName);
     return {
       client,
       configPath: effectivePath,
       status: "skipped",
       action: "none",
       preservedServerCount: plan.preservedServerCount,
-      summary: `Already configured: mcpServers["${options.serverName}"] matches expected entry (no changes made).`,
+      summary: `Already configured: ${label} matches expected entry (no changes made).`,
     };
   }
 
@@ -165,7 +224,12 @@ function applyMergePlan(
       status: "planned",
       action: plan.action,
       preservedServerCount: plan.preservedServerCount,
-      summary: describePlannedAction(plan.action, options.serverName, plan.preservedServerCount),
+      summary: describePlannedAction(
+        client,
+        plan.action,
+        options.serverName,
+        plan.preservedServerCount,
+      ),
     };
   }
 
@@ -190,6 +254,7 @@ function applyMergePlan(
       ? { backupPath: writeResult.value.backupPath }
       : {}),
     summary: describeWrittenAction(
+      client,
       plan.action,
       options.serverName,
       plan.preservedServerCount,
@@ -213,7 +278,7 @@ function processSingleTarget(
     return pathResult.item;
   }
 
-  const client = target.client.trim().toLowerCase();
+  const { client } = pathResult;
   const readResult = store.readConfigFile(pathResult.configPath);
   if (!readResult.ok) {
     return buildFailedItem(
@@ -226,7 +291,9 @@ function processSingleTarget(
   }
 
   const effectivePath = readResult.value?.resolvedPath ?? pathResult.configPath;
-  const mergeResult = planSafeClientConfigMerge(
+  const mergeResult = planClientConfigMerge(
+    store,
+    client,
     readResult.value?.content ?? null,
     options.serverName,
     options.serverEntry,
