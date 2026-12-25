@@ -28,6 +28,9 @@
     "docs/supported-transformations.md",
     "docs/worktree-recovery.md",
     "docs/adr/ADR-0001-worktree-dependencies.md",
+    "docs/adr/ADR-0002-multilanguage-architecture.md",
+    "docs/adr/ADR-0003-external-tooling-orchestration.md",
+    "docs/adr/ADR-0004-api-and-evidence.md",
     ".agents/skills/monolith-refactor/SKILL.md"
   ],
   "engines": {

@@ -41,6 +41,8 @@ function registerServeCommand(
     });
 }
 
+const FALLBACK_CLI_VERSION = "0.0.0-unconfigured";
+
 function createProgram(
   app: CliApplication,
   io: CliIo,
@@ -50,8 +52,10 @@ function createProgram(
   const program = new Command();
   program
     .name("fasc")
-    .description("Read-only architecture analysis and rollback-safe TypeScript refactoring tool.")
-    .version("0.1.0")
+    .description(
+      "Read-only architecture analysis and conservative rollback-safe micro-refactoring control plane for TypeScript, Python, and Go.",
+    )
+    .version(app.productVersion ?? FALLBACK_CLI_VERSION)
     .exitOverride()
     .configureOutput({
       writeOut: (str: string) => io.writeStdout(str),

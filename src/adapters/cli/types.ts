@@ -103,6 +103,7 @@ export interface CliApplication {
     input: ReadPatchFingerprintInput,
   ): Result<PatchFingerprintReport, PatchFingerprintError>;
   setupClient(input: SetupClientInput): SetupClientReport;
+  readonly productVersion?: string;
 }
 
 export interface CliIo {

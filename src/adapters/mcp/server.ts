@@ -20,7 +20,7 @@ import { registerWorkspaceTools } from "./tools/workspaceTools.js";
 import type { McpApplication, McpLogger, McpServerOptions, McpToolContext } from "./types.js";
 
 const DEFAULT_SERVER_NAME = "fasc";
-const DEFAULT_SERVER_VERSION = "0.1.0";
+const FALLBACK_SERVER_VERSION = "0.0.0-unconfigured";
 const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS = 5_000;
 
 export interface McpServerHandle {
@@ -47,6 +47,16 @@ function createToolContext(
   };
 }
 
+function resolveServerIdentity(
+  app: McpApplication,
+  options?: McpServerOptions,
+): { readonly name: string; readonly version: string } {
+  return {
+    name: options?.serverName ?? DEFAULT_SERVER_NAME,
+    version: options?.serverVersion ?? app.productVersion ?? FALLBACK_SERVER_VERSION,
+  };
+}
+
 export function createMcpServerInstance(
   app: McpApplication,
   options?: McpServerOptions,
@@ -58,19 +68,13 @@ export function createMcpServerInstance(
   );
   const drainTimeoutMs = options?.shutdownDrainTimeoutMs ?? DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS;
 
-  const server = new McpServer(
-    {
-      name: options?.serverName ?? DEFAULT_SERVER_NAME,
-      version: options?.serverVersion ?? DEFAULT_SERVER_VERSION,
+  const server = new McpServer(resolveServerIdentity(app, options), {
+    capabilities: {
+      tools: {},
     },
-    {
-      capabilities: {
-        tools: {},
-      },
-      instructions:
-        "TypeScript read-only architecture analysis and conservative rollback-safe micro-refactoring server. Inspect workspace and symbols before applying safe refactor steps. Target project test execution is disabled by default unless explicitly authorized.",
-    },
-  );
+    instructions:
+      "Read-only architecture analysis and conservative rollback-safe micro-refactoring control plane for TypeScript, Python, and Go. Inspect workspace and symbols before applying safe refactor steps. Target project test execution is disabled by default unless explicitly authorized.",
+  });
 
   const analysisContextFingerprint =
     options?.analysisContextFingerprint ?? app.analysisContextFingerprint;

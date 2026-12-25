@@ -109,6 +109,8 @@ export interface McpApplication {
   readPatchFingerprint(
     input: ReadPatchFingerprintInput,
   ): Result<PatchFingerprintReport, PatchFingerprintError>;
+  /** Product version injected from package.json via the composition root. */
+  readonly productVersion?: string;
   /**
    * Digest of every language-owned fact-context fingerprint in the composition root.
    * The read cache must not serve an entry computed under a different language context.

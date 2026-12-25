@@ -6,7 +6,7 @@ async function main(): Promise<void> {
   const logger = createStderrLogger();
   const exitCode = await withOwnedApplication(
     () => createApplication(),
-    (app) => startMcpStdioServer(app),
+    (app) => startMcpStdioServer(app, { serverVersion: app.productVersion }),
     (disposeError) => {
       const detail = disposeError instanceof Error ? disposeError.message : "Unknown dispose error.";
       logger.warn(`Application dispose failed: ${detail}`);

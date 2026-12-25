@@ -9,7 +9,7 @@ async function main(): Promise<void> {
       runCli(process.argv, app, undefined, {
         serveMcp: async () => {
           const { startMcpStdioServer } = await import("../adapters/mcp/index.js");
-          return startMcpStdioServer(app);
+          return startMcpStdioServer(app, { serverVersion: app.productVersion });
         },
       }),
     (disposeError) => {

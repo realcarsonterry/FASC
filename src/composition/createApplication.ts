@@ -91,6 +91,7 @@ import { buildManagedLanguageRegistry } from "./createLanguageAdapters.js";
 import { createStorageBackends } from "./createStorageBackends.js";
 import type { ApplicationStorageMode } from "./createStorageBackends.js";
 import { createWorkflowPorts } from "./createWorkflowPorts.js";
+import { readProductVersion } from "./productVersion.js";
 
 export type { ApplicationStorageMode } from "./createStorageBackends.js";
 
@@ -124,6 +125,8 @@ export interface Application {
   safeRollback(input: SafeRollbackInput): Promise<Result<SafeRollbackReport, SandboxMaintenanceError>>;
   readPatchFingerprint(input: ReadPatchFingerprintInput): Result<PatchFingerprintReport, PatchFingerprintError>;
   setupClient(input: SetupClientInput): SetupClientReport;
+  /** Single product version injected from package.json. */
+  readonly productVersion: string;
   /** Digest of every adapter's language-owned fact-context fingerprint (read-cache key part). */
   readonly analysisContextFingerprint: string;
   dispose(): Promise<void>;
@@ -147,6 +150,7 @@ export async function withOwnedApplication<TApp extends Pick<Application, "dispo
 }
 
 export function createApplication(options?: CreateApplicationOptions): Application {
+  const productVersion = readProductVersion();
   const { evidenceStore, repoWriteLock, analysisSnapshotCache } = createStorageBackends(options);
   const sandboxManager = createSandboxManager({ ...options?.sandboxOptions, repoWriteLock });
   const clientConfigStore = createFileClientConfigStore(options?.clientConfigEnvironment);
@@ -185,6 +189,7 @@ export function createApplication(options?: CreateApplicationOptions): Applicati
     safeRollback: (input) => runSafeRollback(ports.rollbackPorts, input),
     readPatchFingerprint: (input) => runReadPatchFingerprint(ports.patchFingerprintPort, input),
     setupClient: (input) => runSetupClient(clientConfigStore, input),
+    productVersion,
     analysisContextFingerprint: ports.analysisContextFingerprintDigest,
     dispose,
   };
