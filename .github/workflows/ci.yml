@@ -56,10 +56,16 @@ jobs:
           node dist/composition/cliEntry.js discover fixtures/polyglot-ecommerce-sample --json > /dev/null
           node dist/composition/cliEntry.js assess fixtures/polyglot-ecommerce-sample --json > /dev/null
           node dist/composition/cliEntry.js assess fixtures/polyglot-ecommerce-sample --include-dead-code --json > /dev/null
-          # Sandbox & setup dry-run smoke
+          # Sandbox & setup dry-run smoke (Cursor JSON + Codex TOML)
           node dist/composition/cliEntry.js sandbox status . --tsconfig tsconfig.build.json --json > /dev/null
           node dist/composition/cliEntry.js setup --client cursor --config-path "${RUNNER_TEMP}/ci-smoke-mcp.json" --dry-run --json > /dev/null
           test ! -e "${RUNNER_TEMP}/ci-smoke-mcp.json"
+          node dist/composition/cliEntry.js setup --client codex --config-path "${RUNNER_TEMP}/ci-smoke-codex.toml" --dry-run --json > /dev/null
+          test ! -e "${RUNNER_TEMP}/ci-smoke-codex.toml"
+          # Runnable catch-in-the-act demos smoke
+          node examples/01-false-green-service/demo.mjs > /dev/null
+          node examples/02-silent-api-break/demo.mjs > /dev/null
+          node examples/03-god-file-safe-patch/demo.mjs > /dev/null
 
       - name: Smoke test built MCP stdio server (TypeScript, Python, Go & Polyglot)
         shell: bash
@@ -85,11 +91,13 @@ jobs:
                 "apply_safe_refactor_step",
                 "apply_verified_patch",
                 "assess_architecture",
+                "describe_patch_contract",
                 "discover_workspace",
                 "find_references",
                 "generate_refactor_plan",
                 "get_dependency_summary",
                 "get_evidence",
+                "get_patch_fingerprint",
                 "get_refactor_slice",
                 "list_symbols",
                 "list_unknowns",

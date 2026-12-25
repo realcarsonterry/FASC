@@ -1,6 +1,6 @@
 # Security Model and Limitations
 
-This document states clearly what `fasc` v2.2 (TypeScript, Python & Go + External Tooling Control Plane) protects against, what it **does not** protect against, and where static analysis has blind spots.
+This document states clearly what `fasc` (`0.1.0` preview — TypeScript, Python & Go + Read-Only JavaScript Graph & External Tooling Control Plane) protects against, what it **does not** protect against, and where static analysis has blind spots.
 
 ---
 
@@ -10,12 +10,13 @@ This document states clearly what `fasc` v2.2 (TypeScript, Python & Go + Externa
 - **Tier 0 zero-execution read-only analysis**: Read-only operations (`discover`, `assess`, `doctor`, `analyze`, `plan`, `slice`, `sandbox status`, and all read-only MCP tools) parse TypeScript via in-process `ts-morph`, Python & Go via pure JS/WASM `web-tree-sitter`, OpenAPI/Protobuf/SQL via deterministic parsers, SARIF 2.1.0 reports via strict UTF-8 / `<= 16 MiB` bounded parser (dropping out-of-workspace/symlink-escaping URIs with zero host path leaks), and inspect Git history (`git log --numstat` with `GIT_OPTIONAL_LOCKS=0`, bounded to `<= 500` commits) only—never running target scripts, interpreters, compilers, or `import()` on target code.
 - **Explicit capability authorization (Tier 1)**:
   - Executing a target repository's test suite (`package.json#scripts.test` for TypeScript; `pytest` or `python -m unittest` for Python; `go test -count=1 ./...` for Go) requires explicit opt-in authorization (`--allow-exec` in CLI or `allowProjectTestExecution: true` in MCP with `scope: "project_test_execution"`). Without it, `ProjectTestGate` returns `needs_approval` (`EXECUTION_AUTHORIZATION_REQUIRED`) with zero test process execution.
-  - Executing any external tool that loads target-repository executable configuration files (`.dependency-cruiser.{cjs,js,mjs}`, `knip.{ts,js,mjs,cjs}`, `knip.config.{ts,js,mjs,cjs}`) requires explicit `ExecutionAuthorization` (`scope: "external_tool_executable_config"` or `"all_tier1_execution"`). Without it, `fasc` refuses with **0 subprocess spawns**, returns `EXECUTABLE_CONFIG_AUTH_REQUIRED`, and propagates the limitation to the top-level report.
+  - Executing any external tool that loads target-repository executable configuration files (`eslint.config.{js,mjs,cjs,ts,mts,cts}`, `.eslintrc.{js,cjs}`, `.dependency-cruiser.{cjs,js,mjs}`, `knip.{ts,js,mjs,cjs}`, `knip.config.{ts,js,mjs,cjs}`) requires explicit `ExecutionAuthorization` (`scope: "executable_config_execution"` or `"project_test_and_executable_config"` — `project_test_execution` alone never substitutes). Without it, `fasc` refuses with **0 subprocess spawns**, returns `EXECUTABLE_CONFIG_AUTH_REQUIRED`, and propagates the limitation to the top-level report.
+  - Executing the target project's local compiler (`--typecheck-engine local`), candidate build step (`--allow-build`), managed loopback service (`--allow-managed-service`), or worktree dependency install (`--allow-install`) each require their own dedicated authorization scope (`local_toolchain_execution`, `candidate_build_execution`, `managed_service_execution`, `worktree_dependency_install`) and fail closed with **0 subprocess spawns** when unauthorized.
 - **No implicit package installs, network calls, or destructive Git operations**: `fasc` never runs `npm install`, `pip install`, `go get`, `npx`, remote rule downloads (`opengrep`/`semgrep` run strictly offline with `--metrics=off` and local rules only), or lifecycle scripts without explicit authorization, never runs `git push`, and cross-session rollback strictly uses non-destructive `git revert --no-edit` (with automatic `git revert --abort` on conflict).
 - **Zero target-repo cache pollution across L2 toolchains & external checkers**:
   - Python worktrees expose main-repo `.venv` `site-packages` read-only via `PYTHONPATH` strictly **after** worktree `sourceRoots`, with `PYTHONDONTWRITEBYTECODE=1`, and run tools cache-free (`pytest -p no:cacheprovider`, `mypy --no-incremental --cache-dir=<NUL|/dev/null>`, `ruff check --no-fix --no-cache`).
   - Go L2 execution (`go vet ./...`, authorized `go test -count=1 ./...`, `golangci-lint`, `deadcode`) runs with `cwd` bound to `resolveProjectRoot(worktreeRoot, projectUnit.rootPath)`, passes only allowlisted `GOMODCACHE`/`GOPATH`/`GOCACHE`/`GOROOT`, and directs `GOLANGCI_LINT_CACHE` to OS temp directories so worktrees never write cache artifacts into customer target repositories.
-  - TypeScript `depcruise` runs with `--no-cache`; `oxlint`/`biome`/`opengrep`/`knip` run strictly read-only with OS temp caches where applicable and never modify target files.
+  - TypeScript `depcruise` runs with `--no-cache`; `eslint` runs with `--format json --no-cache` (never `--fix`); `oxlint`/`biome`/`opengrep`/`knip` run strictly read-only with OS temp caches where applicable and never modify target files.
 - **Isolated external state, separated write lock coordination & persistent snapshot cache (`src/platform/storage/`)**:
   - Audit evidence (`<stateRoot>/evidence/<repoHash>/<epochMs>_<evidenceId>.json`) and persistent read-only analysis snapshot caches (`<stateRoot>/cache/<repoHash>/<keyHash>.json`) are stored strictly outside target repositories under OS state directories (partitionable via `FASC_STATE_DIR`).
   - Cross-process write locks (`<lockCoordinationRoot>/locks/<gitCommonDirHash>.lock.json`) are intentionally **separated from `FASC_STATE_DIR`** and anchored to the OS user-level coordination root keyed by canonical `git-common-dir` (`realpath`), so different `FASC_STATE_DIR` values, path aliases, and linked Git worktrees contend on the same lock (`WORKSPACE_BUSY`) while independent repositories remain parallel. If the coordination root is unusable, writes fail closed (`LOCK_COORDINATION_UNAVAILABLE`). Cross-version mutual exclusion with older `fasc` versions using legacy lock paths is unsupported—stop writes before upgrading.
@@ -30,7 +31,7 @@ This document states clearly what `fasc` v2.2 (TypeScript, Python & Go + Externa
 - **Controlled child process spawning (`src/platform/process/`)**:
   - Always spawns with `shell: false` and explicit argument arrays (no shell string interpolation).
   - Applies a minimal environment variable allowlist (`envSanitizer.ts`) to prevent leaking parent secrets/tokens into child processes.
-  - Enforces timeouts with cross-platform process-tree termination (`taskkill /PID /T /F` with `.NET Process.Kill(true)` fallback on Windows; POSIX process-group `SIGTERM` -> `SIGKILL`) and independent stdout/stderr byte truncation caps.
+  - Enforces timeouts with cross-platform process-tree termination (`taskkill /PID /T /F` with Win32 `kernel32.dll` `CreateToolhelp32Snapshot` + creation-time-verified bottom-up `TerminateProcess` fallback on Windows; POSIX process-group `SIGTERM` -> `SIGKILL`) and independent stdout/stderr byte truncation caps.
 - **Workspace boundary & symlink containment (`src/platform/fs/`)**:
   - Resolves canonical paths via `realpath` + `path.relative` before reading or atomically writing workspace files, blocking `..` traversal, cross-drive escapes, and symlink escapes (`SYMLINK_ESCAPE`).
   - All external reports, diagnostics (TS/Pyright/Mypy/`go vet`), and evidence records emit workspace-relative POSIX paths (`/`) and redact host absolute paths, stack traces, and environment values.
@@ -45,7 +46,7 @@ This document states clearly what `fasc` v2.2 (TypeScript, Python & Go + Externa
 ## 2. Verification Honesty & Static Analysis Blind Spots
 
 ### Verification is multi-evidence confidence, not mathematical proof
-Passing `TypeCheckGate` + `PublicApiGate` + `ArchitectureFitnessGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, TypeScript types are erased at runtime, Python is dynamically typed, and Go Tier 0 AST analysis does not evaluate build tags or external module types.
+Passing `TypeCheckGate` + `PublicApiGate` + `ArchitectureFitnessGate` + `ExternalChecksGate` + `ProjectTestGate` cannot mathematically prove "100% zero runtime behavior change." Test suites are finite, TypeScript types are erased at runtime, Python is dynamically typed, and Go Tier 0 AST analysis does not evaluate external module type resolution or `cgo`.
 
 Every verification gate reports one of 5 explicit states: `passed`, `failed`, `skipped`, `needs_approval`, or `inconclusive`. `fasc` never upgrades `skipped`, `needs_approval`, or `inconclusive` into `passed`.
 
@@ -66,13 +67,16 @@ Every verification gate reports one of 5 explicit states: `passed`, `failed`, `s
 - **`warning`**: `go_reflect_usage` (`import "reflect"`), `go_unsafe_import` (`import "unsafe"`), `go_dot_import` (`import . "..."`), `go_unresolved_internal_package`, `go_syntax_error`.
 - **Dual-granularity & Public API boundaries**:
   - Dependency graph edges are modeled at internal package directory granularity (`graphGranularity: "package"`), so intra-package `.go` files are never misreported as file cycles; complexity, escape hatches (`go_nolint`, `go_any_interface`, `go_ignored_error`, `go_unsafe_pointer`), and slices are measured per `.go` file and top-level declaration.
-  - Go `PublicApiGate` extracts format-agnostic AST signatures of uppercase-exported declarations (`func`, `method`, `struct`, `interface`, `type`, `const`, `var`) without evaluating cross-module type aliases or build-tag conditional compilation.
+  - Go `PublicApiGate` extracts format-agnostic AST signatures of uppercase-exported declarations (`func`, `method`, `struct`, `interface`, `type`, `const`, `var`) across files selected by static `//go:build` / `// +build` evaluation (`buildConstraints.ts`, excluding `ignore` by default) without evaluating cross-module type aliases.
+
+**JavaScript (Strictly `readonly_graph`):**
+- Only `dependency_graph` (`partial`, Tier 0 static) is supported for `.js`/`.mjs`/`.cjs` (`.jsx` and non-literal dynamic specifiers remain unsupported/unknown). All write, patch, symbol, slice, and verification operations fail closed with `CAPABILITY_UNSUPPORTED`.
 
 ---
 
 ## 3. Client Setup Safety Boundaries (`fasc setup`)
 
-- Only verified JSON client configurations (`claude` Desktop and `cursor`) are supported for automatic default path resolution; on platforms without a verified default path, `--config-path <path>` or manual configuration is required.
-- Files containing JSONC features (`//` comments, `/* */` comments, or trailing commas outside JSON strings) are **rejected fail-closed** (`JSONC_UNSUPPORTED`).
-- If `mcpServers["fasc"]` already exists with a different configuration, `setup` refuses to overwrite it (`EXISTING_ENTRY_CONFLICT`) unless `--overwrite-existing` is explicitly passed.
-- `--dry-run` performs zero filesystem writes, zero directory creation, and zero backup creation.
+- Verified client adapters cover JSON configs (`claude` Desktop and `cursor`) and TOML configs (`codex` via `$CODEX_HOME/config.toml` or `~/.codex/config.toml`, using strict `smol-toml` round-trip validation while preserving comments, unrelated sections, and CRLF line endings). On platforms without a verified default path, `--config-path <path>` or manual configuration is required.
+- JSON files containing JSONC features (`//` comments, `/* */` comments, or trailing commas outside JSON strings) are **rejected fail-closed** (`JSONC_UNSUPPORTED`).
+- If `mcpServers["fasc"]` (JSON) or `[mcp_servers.fasc]` (TOML) already exists with a different configuration, `setup` refuses to overwrite it (`EXISTING_ENTRY_CONFLICT`) unless `--overwrite-existing` is explicitly passed.
+- `--dry-run` performs zero filesystem writes, zero directory creation, and zero backup creation; actual writes create an atomic backup and automatically restore from backup if the write fails.
