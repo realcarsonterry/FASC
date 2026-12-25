@@ -1,4 +1,4 @@
-# `fasc` — Fixing Any Shit Code
+# `FASC` — Fixing Any Shit Code
 
 > **Transactional Git worktree & deterministic verification control plane for AI coding agents (TypeScript, Python, Go + read-only JS graph)**
 
