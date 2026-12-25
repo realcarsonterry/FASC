@@ -177,7 +177,7 @@ flowchart LR
 | `gate_public_api` | `supported` | `supported`（AST 签名局限写入 `limitations`） | `supported`（大写导出 AST 规范化签名） | `tier0_static` |
 | `gate_architecture_fitness` | `supported` | `supported` | `supported` | `tier0_static` |
 | `gate_project_tests` | `requires_toolchain` (`node`/`npm`) | `requires_toolchain` (`pytest`/`python` `unittest`) | `requires_toolchain` (`go test`) | `tier1_exec`（须显式授权） |
-| `gate_external_checks` | `requires_toolchain` (`oxlint`/`opengrep`/`depcruise`) | `requires_toolchain` (`ruff`/`opengrep`) | `requires_toolchain` (`golangci-lint`/`opengrep`) | `tier1_exec`（含可执行配置须显式授权） |
+| `gate_external_checks` | `requires_toolchain` (`oxlint`/`biome`/`eslint`/`opengrep`/`depcruise`) | `requires_toolchain` (`ruff`/`opengrep`) | `requires_toolchain` (`golangci-lint`/`opengrep`) | `tier1_exec`（含可执行配置须显式授权） |
 | `dead_code_analysis` | `requires_toolchain` (`knip`) | `unsupported` | `requires_toolchain` (`deadcode`) | `tier1_exec` |
 
 - **已落地模块与算法说明**：
@@ -342,6 +342,11 @@ flowchart LR
 - **共享组合入口契约与 `split_module`（14B）**：`src/adapters/contracts/compositeChangesetArgs.ts`（经 `adapters/contracts/public.ts` 导出）成为 CLI `fasc refactor composite --plan-file`（`adapters/cli/compositeCommand.ts`）与 MCP `apply_safe_refactor_step(operation: "compositeChangeset")`（`adapters/mcp/{schemas/refactorSchemas,tools/refactorTool}.ts`，保持 16 工具不变）的唯一组合变更与 `StructuralGoal` 契约真相源；同时打通 `fasc refactor extract --verify-complexity-drop` CLI 入口与 `structuralGraphGoalEvaluator.ts` 的图目标行为行数滞留防线（<25% 拦截）。
 - **保守式 `decouple_class` 无状态职责提取与守卫（14C）**：`extractClassGuards.ts` 与 `extractControlFlowGuards.ts` 对类方法提取实施 fail-closed 守卫——装饰类/方法/参数拒绝为 `UNSUPPORTED_DECORATOR`，重载方法拒绝为 `UNSUPPORTED_FUNCTION_OVERLOAD`，动态 `this[key]` / `Reflect.*` / `new Proxy(...)` / `new Function(...)` / 动态 `import()` / `Object.defineProperty` / `Object.setPrototypeOf` 拒绝为 `UNSAFE_DYNAMIC_USAGE`，`this.<field>` 与 `super` 保持 `UNSAFE_CONTROL_FLOW`；通过单 Worktree 组合 `extractFunction` + `moveSymbol` 并绑定 `StructuralGoal(intent: "decouple_class", metric: "max_complexity")` 保持调用方与 Public API 零破坏，同时强制行为测试锁定（`lock_behavior`）在独立前置事务中完成（混批即 `CHANGESET_CONFLICT`），纯类搬迁被 `STRUCTURAL_GOAL_UNMET` 拦截，破坏类公开签名被 `PublicApiGate` 拦截。7 个业务模块保持零新增跨模块依赖箭头。
 
+### 3.14 TypeScript ESLint 接入与外部检查 fail-closed 漂移防护（M34 任务 17 / 切片 34.1、34.2，D-16）
+
+- **工具选择、共存防双计与解析器解耦（34.1）**：`src/languages/typescript/verification/tsExternalLintCheck.ts` 统一 TS lint 工具选择并确定共存优先级 **`oxlint` > `biome` > `eslint`**（单次仅激活 1 个 linter，避免同一规则/发现双计），同时支持经 `TsExternalLintCheckOptions.preferredTool`（及 `composition/createLanguageAdapters.ts` `CreateLanguageRegistryOptions.typescript`）与语言无关契约 `ProbeExternalCheckInput` / `RunExternalCheckInput.preferredTool` 显式指定单一工具（零核心语言分支）。`tsEslintParser.ts` 仅解析 ESLint `--format json` 结构化输出并脱敏工作区外路径；`tsEslintConfigDetector.ts` 纯 FS 检测 flat（`eslint.config.{js,mjs,cjs,ts,mts,cts}`）与 legacy（`.eslintrc*` / `package.json#eslintConfig`）配置、插件/解析器/继承与级联祖先风险、SHA-256 配置指纹及受信根内 `node_modules/eslint/bin/eslint.js`；`tsEslintRunner.ts` 强制传 `--format json --no-cache --no-error-on-unmatched-pattern`（严禁 `--fix`、缓存写入、自动安装与联网，legacy 配置注入 `ESLINT_USE_FLAT_CONFIG=false`）。
+- **未授权 0 spawn 与 fail-closed 净新增门禁（34.2）**：可执行配置、插件风险或本地 `node_modules/eslint` 执行均须显式 `executable_config_execution` 授权（`isExecutableConfigAuthorized`；`project_test_execution` 绝不可替代）；`workflows/execute-safe-step/externalChecksCollector.ts` 向 `probe` 传递语言无关已授权工具集并在基线/候选 `runCheck` 锁定同一 `preferredTool`，未授权时探测与执行全程 0 spawn 并返回 `EXECUTABLE_CONFIG_AUTH_REQUIRED`。`modules/verification/domain/externalDiagnosticDiff.ts` 语言无关核验基线/候选的 `toolVersion` / `configPath` / `configFingerprint` / `truncated`，`externalChecksGate.ts` 对配置漂移、JSON 截断、解析异常或非 `0 | 1` 退出码一律 fail-closed 返回 `status: "inconclusive"`（`TOOLCHAIN_INCOMPARABLE` / `EXTERNAL_CHECK_FAILED`），绝不伪装为 0 问题放行，并将工具来源与局限透传至顶层 `limitations`。
+
 ---
 
 ## 4. 双门禁与排除说明
@@ -359,7 +364,7 @@ flowchart LR
 - 仅声明支持 TypeScript、Python 与 Go 三种控制平面语言（其他语言仅纳入 `StackInventory` 标为 `inventory_only`，写操作一律 fail-closed）。
 - Python 与 Go 原生 `moveSymbol`/`renameSymbol` 当前为 `unsupported`（统一通过 `apply_verified_patch` 闭环）。
 - 持久化分析快照缓存严格落入 OS 状态根目录 `<stateRoot>/cache/<repoHash>/`（绝不向目标仓库写入任何缓存文件），脏工作树自动旁路，写事务提交/回滚后立即失效，损坏或未知 schema 自动 fail-closed 删除重建；携带外部 SARIF 输入或开启 `includeDeadCode` 时严格隔离/旁路 MCP 读缓存，绝不返回脏读。
-- 外部检查器（`oxlint`/`biome`/`depcruise`/`ruff`/`tach`/`golangci-lint`/`opengrep`）与死代码探测器（`knip`/`deadcode`）严格执行只读无目标仓缓存污染策略；缺失工具诚实降级为 `TOOL_NOT_AVAILABLE` / `skipped` 并透传顶层 `limitations`；涉及加载目标仓可执行 `.js`/`.cjs`/`.mjs`/`.ts` 配置文件的工具未经显式 `ExecutionAuthorization` 0 spawn 拦截（`EXECUTABLE_CONFIG_AUTH_REQUIRED`）。
+- 外部检查器（`oxlint`/`biome`/`eslint`/`depcruise`/`ruff`/`tach`/`golangci-lint`/`opengrep`）与死代码探测器（`knip`/`deadcode`）严格执行只读无目标仓缓存污染策略；缺失工具诚实降级为 `TOOL_NOT_AVAILABLE` / `skipped` 并透传顶层 `limitations`；涉及加载目标仓可执行 `.js`/`.cjs`/`.mjs`/`.ts` 配置文件或插件的工具未经显式 `ExecutionAuthorization` 0 spawn 拦截（`EXECUTABLE_CONFIG_AUTH_REQUIRED`）；解析异常、输出截断、配置漂移或非预期错误退出一律 fail-closed 报 `inconclusive` 并透传顶层 `limitations`，绝不伪装成 0 问题。
 - 不声称子进程或 Git Worktree 构成操作系统级安全沙箱。
 - 不声称有限测试、静态 AST 签名或 Public API 对比可以数学证明“100% 零行为变化”。
 - 未经用户显式授权，绝不运行目标仓库测试套件、依赖安装、lifecycle scripts 或可执行外部工具配置，绝不自动 `git push` 或破坏性清理用户仓库。
