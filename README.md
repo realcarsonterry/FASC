@@ -52,9 +52,9 @@ AI coding agents write code fast, but they routinely fail in silent, expensive w
 ## 🎬 Live Demo & Catch-in-the-Act Examples
 
 <div align="center">
-  <img src="./docs/assets/fasc-demo.svg" alt="fasc live terminal demo catching false-green service tests and silent Public API breaks" width="100%" />
+  <img src="./docs/assets/fasc-demo.gif" alt="fasc live terminal demo catching false-green service tests and silent Public API breaks" width="100%" />
   <br />
-  <sub><em>Verbatim output captured from <code>node examples/01-false-green-service/demo.mjs</code> and <code>node examples/02-silent-api-break/demo.mjs</code>.</em></sub>
+  <sub><em>100% verbatim, unedited output recorded live from <code>node examples/01-false-green-service/demo.mjs</code> and <code>node examples/02-silent-api-break/demo.mjs</code>.</em></sub>
 </div>
 
 <br />

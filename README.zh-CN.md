@@ -52,9 +52,9 @@ AI 编程 Agent 写代码非常快，但常常在最隐蔽的地方悄悄翻车�
 ## 🎬 实跑 Demo 与“抓现行”示例
 
 <div align="center">
-  <img src="./docs/assets/fasc-demo.svg" alt="fasc 实跑终端演示：拦截旧服务假绿测试与静默 Public API 破坏" width="100%" />
+  <img src="./docs/assets/fasc-demo.gif" alt="fasc 实跑终端演示：拦截旧服务假绿测试与静默 Public API 破坏" width="100%" />
   <br />
-  <sub><em>以上为本仓真实运行 <code>node examples/01-false-green-service/demo.mjs</code> 与 <code>node examples/02-silent-api-break/demo.mjs</code> 的原样输出。</em></sub>
+  <sub><em>100% 逐字无删改的本机实跑输出录屏，来自 <code>node examples/01-false-green-service/demo.mjs</code> 与 <code>node examples/02-silent-api-break/demo.mjs</code>。</em></sub>
 </div>
 
 <br />
