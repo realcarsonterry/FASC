@@ -3,11 +3,16 @@ import type {
   UnknownApprovalRecord,
 } from "../../workflows/execute-safe-step/index.js";
 import {
+  refactorExtractCommandArgsSchema,
   refactorMoveCommandArgsSchema,
   refactorRenameCommandArgsSchema,
   unknownApprovalRecordSchema,
 } from "./schemas.js";
-import type { RefactorMoveCommandArgs, RefactorRenameCommandArgs } from "./schemas.js";
+import type {
+  RefactorExtractCommandArgs,
+  RefactorMoveCommandArgs,
+  RefactorRenameCommandArgs,
+} from "./schemas.js";
 import type { CliIo } from "./types.js";
 
 export interface RawSharedRefactorOptions {
@@ -47,6 +52,14 @@ export interface RawRefactorMoveOptions extends RawSharedRefactorOptions {
 
 export interface RawRefactorRenameOptions extends RawSharedRefactorOptions {
   readonly newName?: unknown;
+}
+
+export interface RawRefactorExtractOptions extends RawSharedRefactorOptions {
+  readonly name?: unknown;
+  readonly startLine?: unknown;
+  readonly endLine?: unknown;
+  readonly method?: unknown;
+  readonly verifyComplexityDrop?: unknown;
 }
 
 type DependencyStrategyInput = NonNullable<ExecuteSafeRefactorStepInput["dependencyStrategy"]>;
@@ -148,6 +161,27 @@ export function parseRenameArgs(
   const parsed = refactorRenameCommandArgsSchema.safeParse({
     ...buildSharedRawPayload(rawWorkspace, rawOptions),
     newName: rawOptions.newName,
+  });
+  if (!parsed.success) {
+    const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${issueMessage}\n`);
+    return null;
+  }
+  return parsed.data;
+}
+
+export function parseExtractArgs(
+  rawWorkspace: unknown,
+  rawOptions: RawRefactorExtractOptions,
+  io: CliIo,
+): RefactorExtractCommandArgs | null {
+  const parsed = refactorExtractCommandArgsSchema.safeParse({
+    ...buildSharedRawPayload(rawWorkspace, rawOptions),
+    name: rawOptions.name,
+    startLine: rawOptions.startLine,
+    endLine: rawOptions.endLine,
+    method: rawOptions.method,
+    verifyComplexityDrop: Boolean(rawOptions.verifyComplexityDrop),
   });
   if (!parsed.success) {
     const issueMessage = parsed.error.issues.map((issue) => issue.message).join("; ");

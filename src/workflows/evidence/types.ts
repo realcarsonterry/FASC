@@ -19,6 +19,7 @@ export type EvidenceEvictionPolicy = "fifo" | "lru";
 export type EvidenceOperationKind =
   | "moveSymbol"
   | "renameSymbol"
+  | "extractFunction"
   | "verifiedPatch"
   | "compositeChangeset"
   | "rollback";

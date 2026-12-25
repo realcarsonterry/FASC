@@ -1,6 +1,7 @@
 import type {
   NativeTransformProviderPort,
   ProjectUnitDescriptor,
+  TransformPlan,
 } from "../../languages/contracts/public.js";
 import type { PatchFileOperationInput } from "../../modules/patching/public.js";
 import { err, ok } from "../../shared/result.js";
@@ -151,6 +152,62 @@ export async function executeVerifiedPatchSubStep(params: {
   });
 }
 
+async function planNativeSubStep(
+  provider: NativeTransformProviderPort,
+  projectUnit: ProjectUnitDescriptor,
+  step: CompositeChangeStepInput,
+  worktreeRoot: string,
+): Promise<Result<TransformPlan, SafeRefactorFailureDetail>> {
+  const configPath = projectUnit.configFiles[0];
+  const configOpts = configPath !== undefined ? { tsconfigPath: configPath, projectConfigPath: configPath } : {};
+  const { transform } = step;
+
+  if (transform.kind === "moveSymbol") {
+    const res = await provider.planMoveSymbol({
+      workspaceRoot: worktreeRoot,
+      ...configOpts,
+      symbolId: transform.symbolId,
+      targetPath: transform.targetFile,
+      ...(transform.preserveReExport !== undefined ? { preserveReExport: transform.preserveReExport } : {}),
+      ...(transform.closure !== undefined ? { closure: transform.closure } : {}),
+      ...(transform.allowPlainClass !== undefined ? { allowPlainClass: transform.allowPlainClass } : {}),
+    });
+    return res.ok ? res : err({ code: res.error.code, message: res.error.message });
+  }
+
+  if (transform.kind === "renameSymbol") {
+    const res = await provider.planRenameSymbol({
+      workspaceRoot: worktreeRoot,
+      ...configOpts,
+      symbolId: transform.symbolId,
+      newName: transform.newName,
+      ...(transform.publicExportPolicy !== undefined ? { publicExportPolicy: transform.publicExportPolicy } : {}),
+    });
+    return res.ok ? res : err({ code: res.error.code, message: res.error.message });
+  }
+
+  if (transform.kind === "extractFunction") {
+    if (provider.planExtractFunction === undefined) {
+      return err({
+        code: "CAPABILITY_UNSUPPORTED",
+        message: `Language '${projectUnit.language}' does not support native 'extractFunction'.`,
+      });
+    }
+    const res = await provider.planExtractFunction({
+      workspaceRoot: worktreeRoot,
+      ...configOpts,
+      symbolId: transform.symbolId,
+      ...(transform.methodName !== undefined ? { methodName: transform.methodName } : {}),
+      newFunctionName: transform.newFunctionName,
+      startLine: transform.startLine,
+      endLine: transform.endLine,
+    });
+    return res.ok ? res : err({ code: res.error.code, message: res.error.message });
+  }
+
+  return err({ code: "CAPABILITY_UNSUPPORTED", message: "Unsupported transform kind." });
+}
+
 export async function executeNativeSubStep(params: {
   readonly provider: NativeTransformProviderPort | null;
   readonly projectUnit: ProjectUnitDescriptor;
@@ -166,32 +223,8 @@ export async function executeNativeSubStep(params: {
       message: `Language '${projectUnit.language}' does not support native '${step.transform.kind}'.`,
     });
   }
-  const configPath = projectUnit.configFiles[0];
-  const configOpts = configPath !== undefined ? { tsconfigPath: configPath, projectConfigPath: configPath } : {};
-  const planRes =
-    step.transform.kind === "moveSymbol"
-      ? await provider.planMoveSymbol({
-          workspaceRoot: worktreeRoot,
-          ...configOpts,
-          symbolId: step.transform.symbolId,
-          targetPath: step.transform.targetFile,
-          ...(step.transform.preserveReExport !== undefined ? { preserveReExport: step.transform.preserveReExport } : {}),
-          ...(step.transform.closure !== undefined ? { closure: step.transform.closure } : {}),
-          ...(step.transform.allowPlainClass !== undefined ? { allowPlainClass: step.transform.allowPlainClass } : {}),
-        })
-      : step.transform.kind === "renameSymbol"
-        ? await provider.planRenameSymbol({
-            workspaceRoot: worktreeRoot,
-            ...configOpts,
-            symbolId: step.transform.symbolId,
-            newName: step.transform.newName,
-            ...(step.transform.publicExportPolicy !== undefined
-              ? { publicExportPolicy: step.transform.publicExportPolicy }
-              : {}),
-          })
-        : null;
-  if (planRes === null) return err({ code: "CAPABILITY_UNSUPPORTED", message: "Unsupported transform kind." });
-  if (!planRes.ok) return err({ code: planRes.error.code, message: planRes.error.message });
+  const planRes = await planNativeSubStep(provider, projectUnit, step, worktreeRoot);
+  if (!planRes.ok) return planRes;
 
   const applied = await provider.applyTransformPlan({
     workspaceRoot: worktreeRoot,

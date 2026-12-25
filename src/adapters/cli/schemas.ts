@@ -206,6 +206,27 @@ export const refactorRenameCommandArgsSchema = sharedRefactorCommandArgsSchema
 
 export type RefactorRenameCommandArgs = z.infer<typeof refactorRenameCommandArgsSchema>;
 
+export const refactorExtractCommandArgsSchema = sharedRefactorCommandArgsSchema
+  .extend({
+    name: z.string().min(1, "Extracted function name (--name) must be a non-empty string."),
+    startLine: z.coerce.number().int("start-line must be an integer.").positive("start-line must be >= 1."),
+    endLine: z.coerce.number().int("end-line must be an integer.").positive("end-line must be >= 1."),
+    method: z.string().trim().min(1, "Method name (--method) must be non-empty when provided.").optional(),
+    verifyComplexityDrop: z.boolean().default(false),
+  })
+  .superRefine((data, ctx) => {
+    validateRefactorDependencyOptions(data, ctx);
+    if (data.endLine < data.startLine) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endLine"],
+        message: "--end-line must be >= --start-line.",
+      });
+    }
+  });
+
+export type RefactorExtractCommandArgs = z.infer<typeof refactorExtractCommandArgsSchema>;
+
 export const setupCommandArgsSchema = z
   .object({
     clients: z

@@ -64,6 +64,14 @@ export type SafeRefactorTransformRequest =
       readonly publicExportPolicy?: PublicExportRenamePolicy;
     }
   | {
+      readonly kind: "extractFunction";
+      readonly symbolId: string;
+      readonly methodName?: string;
+      readonly newFunctionName: string;
+      readonly startLine: number;
+      readonly endLine: number;
+    }
+  | {
       readonly kind: "verifiedPatch";
       readonly mode: PatchExecutionMode;
       readonly intent: PatchIntent;
@@ -84,6 +92,12 @@ export type UnknownApprovalScope =
       readonly symbolId: string;
       readonly sourceFile: WorkspacePath;
       readonly newName: string;
+    }
+  | {
+      readonly operation: "extractFunction";
+      readonly symbolId: string;
+      readonly sourceFile: WorkspacePath;
+      readonly newFunctionName: string;
     }
   | {
       readonly operation: "verifiedPatch";

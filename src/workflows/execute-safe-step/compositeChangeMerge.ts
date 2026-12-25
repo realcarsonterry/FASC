@@ -78,6 +78,15 @@ export function inspectStepFileFootprint(
       summary: `moveSymbol ${parsedSym.value.name} -> ${target.value}`,
     });
   }
+  if (transform.kind === "extractFunction") {
+    return ok({
+      readFiles: [...readSet].sort(compareWorkspacePaths),
+      writeFiles: [...writeSet].sort(compareWorkspacePaths),
+      deletedFiles: [],
+      estimatedChangedLines: Math.max(2, transform.endLine - transform.startLine + 4),
+      summary: `extractFunction ${transform.newFunctionName} from ${parsedSym.value.name} (${String(transform.startLine)}-${String(transform.endLine)})`,
+    });
+  }
   return ok({
     readFiles: [...readSet].sort(compareWorkspacePaths),
     writeFiles: [...writeSet].sort(compareWorkspacePaths),

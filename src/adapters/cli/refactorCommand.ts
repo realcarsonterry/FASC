@@ -11,10 +11,17 @@ import { registerPatchSubcommand } from "./patchCommand.js";
 import {
   buildCliDependencyStrategy,
   parseApprovals,
+  parseExtractArgs,
   parseMoveArgs,
   parseRenameArgs,
 } from "./refactorArgs.js";
-import type { RawRefactorMoveOptions, RawRefactorRenameOptions } from "./refactorArgs.js";
+import type {
+  RawRefactorExtractOptions,
+  RawRefactorMoveOptions,
+  RawRefactorRenameOptions,
+} from "./refactorArgs.js";
+import type { StructuralGoalRequest } from "../../modules/verification/public.js";
+import { parseSymbolId } from "../../shared/symbolId.js";
 import { formatSafeRefactorOutcomeText } from "./refactorFormatter.js";
 import {
   attachCliTestExecutionOptions,
@@ -69,8 +76,9 @@ function buildSafeRefactorStepInput(params: {
   readonly approvals: readonly import("../../workflows/execute-safe-step/index.js").UnknownApprovalRecord[];
   readonly scopeArgs: import("../contracts/public.js").PublicApiScopeArgs;
   readonly testExecOpts: import("./testExecutionOptions.js").ParsedCliTestExecutionOptions;
+  readonly structuralGoal?: StructuralGoalRequest | undefined;
 }): ExecuteSafeRefactorStepInput {
-  const { commonArgs, transform, approvals, scopeArgs, testExecOpts } = params;
+  const { commonArgs, transform, approvals, scopeArgs, testExecOpts, structuralGoal } = params;
   const dependencyStrategy = buildCliDependencyStrategy(commonArgs);
   const executionAuthorization = buildExecutionAuthorizationFromFlags({
     allowProjectTests: commonArgs.allowExec,
@@ -99,6 +107,7 @@ function buildSafeRefactorStepInput(params: {
       ? { typecheckEngine: commonArgs.typecheckEngine }
       : {}),
     ...toWorkflowTestExecutionFields(testExecOpts),
+    ...(structuralGoal !== undefined ? { structuralGoal } : {}),
     ...(executionAuthorization !== undefined ? { executionAuthorization } : {}),
   };
 }
@@ -109,6 +118,7 @@ async function runSafeRefactorStep(
   commonArgs: CommonParsedRefactorArgs,
   rawTestExec: RawCliTestExecutionOptions,
   transform: SafeRefactorTransformRequest,
+  structuralGoal?: StructuralGoalRequest,
 ): Promise<number> {
   const approvals = parseApprovals(commonArgs.approveUnknown, io);
   if (approvals === null) return EXIT_USAGE_ERROR;
@@ -133,6 +143,7 @@ async function runSafeRefactorStep(
     approvals,
     scopeArgs: scopeArgs.value,
     testExecOpts,
+    structuralGoal,
   });
   const outcome = await app.executeSafeRefactorStep(input);
   io.writeStdout(commonArgs.json ? formatJson(outcome) : formatSafeRefactorOutcomeText(outcome));
@@ -181,6 +192,46 @@ async function handleRefactorRename(
     symbolId: args.symbol,
     newName: args.newName,
   });
+}
+
+async function handleRefactorExtract(
+  app: CliApplication,
+  io: CliIo,
+  rawWorkspace: string,
+  rawOptions: RawRefactorExtractOptions,
+): Promise<number> {
+  const args = parseExtractArgs(rawWorkspace, rawOptions, io);
+  if (args === null) {
+    return EXIT_USAGE_ERROR;
+  }
+  let structuralGoal: StructuralGoalRequest | undefined;
+  if (args.verifyComplexityDrop) {
+    const parsedSym = parseSymbolId(args.symbol);
+    if (!parsedSym.ok) {
+      io.writeStderr(`Error [INVALID_ARGUMENTS]: ${parsedSym.error.message}\n`);
+      return EXIT_USAGE_ERROR;
+    }
+    structuralGoal = {
+      intent: "extract_function",
+      target: parsedSym.value.raw,
+      metric: "max_complexity",
+    };
+  }
+  return runSafeRefactorStep(
+    app,
+    io,
+    args,
+    rawOptions,
+    {
+      kind: "extractFunction",
+      symbolId: args.symbol,
+      ...(args.method !== undefined ? { methodName: args.method } : {}),
+      newFunctionName: args.name,
+      startLine: args.startLine,
+      endLine: args.endLine,
+    },
+    structuralGoal,
+  );
 }
 
 function attachSharedRefactorOptions(command: Command): Command {
@@ -275,6 +326,22 @@ export function registerRefactorCommand(
       .requiredOption("--new-name <newName>", "New TypeScript identifier for the symbol"),
   ).action(async (workspace: string, options: RawRefactorRenameOptions) => {
     setExitCode(await handleRefactorRename(app, io, workspace, options));
+  });
+
+  attachSharedRefactorOptions(
+    refactor
+      .command("extract")
+      .description("Safely extract a contiguous TypeScript statement range into a helper function in the same file.")
+      .requiredOption("--name <newFunctionName>", "Name of the extracted helper function")
+      .requiredOption("--start-line <n>", "1-based inclusive starting line of the statement slice")
+      .requiredOption("--end-line <n>", "1-based inclusive ending line of the statement slice")
+      .option("--method <methodName>", "Target method name when --symbol refers to a class declaration")
+      .option(
+        "--verify-complexity-drop",
+        "Enforce StructuralGoal(intent='extract_function', metric='max_complexity') strict complexity reduction",
+      ),
+  ).action(async (workspace: string, options: RawRefactorExtractOptions) => {
+    setExitCode(await handleRefactorExtract(app, io, workspace, options));
   });
 
   registerPatchSubcommand(refactor, app, io, setExitCode);

@@ -41,6 +41,14 @@ export type CompositeSubStepTransform =
       readonly symbolId: string;
       readonly newName: string;
       readonly publicExportPolicy?: PublicExportRenamePolicy;
+    }
+  | {
+      readonly kind: "extractFunction";
+      readonly symbolId: string;
+      readonly methodName?: string;
+      readonly newFunctionName: string;
+      readonly startLine: number;
+      readonly endLine: number;
     };
 
 export interface CompositeChangeStepInput {
