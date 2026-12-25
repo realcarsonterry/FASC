@@ -8,7 +8,9 @@ import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type {
   AppliedFileSummary,
   ApplyTransformPlanInput,
+  ExtractFunctionTransformPlan,
   MoveSymbolTransformPlan,
+  PlanExtractFunctionInput,
   PlanMoveSymbolInput,
   PlanRenameSymbolInput,
   RefactoringError,
@@ -16,6 +18,7 @@ import type {
   TransformPlan,
   TransformReceipt,
 } from "../../contracts/public.js";
+import { buildExtractFunctionPlan, computeExtractFunctionRewriteInMemory } from "./extractPlanner.js";
 import { computeRewrittenFilesInMemory } from "./importRewriter.js";
 import type { RewrittenFileOutput } from "./importRewriter.js";
 import { buildMoveSymbolPlan } from "./movePlanner.js";
@@ -32,6 +35,28 @@ import { computeRenameRewritesInMemory } from "./renameApplier.js";
 import { buildRenameSymbolPlan } from "./renamePlanner.js";
 import { checkRenameSymbolSupport } from "./renameSupportChecker.js";
 import { checkMoveSymbolSupport } from "./supportChecker.js";
+
+function computePlanRewrites(
+  managedProject: import("../runtime/managedTsProject.js").ManagedTsProject,
+  plan: TransformPlan,
+): Result<readonly RewrittenFileOutput[], RefactoringError> {
+  if (plan.operation === "moveSymbol") {
+    const candidateResult = checkMoveSymbolSupport({
+      managedProject,
+      symbolId: plan.symbolId,
+      targetPath: plan.targetFile,
+      expectedSourceFingerprint: plan.sourceFingerprint,
+      ...(plan.closure !== undefined ? { closure: plan.closure } : {}),
+      ...(plan.allowPlainClass !== undefined ? { allowPlainClass: plan.allowPlainClass } : {}),
+    });
+    if (!candidateResult.ok) return candidateResult;
+    return computeRewrittenFilesInMemory({ managedProject, candidate: candidateResult.value, plan });
+  }
+  if (plan.operation === "extractFunction") {
+    return computeExtractFunctionRewriteInMemory({ managedProject, plan });
+  }
+  return computeRenameRewritesInMemory({ managedProject, plan });
+}
 
 function computeAllRewritesInMemory(
   boundary: WorkspaceBoundary,
@@ -69,39 +94,9 @@ function computeAllRewritesInMemory(
         sf !== null ? Buffer.byteLength(sf.getFullText(), "utf8") : 0,
       );
     }
-
-    if (plan.operation === "moveSymbol") {
-      const candidateResult = checkMoveSymbolSupport({
-        managedProject,
-        symbolId: plan.symbolId,
-        targetPath: plan.targetFile,
-        expectedSourceFingerprint: plan.sourceFingerprint,
-        ...(plan.closure !== undefined ? { closure: plan.closure } : {}),
-        ...(plan.allowPlainClass !== undefined ? { allowPlainClass: plan.allowPlainClass } : {}),
-      });
-      if (!candidateResult.ok) {
-        return candidateResult;
-      }
-      const rewrittenFiles = computeRewrittenFilesInMemory({
-        managedProject,
-        candidate: candidateResult.value,
-        plan,
-      });
-      if (!rewrittenFiles.ok) {
-        return rewrittenFiles;
-      }
-      return ok({ rewrittenFiles: rewrittenFiles.value, beforeBytesByFile, totalWorkspaceFilesBefore });
-    }
-
-    const renameRewrites = computeRenameRewritesInMemory({ managedProject, plan });
-    if (!renameRewrites.ok) {
-      return renameRewrites;
-    }
-    return ok({
-      rewrittenFiles: renameRewrites.value,
-      beforeBytesByFile,
-      totalWorkspaceFilesBefore,
-    });
+    const rewrittenFiles = computePlanRewrites(managedProject, plan);
+    if (!rewrittenFiles.ok) return rewrittenFiles;
+    return ok({ rewrittenFiles: rewrittenFiles.value, beforeBytesByFile, totalWorkspaceFilesBefore });
   } finally {
     managedProject.dispose();
   }
@@ -177,6 +172,30 @@ export function planRenameSymbol(
   );
 }
 
+export function planExtractFunction(
+  input: PlanExtractFunctionInput,
+): Result<ExtractFunctionTransformPlan, RefactoringError> {
+  return withManagedRefactoringProject(
+    {
+      workspaceRoot: input.workspaceRoot,
+      symbolId: input.symbolId,
+      ...(input.tsconfigPath !== undefined ? { tsconfigPath: input.tsconfigPath } : {}),
+    },
+    (managedProject) =>
+      buildExtractFunctionPlan({
+        managedProject,
+        symbolId: input.symbolId,
+        ...(input.methodName !== undefined ? { methodName: input.methodName } : {}),
+        newFunctionName: input.newFunctionName,
+        startLine: input.startLine,
+        endLine: input.endLine,
+        ...(input.expectedSourceFingerprint !== undefined
+          ? { expectedSourceFingerprint: input.expectedSourceFingerprint }
+          : {}),
+      }),
+  );
+}
+
 function buildTransformReceipt(
   plan: TransformPlan,
   readBackFiles: readonly RewrittenFileOutput[],
@@ -210,6 +229,25 @@ function buildTransformReceipt(
       sourceFile: plan.sourceFile,
       targetFile: plan.targetFile,
       preserveReExport: plan.preserveReExport,
+      appliedFiles,
+      untouchedFilesCount,
+      syntaxVerified: true,
+    };
+  }
+
+  if (plan.operation === "extractFunction") {
+    return {
+      schemaVersion: "1.0",
+      operation: "extractFunction",
+      planFingerprint: plan.planFingerprint,
+      symbolId: plan.symbolId,
+      extractedSymbolId: plan.extractedSymbolId,
+      newFunctionName: plan.newFunctionName,
+      sourceFile: plan.sourceFile,
+      startLine: plan.startLine,
+      endLine: plan.endLine,
+      parameterCount: plan.parameters.length,
+      returnKind: plan.returnSpec.kind,
       appliedFiles,
       untouchedFilesCount,
       syntaxVerified: true,

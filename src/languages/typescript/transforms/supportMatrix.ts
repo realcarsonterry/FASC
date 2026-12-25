@@ -1,6 +1,7 @@
 import type { SymbolKind } from "../../../shared/symbolId.js";
 import { SUPPORTED_MOVE_SYMBOL_KINDS } from "../../contracts/public.js";
 import type {
+  ExtractFunctionPlanPayload,
   MovableSymbolKind,
   MoveSymbolPlanPayload,
   RefactoringErrorCode,
@@ -265,9 +266,34 @@ function serializeRenamePlanPayload(payload: RenameSymbolPlanPayload): string {
   });
 }
 
+function serializeExtractPlanPayload(payload: ExtractFunctionPlanPayload): string {
+  return JSON.stringify({
+    schemaVersion: payload.schemaVersion,
+    operation: payload.operation,
+    tsconfigPath: payload.tsconfigPath,
+    symbolId: payload.symbolId,
+    containerName: payload.containerName,
+    ...(payload.methodName !== undefined ? { methodName: payload.methodName } : {}),
+    newFunctionName: payload.newFunctionName,
+    extractedSymbolId: payload.extractedSymbolId,
+    sourceFile: payload.sourceFile,
+    sourceFingerprint: payload.sourceFingerprint,
+    startLine: payload.startLine,
+    endLine: payload.endLine,
+    statementCount: payload.statementCount,
+    parameters: payload.parameters,
+    returnSpec: payload.returnSpec,
+    expectedFileFingerprints: sortFingerprintEntries(payload.expectedFileFingerprints),
+    fileChanges: payload.fileChanges,
+  });
+}
+
 export function serializeTransformPlanPayload(payload: TransformPlanPayload): string {
   if (payload.operation === "moveSymbol") {
     return serializeMovePlanPayload(payload);
+  }
+  if (payload.operation === "extractFunction") {
+    return serializeExtractPlanPayload(payload);
   }
   return serializeRenamePlanPayload(payload);
 }

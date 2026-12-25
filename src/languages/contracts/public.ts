@@ -98,6 +98,15 @@ export type {
   SyntaxCheckResult,
 } from "./rawAnalysisFacts.js";
 
+export type {
+  ExtractFunctionParameterSpec,
+  ExtractFunctionPlanPayload,
+  ExtractFunctionReturnSpec,
+  ExtractFunctionTransformPlan,
+  ExtractFunctionTransformReceipt,
+  PlanExtractFunctionInput,
+} from "./extractTransformTypes.js";
+
 export {
   SUPPORTED_MOVE_SYMBOL_KINDS,
   SUPPORTED_RENAME_SYMBOL_KINDS,

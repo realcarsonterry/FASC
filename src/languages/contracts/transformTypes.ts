@@ -2,6 +2,24 @@ import type { Result } from "../../shared/result.js";
 import type { SymbolId } from "../../shared/symbolId.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { ApiScopeRequest } from "./apiScopeTypes.js";
+import type {
+  ExtractFunctionPlanPayload,
+  ExtractFunctionTransformPlan,
+  ExtractFunctionTransformReceipt,
+} from "./extractTransformTypes.js";
+import type {
+  AppliedFileSummary,
+  PlannedFileAction,
+  PlannedFileChange,
+  PlannedFileRole,
+} from "./transformCommonTypes.js";
+
+export type {
+  AppliedFileSummary,
+  PlannedFileAction,
+  PlannedFileChange,
+  PlannedFileRole,
+};
 
 export const SUPPORTED_MOVE_SYMBOL_KINDS = [
   "function",
@@ -71,7 +89,10 @@ export type RefactoringErrorCode =
   | "COMMENT_OWNERSHIP_UNCLEAR"
   | "SHARED_PRIVATE_DEPENDENCY"
   | "CLOSURE_LIMIT_EXCEEDED"
-  | "CIRCULAR_INITIALIZATION_BLOCKED";
+  | "CIRCULAR_INITIALIZATION_BLOCKED"
+  | "UNSAFE_CONTROL_FLOW"
+  | "INVALID_EXTRACT_RANGE"
+  | "EXTRACT_TYPE_INFERENCE_FAILED";
 
 export interface RefactoringSourcePosition {
   readonly line: number;
@@ -130,17 +151,6 @@ export interface PlanRenameSymbolInput {
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
   readonly publicApiScope?: ApiScopeRequest;
-}
-
-export type PlannedFileAction = "create" | "modify";
-
-export type PlannedFileRole = "source" | "target" | "consumer";
-
-export interface PlannedFileChange {
-  readonly file: WorkspacePath;
-  readonly action: PlannedFileAction;
-  readonly role: PlannedFileRole;
-  readonly expectedBeforeFingerprint: string | null;
 }
 
 export type PlannedImportUpdateKind =
@@ -242,9 +252,15 @@ export interface RenameSymbolTransformPlan extends RenameSymbolPlanPayload {
   readonly planFingerprint: string;
 }
 
-export type TransformPlanPayload = MoveSymbolPlanPayload | RenameSymbolPlanPayload;
+export type TransformPlanPayload =
+  | MoveSymbolPlanPayload
+  | RenameSymbolPlanPayload
+  | ExtractFunctionPlanPayload;
 
-export type TransformPlan = MoveSymbolTransformPlan | RenameSymbolTransformPlan;
+export type TransformPlan =
+  | MoveSymbolTransformPlan
+  | RenameSymbolTransformPlan
+  | ExtractFunctionTransformPlan;
 
 export interface RefactoringFileWriteError {
   readonly code: string;
@@ -263,15 +279,6 @@ export interface ApplyTransformPlanInput {
   readonly plan: TransformPlan;
   readonly fileWriter?: RefactoringFileWriter;
   readonly readonlyDependencyLookupRoots?: readonly string[];
-}
-
-export interface AppliedFileSummary {
-  readonly path: WorkspacePath;
-  readonly action: PlannedFileAction;
-  readonly role: PlannedFileRole;
-  readonly beforeFingerprint: string | null;
-  readonly afterFingerprint: string;
-  readonly byteDelta: number;
 }
 
 export interface MoveSymbolTransformReceipt {
@@ -303,4 +310,7 @@ export interface RenameSymbolTransformReceipt {
   readonly syntaxVerified: true;
 }
 
-export type TransformReceipt = MoveSymbolTransformReceipt | RenameSymbolTransformReceipt;
+export type TransformReceipt =
+  | MoveSymbolTransformReceipt
+  | RenameSymbolTransformReceipt
+  | ExtractFunctionTransformReceipt;

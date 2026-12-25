@@ -23,6 +23,10 @@ import type {
   SyntaxCheckResult,
 } from "./rawAnalysisFacts.js";
 import type {
+  ExtractFunctionTransformPlan,
+  PlanExtractFunctionInput,
+} from "./extractTransformTypes.js";
+import type {
   ApplyTransformPlanInput,
   MoveSymbolTransformPlan,
   PlanMoveSymbolInput,
@@ -267,6 +271,9 @@ export interface NativeTransformProviderPort {
   planRenameSymbol(
     input: PlanRenameSymbolInput,
   ): Promise<Result<RenameSymbolTransformPlan, RefactoringError>>;
+  planExtractFunction?(
+    input: PlanExtractFunctionInput,
+  ): Promise<Result<ExtractFunctionTransformPlan, RefactoringError>>;
   applyTransformPlan(
     input: ApplyTransformPlanInput,
   ): Promise<Result<TransformReceipt, RefactoringError>>;

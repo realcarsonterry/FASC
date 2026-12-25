@@ -1,7 +1,9 @@
 import type {
   ApplyTransformPlanInput,
+  ExtractFunctionTransformPlan,
   MoveSymbolTransformPlan,
   NativeTransformProviderPort,
+  PlanExtractFunctionInput,
   PlanMoveSymbolInput,
   PlanRenameSymbolInput,
   RefactoringError,
@@ -11,7 +13,12 @@ import type {
 import type { Result } from "../../../shared/result.js";
 import { createLanguageId } from "../../../shared/languageId.js";
 import type { LanguageId } from "../../../shared/languageId.js";
-import { applyTransformPlan, planMoveSymbol, planRenameSymbol } from "./planApplier.js";
+import {
+  applyTransformPlan,
+  planExtractFunction,
+  planMoveSymbol,
+  planRenameSymbol,
+} from "./planApplier.js";
 
 function resolveTsLanguageId(): LanguageId {
   const parsed = createLanguageId("typescript");
@@ -36,6 +43,11 @@ export function createTypeScriptNativeTransformProvider(): NativeTransformProvid
       input: PlanRenameSymbolInput,
     ): Promise<Result<RenameSymbolTransformPlan, RefactoringError>> {
       return Promise.resolve(planRenameSymbol(input));
+    },
+    async planExtractFunction(
+      input: PlanExtractFunctionInput,
+    ): Promise<Result<ExtractFunctionTransformPlan, RefactoringError>> {
+      return Promise.resolve(planExtractFunction(input));
     },
     async applyTransformPlan(
       input: ApplyTransformPlanInput,
