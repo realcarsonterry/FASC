@@ -9,5 +9,5 @@
     "sourceMap": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "tests", "fixtures", "scripts"]
+  "exclude": ["node_modules", "dist", "tests", "fixtures", "examples", "scripts"]
 }

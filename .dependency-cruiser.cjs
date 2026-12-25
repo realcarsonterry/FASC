@@ -469,7 +469,7 @@ module.exports = {
     // Exclude tests/ because test suites verify behavior and architecture guards rather than
     // belonging to the production module graph.
     exclude: {
-      path: "^(fixtures|tests|dist)/",
+      path: "^(fixtures|examples|tests|dist)/",
     },
     tsPreCompilationDeps: true,
     tsConfig: {

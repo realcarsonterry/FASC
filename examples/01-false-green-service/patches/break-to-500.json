@@ -1,0 +1,17 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "edit_hunks",
+      "path": "src/index.ts",
+      "expectedBeforeFingerprint": "9a1d27dd07fbc117ef6c8c0d5f253f002b001d560e4415f219ce3c3c95cf0402",
+      "hunks": [
+        {
+          "oldText": "  return 200;",
+          "newText": "  return 500;"
+        }
+      ]
+    }
+  ]
+}

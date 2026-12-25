@@ -9,7 +9,7 @@ export default defineConfig({
     globalSetup: ["tests/globalSetup.ts"],
     testTimeout: 30_000,
     include: ["tests/**/*.test.ts"],
-    exclude: ["fixtures/**", "dist/**", "node_modules/**"],
+    exclude: ["fixtures/**", "examples/**", "dist/**", "node_modules/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],

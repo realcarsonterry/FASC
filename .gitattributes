@@ -2,3 +2,4 @@
 # Pin them to LF so the recorded baseline in tests/regression/baseline/ is byte-reproducible
 # on every platform, independent of core.autocrlf.
 fixtures/regression/** text eol=lf
+examples/** text eol=lf

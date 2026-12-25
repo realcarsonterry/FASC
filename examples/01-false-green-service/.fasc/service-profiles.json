@@ -1,0 +1,15 @@
+{
+  "profiles": {
+    "api": {
+      "start": {
+        "command": "node",
+        "args": ["scripts/server.mjs"]
+      },
+      "readyProbe": {
+        "path": "/__fasc_ready",
+        "timeoutMs": 8000,
+        "pollIntervalMs": 30
+      }
+    }
+  }
+}

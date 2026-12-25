@@ -1,0 +1,21 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "edit_hunks",
+      "path": "src/godFile.ts",
+      "expectedBeforeFingerprint": "313cc9a0b4122ee14ffad8529931c17c093a7c04181a970d45ac0e9ef1eebc9b",
+      "hunks": [
+        {
+          "oldText": "  const multiplier = 2;",
+          "newText": "  const multiplier = 3;"
+        },
+        {
+          "oldText": "  const offset = 10;",
+          "newText": "  const offset = 20;"
+        }
+      ]
+    }
+  ]
+}

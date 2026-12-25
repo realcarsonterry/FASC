@@ -1,0 +1,17 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "edit_hunks",
+      "path": "src/index.ts",
+      "expectedBeforeFingerprint": "c258c9c5cd194bf5160a4ce8f577a426085e3e3bb4b8f541af51aa4d27efaa16",
+      "hunks": [
+        {
+          "oldText": "export * from \"./billing.js\";",
+          "newText": "export type * from \"./billing.js\";"
+        }
+      ]
+    }
+  ]
+}

@@ -2,9 +2,9 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    // Exclude build artifacts, dependencies, and fixtures/ (which intentionally
-    // contains explicit `any`, cycles, and messy patterns for test verification).
-    ignores: ["dist/**", "node_modules/**", "fixtures/**"],
+    // Exclude build artifacts, dependencies, fixtures/, and examples/ (which intentionally
+    // contain messy/large/breaking patterns for tests and runnable product demos).
+    ignores: ["dist/**", "node_modules/**", "fixtures/**", "examples/**"],
   },
   ...tseslint.configs.recommended.map((config) => ({
     ...config,

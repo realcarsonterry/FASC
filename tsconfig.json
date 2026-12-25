@@ -17,5 +17,5 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "dist", "fixtures", "scripts"]
+  "exclude": ["node_modules", "dist", "fixtures", "examples", "scripts"]
 }

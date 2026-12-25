@@ -1,0 +1,17 @@
+{
+  "mode": "refactor",
+  "intent": "general_refactor",
+  "operations": [
+    {
+      "kind": "edit_hunks",
+      "path": "src/billing.ts",
+      "expectedBeforeFingerprint": "34a333527d318a84f23d9ec5ed7eef9b75d71cd4e531d794dff62339661e6a52",
+      "hunks": [
+        {
+          "oldText": "  public apiToken = \"live_token\";",
+          "newText": "  private apiToken = \"live_token\";"
+        }
+      ]
+    }
+  ]
+}
