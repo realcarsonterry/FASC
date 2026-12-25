@@ -232,11 +232,13 @@ export function buildExternalChecksGatePlan(params: {
   readonly authorization?: ExecutionAuthorization;
 }): GateExplanationItem {
   const necessity = necessityForRule(params.policy.gates.external_checks);
-  const authGranted = isExecutableConfigAuthorized(params.authorization, "depcruise");
+  const authGranted =
+    isExecutableConfigAuthorized(params.authorization, "depcruise") &&
+    isExecutableConfigAuthorized(params.authorization, "eslint");
   const authGaps = authGranted
     ? []
     : [
-        "Tools loading executable repository configs (e.g. .dependency-cruiser.cjs) require scope 'executable_config_execution'.",
+        "Tools loading executable repository configs (e.g. eslint.config.*, .eslintrc.*, .dependency-cruiser.cjs) require scope 'executable_config_execution'.",
       ];
   return {
     gateId: "external_checks",

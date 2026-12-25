@@ -19,13 +19,21 @@ import type {
   ProbeExternalCheckInput,
   RunExternalCheckInput,
 } from "../../contracts/public.js";
+import { detectEslintConfig } from "./tsEslintConfigDetector.js";
+import { probeEslintProvider, runEslintCheck } from "./tsEslintRunner.js";
 import { parseTsLintJsonOutput, summarizeExternalItems } from "./tsExternalCheckParsers.js";
 
 export type TsExternalProcessRunner = CliProcessRunner;
 
+export const TS_LINT_TOOL_IDS = ["oxlint", "biome", "eslint"] as const;
+export type TsLintToolId = (typeof TS_LINT_TOOL_IDS)[number];
+export type TsLintToolSelection = "auto" | TsLintToolId;
+
 export interface TsExternalLintCheckOptions {
   readonly processRunner?: TsExternalProcessRunner;
   readonly platform?: NodeJS.Platform;
+  readonly nodeExecutable?: string;
+  readonly preferredTool?: TsLintToolSelection;
 }
 
 const TS_LANG = (() => {
@@ -36,19 +44,31 @@ const TS_LANG = (() => {
 
 const TS_JS_EXT_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
-interface ProbedTsLinter {
+interface ProbedStaticTsLinter {
   readonly kind: "oxlint" | "biome";
   readonly command: string;
   readonly version: string | null;
 }
 
-async function probeLinter(
+function isTsLintToolId(value: string | undefined): value is TsLintToolId {
+  return value === "oxlint" || value === "biome" || value === "eslint";
+}
+
+function resolveToolSelection(
+  optionsPreferred: TsLintToolSelection,
+  inputPreferred: string | undefined,
+): TsLintToolSelection {
+  if (isTsLintToolId(inputPreferred)) return inputPreferred;
+  return optionsPreferred;
+}
+
+async function probeStaticLinter(
   runner: TsExternalProcessRunner,
   tool: "oxlint" | "biome",
   cwd: string,
   roots: readonly string[],
   platform: NodeJS.Platform,
-): Promise<ProbedTsLinter | null> {
+): Promise<ProbedStaticTsLinter | null> {
   const names = platform === "win32" ? [`${tool}.exe`, tool] : [tool];
   const candidates: string[] = [];
   for (const root of roots) {
@@ -66,35 +86,13 @@ async function probeLinter(
   return null;
 }
 
-async function detectTsLinter(
+async function executeStaticLinter(
   runner: TsExternalProcessRunner,
-  platform: NodeJS.Platform,
-  workspaceRootAbs: string,
+  tool: ProbedStaticTsLinter,
   effectiveRoot: string,
-  readonlyLookupRoots?: readonly string[],
-): Promise<ProbedTsLinter | null> {
-  const roots = [effectiveRoot, workspaceRootAbs, ...(readonlyLookupRoots ?? [])];
-  return (
-    (await probeLinter(runner, "oxlint", effectiveRoot, roots, platform)) ??
-    (await probeLinter(runner, "biome", effectiveRoot, roots, platform))
-  );
-}
-
-async function executeTsLintCheck(
-  runner: TsExternalProcessRunner,
-  platform: NodeJS.Platform,
   input: RunExternalCheckInput,
+  startedAt: number,
 ): Promise<Result<ExternalDiagnosticRunResult, LanguagePortError>> {
-  const startedAt = Date.now();
-  const effectiveRoot = resolveEffectiveSubprojectRoot(
-    input.workspaceRootAbs,
-    input.projectRootAbs,
-    input.projectUnit.rootPath,
-  );
-  const tool = await detectTsLinter(runner, platform, input.workspaceRootAbs, effectiveRoot, input.readonlyLookupRoots);
-  if (tool === null) {
-    return err({ code: "TOOLCHAIN_UNAVAILABLE", languageId: TS_LANG, message: "Neither oxlint nor biome is available." });
-  }
   const targets = selectRelativeTargetFiles({
     ...(input.targetFiles !== undefined ? { targetFiles: input.targetFiles } : {}),
     workspaceRootAbs: input.workspaceRootAbs,
@@ -147,41 +145,148 @@ async function executeTsLintCheck(
   });
 }
 
+function toStaticProbeResult(tool: "oxlint" | "biome", probed: ProbedStaticTsLinter | null): ExternalCheckProbeResult {
+  return probed === null
+    ? {
+        toolId: tool,
+        available: false,
+        version: null,
+        trustLevel: "static_binary_data_config",
+        requiresExecutableConfigAuth: false,
+        detail: `${tool} is not available in project node_modules or PATH.`,
+      }
+    : {
+        toolId: probed.kind,
+        available: true,
+        version: probed.version,
+        trustLevel: "static_binary_data_config",
+        requiresExecutableConfigAuth: false,
+        detail: `${probed.kind} (${probed.version ?? "unknown"}) is available.`,
+      };
+}
+
+async function probeTsExternalLinter(params: {
+  readonly runner: TsExternalProcessRunner;
+  readonly platform: NodeJS.Platform;
+  readonly nodeExecutable: string;
+  readonly preferredTool: TsLintToolSelection;
+  readonly input: ProbeExternalCheckInput;
+}): Promise<ExternalCheckProbeResult> {
+  const effectiveRoot = resolveEffectiveSubprojectRoot(
+    params.input.workspaceRootAbs,
+    params.input.projectRootAbs,
+    params.input.projectUnit.rootPath,
+  );
+  const selection = resolveToolSelection(params.preferredTool, params.input.preferredTool);
+  const roots = [effectiveRoot, params.input.workspaceRootAbs, ...(params.input.readonlyLookupRoots ?? [])];
+
+  if (selection === "oxlint" || selection === "biome") {
+    const probed = await probeStaticLinter(params.runner, selection, effectiveRoot, roots, params.platform);
+    return toStaticProbeResult(selection, probed);
+  }
+  if (selection === "eslint") {
+    return probeEslintProvider({
+      runner: params.runner,
+      nodeExecutable: params.nodeExecutable,
+      effectiveRoot,
+      input: params.input,
+    });
+  }
+
+  // Deterministic coexistence priority: oxlint > biome > eslint (single active linter, zero double-counting).
+  const staticLinter =
+    (await probeStaticLinter(params.runner, "oxlint", effectiveRoot, roots, params.platform)) ??
+    (await probeStaticLinter(params.runner, "biome", effectiveRoot, roots, params.platform));
+  if (staticLinter !== null) {
+    return toStaticProbeResult(staticLinter.kind, staticLinter);
+  }
+  const eslintProbe = await probeEslintProvider({
+    runner: params.runner,
+    nodeExecutable: params.nodeExecutable,
+    effectiveRoot,
+    input: params.input,
+  });
+  if (eslintProbe.available || eslintProbe.detectedConfigPath !== undefined) {
+    return eslintProbe;
+  }
+  return {
+    toolId: "ts_lint",
+    available: false,
+    version: null,
+    trustLevel: "static_binary_data_config",
+    requiresExecutableConfigAuth: false,
+    detail: "Neither oxlint, biome, nor eslint (with configuration) is available in project node_modules or PATH.",
+  };
+}
+
+async function executeTsLintCheck(params: {
+  readonly runner: TsExternalProcessRunner;
+  readonly platform: NodeJS.Platform;
+  readonly nodeExecutable: string;
+  readonly preferredTool: TsLintToolSelection;
+  readonly input: RunExternalCheckInput;
+}): Promise<Result<ExternalDiagnosticRunResult, LanguagePortError>> {
+  const startedAt = Date.now();
+  const effectiveRoot = resolveEffectiveSubprojectRoot(
+    params.input.workspaceRootAbs,
+    params.input.projectRootAbs,
+    params.input.projectUnit.rootPath,
+  );
+  const selection = resolveToolSelection(params.preferredTool, params.input.preferredTool);
+  const roots = [effectiveRoot, params.input.workspaceRootAbs, ...(params.input.readonlyLookupRoots ?? [])];
+
+  if (selection === "oxlint" || selection === "biome") {
+    const probed = await probeStaticLinter(params.runner, selection, effectiveRoot, roots, params.platform);
+    if (probed === null) {
+      return err({ code: "TOOLCHAIN_UNAVAILABLE", languageId: TS_LANG, message: `${selection} is not available.` });
+    }
+    return executeStaticLinter(params.runner, probed, effectiveRoot, params.input, startedAt);
+  }
+  if (selection === "eslint") {
+    return runEslintCheck({
+      runner: params.runner,
+      nodeExecutable: params.nodeExecutable,
+      effectiveRoot,
+      input: params.input,
+    });
+  }
+
+  const staticLinter =
+    (await probeStaticLinter(params.runner, "oxlint", effectiveRoot, roots, params.platform)) ??
+    (await probeStaticLinter(params.runner, "biome", effectiveRoot, roots, params.platform));
+  if (staticLinter !== null) {
+    return executeStaticLinter(params.runner, staticLinter, effectiveRoot, params.input, startedAt);
+  }
+  if (detectEslintConfig(params.input.workspaceRootAbs, effectiveRoot) !== null) {
+    return runEslintCheck({
+      runner: params.runner,
+      nodeExecutable: params.nodeExecutable,
+      effectiveRoot,
+      input: params.input,
+    });
+  }
+  return err({
+    code: "TOOLCHAIN_UNAVAILABLE",
+    languageId: TS_LANG,
+    message: "Neither oxlint, biome, nor eslint (with configuration) is available.",
+  });
+}
+
 export function createTsExternalLintCheckProvider(
   options?: TsExternalLintCheckOptions,
 ): ExternalCheckProviderPort {
   const runner = options?.processRunner ?? DEFAULT_CLI_PROCESS_RUNNER;
   const platform = options?.platform ?? process.platform;
+  const nodeExecutable = options?.nodeExecutable ?? process.execPath;
+  const preferredTool: TsLintToolSelection = options?.preferredTool ?? "auto";
   return {
     id: "ts_lint",
     category: "lint",
     executionTier: "tier1_exec",
     trustLevel: "static_binary_data_config",
-    async probe(input: ProbeExternalCheckInput): Promise<ExternalCheckProbeResult> {
-      const effectiveRoot = resolveEffectiveSubprojectRoot(
-        input.workspaceRootAbs,
-        input.projectRootAbs,
-        input.projectUnit.rootPath,
-      );
-      const tool = await detectTsLinter(runner, platform, input.workspaceRootAbs, effectiveRoot, input.readonlyLookupRoots);
-      return tool === null
-        ? {
-            toolId: "ts_lint",
-            available: false,
-            version: null,
-            trustLevel: "static_binary_data_config",
-            requiresExecutableConfigAuth: false,
-            detail: "Neither oxlint nor biome is available in project node_modules or PATH.",
-          }
-        : {
-            toolId: tool.kind,
-            available: true,
-            version: tool.version,
-            trustLevel: "static_binary_data_config",
-            requiresExecutableConfigAuth: false,
-            detail: `${tool.kind} (${tool.version ?? "unknown"}) is available.`,
-          };
-    },
-    runCheck: (input) => executeTsLintCheck(runner, platform, input),
+    probe: (input) =>
+      probeTsExternalLinter({ runner, platform, nodeExecutable, preferredTool, input }),
+    runCheck: (input) =>
+      executeTsLintCheck({ runner, platform, nodeExecutable, preferredTool, input }),
   };
 }

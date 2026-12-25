@@ -7,10 +7,12 @@ import {
   createJavaScriptLanguageAdapter,
   createTypeScriptLanguageAdapter,
 } from "../languages/typescript/public.js";
+import type { TypeScriptLanguageAdapterOptions } from "../languages/typescript/public.js";
 import { createTreeSitterRuntime } from "../platform/treesitter/index.js";
 
 export interface CreateLanguageRegistryOptions {
   readonly languageAdapters?: readonly LanguageAdapter[];
+  readonly typescript?: TypeScriptLanguageAdapterOptions;
 }
 
 export interface ManagedLanguageRegistry {
@@ -53,7 +55,7 @@ export function buildManagedLanguageRegistry(
   const ownedRuntime = hasExternalAdapters ? null : createTreeSitterRuntime();
   const adapters =
     options?.languageAdapters ?? [
-      createTypeScriptLanguageAdapter(),
+      createTypeScriptLanguageAdapter(options?.typescript),
       createJavaScriptLanguageAdapter(),
       createPythonLanguageAdapter(
         ownedRuntime !== null ? { treeSitterRuntime: ownedRuntime } : undefined,

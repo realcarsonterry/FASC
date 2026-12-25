@@ -46,6 +46,8 @@ export interface ExternalDiagnosticRunResult {
   readonly toolVersion: string | null;
   readonly category: ExternalCheckCategory;
   readonly trustLevel: ExternalCheckTrustLevel;
+  readonly configPath?: WorkspacePath | null;
+  readonly configFingerprint?: string | null;
   readonly durationMs: number;
   readonly truncated: boolean;
   readonly diagnostics: readonly ExternalDiagnosticItem[];
@@ -58,6 +60,8 @@ export interface ProbeExternalCheckInput {
   readonly projectRootAbs: string;
   readonly projectUnit: ProjectUnitDescriptor;
   readonly readonlyLookupRoots?: readonly string[];
+  readonly preferredTool?: string;
+  readonly authorizedExecutableConfigTools?: readonly string[] | "all";
 }
 
 export interface ExternalCheckProbeResult {
@@ -76,6 +80,7 @@ export interface RunExternalCheckInput {
   readonly projectUnit: ProjectUnitDescriptor;
   readonly targetFiles?: readonly WorkspacePath[];
   readonly readonlyLookupRoots?: readonly string[];
+  readonly preferredTool?: string;
   readonly executableConfigAuthorized: boolean;
   readonly envOverrides?: Readonly<Record<string, string>>;
   readonly timeoutMs: number;

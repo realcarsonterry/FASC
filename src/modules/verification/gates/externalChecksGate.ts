@@ -93,6 +93,75 @@ function buildNoToolsReport(
   });
 }
 
+function buildInconclusiveExecutionReport(params: {
+  readonly driftDetected: boolean;
+  readonly tools: readonly ExternalCheckToolSummary[];
+  readonly warnings: readonly string[];
+  readonly limitations: readonly string[];
+  readonly durationMs: number;
+}): VerificationGateReport {
+  const reasonCode: GateReasonCode = params.driftDetected
+    ? "TOOLCHAIN_INCOMPARABLE"
+    : "EXTERNAL_CHECK_FAILED";
+  const summary = params.driftDetected
+    ? "External checks inconclusive due to checker configuration/version drift or truncated output; refusing to report zero net-new violations."
+    : "External checks inconclusive because one or more active external checkers failed execution or output parsing; refusing to report zero net-new violations.";
+  return buildNonDiffReport({
+    status: "inconclusive",
+    reasonCode,
+    summary,
+    mode: "no_tools_available",
+    tools: params.tools,
+    warnings: params.warnings,
+    limitations: params.limitations,
+    durationMs: params.durationMs,
+  });
+}
+
+function buildDiffGateReport(params: {
+  readonly pairedCount: number;
+  readonly diff: ReturnType<typeof diffExternalDiagnostics>;
+  readonly details: ExternalChecksGateDetails;
+  readonly hasExecutionFailure: boolean;
+  readonly driftDetected: boolean;
+  readonly warnings: readonly string[];
+  readonly durationMs: number;
+}): VerificationGateReport {
+  if (!params.diff.passed) {
+    return {
+      gateId: "external_checks",
+      status: "failed",
+      reasonCode: "NEW_EXTERNAL_CHECK_VIOLATIONS",
+      summary: `External checks gate blocked with ${String(params.diff.totalNetNewCount)} net-new violation(s) across ${String(params.pairedCount)} checker(s).`,
+      durationMs: params.durationMs,
+      warnings: params.warnings,
+      details: params.details,
+    };
+  }
+  if (params.hasExecutionFailure) {
+    return {
+      gateId: "external_checks",
+      status: "inconclusive",
+      reasonCode: params.driftDetected ? "TOOLCHAIN_INCOMPARABLE" : "EXTERNAL_CHECK_FAILED",
+      summary: params.driftDetected
+        ? "External checks inconclusive due to checker configuration/version drift or truncated output; refusing to report zero net-new violations."
+        : "External checks inconclusive because an active checker failed execution or output parsing; refusing to report zero net-new violations.",
+      durationMs: params.durationMs,
+      warnings: params.warnings,
+      details: params.details,
+    };
+  }
+  return {
+    gateId: "external_checks",
+    status: "passed",
+    reasonCode: "PASSED",
+    summary: `External checks passed with 0 net-new violations across ${String(params.pairedCount)} checker(s) (${String(params.diff.totalBaselineCount)} baseline -> ${String(params.diff.totalCandidateCount)} candidate).`,
+    durationMs: params.durationMs,
+    warnings: params.warnings,
+    details: params.details,
+  };
+}
+
 function evaluateSnapshots(
   baseline: VerificationExternalChecksSnapshot,
   candidate: VerificationExternalChecksSnapshot,
@@ -100,7 +169,7 @@ function evaluateSnapshots(
   durationMs: number,
 ): VerificationGateReport {
   const skippedTools = mergeSkippedNotices(baseline.skippedTools, candidate.skippedTools);
-  const { pairedBaseline, pairedCandidate, unpairedWarnings, unpairedTools } =
+  const { pairedBaseline, pairedCandidate, unpairedWarnings, unpairedTools, driftDetected } =
     pairComparableExternalRuns(baseline.runs, candidate.runs);
   const warnings = dedupeStrings([...baseline.warnings, ...candidate.warnings, ...unpairedWarnings]);
   const limitations = dedupeStrings([
@@ -111,8 +180,20 @@ function evaluateSnapshots(
     ...unpairedWarnings,
     ...skippedTools.map((t) => `[${t.toolId}] ${t.detail}`),
   ]);
+  const hasExecutionFailure =
+    unpairedTools.length > 0 ||
+    skippedTools.some((tool) => tool.reasonCode === "EXTERNAL_CHECK_FAILED");
+
   if (pairedCandidate.length === 0) {
-    return buildNoToolsReport(skippedTools, warnings, limitations, durationMs);
+    return hasExecutionFailure
+      ? buildInconclusiveExecutionReport({
+          driftDetected,
+          tools: [...unpairedTools, ...toSkippedToolSummaries(skippedTools)],
+          warnings,
+          limitations,
+          durationMs,
+        })
+      : buildNoToolsReport(skippedTools, warnings, limitations, durationMs);
   }
 
   const diff = diffExternalDiagnostics(pairedBaseline, pairedCandidate, policy);
@@ -131,18 +212,15 @@ function evaluateSnapshots(
     netNewViolations: diff.netNewViolations,
     limitations,
   };
-
-  return {
-    gateId: "external_checks",
-    status: diff.passed ? "passed" : "failed",
-    reasonCode: diff.passed ? "PASSED" : "NEW_EXTERNAL_CHECK_VIOLATIONS",
-    summary: diff.passed
-      ? `External checks passed with 0 net-new violations across ${String(pairedCandidate.length)} checker(s) (${String(diff.totalBaselineCount)} baseline -> ${String(diff.totalCandidateCount)} candidate).`
-      : `External checks gate blocked with ${String(diff.totalNetNewCount)} net-new violation(s) across ${String(pairedCandidate.length)} checker(s).`,
-    durationMs,
-    warnings,
+  return buildDiffGateReport({
+    pairedCount: pairedCandidate.length,
+    diff,
     details,
-  };
+    hasExecutionFailure,
+    driftDetected,
+    warnings,
+    durationMs,
+  });
 }
 
 function mapProviderFailure(

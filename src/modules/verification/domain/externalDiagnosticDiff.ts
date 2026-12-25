@@ -170,6 +170,59 @@ export function toExecutedToolSummaries(
   }));
 }
 
+function detectConfigDriftIssue(
+  base: ExternalDiagnosticRunResult,
+  cand: ExternalDiagnosticRunResult,
+): string | null {
+  const baseCfgPath = base.configPath ?? null;
+  const candCfgPath = cand.configPath ?? null;
+  if (baseCfgPath !== candCfgPath) {
+    return `External checker '${cand.tool}' configuration path drifted between baseline ('${baseCfgPath ?? "none"}') and candidate ('${candCfgPath ?? "none"}'); refusing to compare.`;
+  }
+  const baseCfgFp = base.configFingerprint ?? null;
+  const candCfgFp = cand.configFingerprint ?? null;
+  if (baseCfgFp !== candCfgFp) {
+    const label = candCfgPath ?? baseCfgPath ?? "config";
+    return `External checker '${cand.tool}' configuration content drifted between baseline and candidate ('${label}'); refusing to treat changed rules as zero net-new violations.`;
+  }
+  return null;
+}
+
+function detectRunComparabilityIssue(
+  base: ExternalDiagnosticRunResult,
+  cand: ExternalDiagnosticRunResult,
+): string | null {
+  if (base.truncated || cand.truncated) {
+    const side = base.truncated ? "baseline" : "candidate";
+    return `External checker '${cand.tool}' output was truncated (${side}); refusing to treat partial output as zero net-new violations.`;
+  }
+  const baseVersion = base.toolVersion ?? null;
+  const candVersion = cand.toolVersion ?? null;
+  if (baseVersion !== candVersion) {
+    return `External checker '${cand.tool}' version drifted between baseline (${baseVersion ?? "unknown"}) and candidate (${candVersion ?? "unknown"}); refusing to compare.`;
+  }
+  return detectConfigDriftIssue(base, cand);
+}
+
+function makeFailedPairSummary(
+  run: ExternalDiagnosticRunResult,
+  detail: string,
+  baselineCount: number | null,
+  candidateCount: number | null,
+): ExternalCheckToolSummary {
+  return {
+    tool: run.tool,
+    toolVersion: run.toolVersion,
+    category: run.category,
+    trustLevel: run.trustLevel,
+    status: "failed_execution",
+    baselineCount,
+    candidateCount,
+    netNewCount: 0,
+    detail,
+  };
+}
+
 export function pairComparableExternalRuns(
   baselineRuns: readonly ExternalDiagnosticRunResult[],
   candidateRuns: readonly ExternalDiagnosticRunResult[],
@@ -178,33 +231,39 @@ export function pairComparableExternalRuns(
   readonly pairedCandidate: readonly ExternalDiagnosticRunResult[];
   readonly unpairedWarnings: readonly string[];
   readonly unpairedTools: readonly ExternalCheckToolSummary[];
+  readonly driftDetected: boolean;
 } {
   const baseMap = new Map(baselineRuns.map((run) => [run.tool, run]));
+  const candMap = new Map(candidateRuns.map((run) => [run.tool, run]));
   const pairedBaseline: ExternalDiagnosticRunResult[] = [];
   const pairedCandidate: ExternalDiagnosticRunResult[] = [];
   const unpairedWarnings: string[] = [];
   const unpairedTools: ExternalCheckToolSummary[] = [];
+  let driftDetected = false;
 
   for (const cand of candidateRuns) {
     const base = baseMap.get(cand.tool);
     if (base === undefined) {
       const msg = `External checker '${cand.tool}' succeeded on candidate without baseline run; skipped from net-new diff.`;
       unpairedWarnings.push(msg);
-      unpairedTools.push({
-        tool: cand.tool,
-        toolVersion: cand.toolVersion,
-        category: cand.category,
-        trustLevel: cand.trustLevel,
-        status: "failed_execution",
-        baselineCount: null,
-        candidateCount: cand.diagnostics.length,
-        netNewCount: 0,
-        detail: msg,
-      });
+      unpairedTools.push(makeFailedPairSummary(cand, msg, null, cand.diagnostics.length));
+      continue;
+    }
+    const driftIssue = detectRunComparabilityIssue(base, cand);
+    if (driftIssue !== null) {
+      driftDetected = true;
+      unpairedWarnings.push(driftIssue);
+      unpairedTools.push(makeFailedPairSummary(cand, driftIssue, base.diagnostics.length, cand.diagnostics.length));
       continue;
     }
     pairedBaseline.push(base);
     pairedCandidate.push(cand);
   }
-  return { pairedBaseline, pairedCandidate, unpairedWarnings, unpairedTools };
+  for (const base of baselineRuns) {
+    if (candMap.has(base.tool)) continue;
+    const msg = `External checker '${base.tool}' succeeded on baseline but produced no candidate run; refusing to treat missing run as zero net-new violations.`;
+    unpairedWarnings.push(msg);
+    unpairedTools.push(makeFailedPairSummary(base, msg, base.diagnostics.length, null));
+  }
+  return { pairedBaseline, pairedCandidate, unpairedWarnings, unpairedTools, driftDetected };
 }

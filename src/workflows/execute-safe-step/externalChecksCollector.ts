@@ -62,17 +62,31 @@ export function createEmptyExternalChecksPlan(): ExternalChecksBaselinePlan {
   };
 }
 
+function deriveAuthorizedExecutableTools(
+  authorization: ExecutionAuthorization | undefined,
+): readonly string[] | "all" {
+  if (authorization === undefined) return [];
+  if (authorization.allowedExecutableConfigTools === undefined) {
+    return isExecutableConfigAuthorized(authorization, "__any__") ? "all" : [];
+  }
+  return authorization.allowedExecutableConfigTools.filter((toolId) =>
+    isExecutableConfigAuthorized(authorization, toolId),
+  );
+}
+
 async function probeAndFilterProviders(input: CollectBaselineExternalChecksInput) {
   const activeProviders: ActiveExternalCheckBinding[] = [];
   const skippedTools: ExternalCheckSkippedToolNotice[] = [];
   const warnings: string[] = [];
   const limitations: string[] = [];
+  const authorizedExecutableConfigTools = deriveAuthorizedExecutableTools(input.authorization);
 
   for (const provider of input.providers) {
     const probe = await provider.probe({
       workspaceRootAbs: input.workspaceRootAbs,
       projectRootAbs: input.workspaceRootAbs,
       projectUnit: input.projectUnit,
+      authorizedExecutableConfigTools,
       ...(input.readonlyLookupRoots !== undefined && input.readonlyLookupRoots.length > 0
         ? { readonlyLookupRoots: input.readonlyLookupRoots }
         : {}),
@@ -132,6 +146,7 @@ async function runActiveProviders(params: {
       projectRootAbs: params.workspaceRootAbs,
       projectUnit: params.projectUnit,
       targetFiles: params.touchedFiles,
+      preferredTool: binding.toolId,
       executableConfigAuthorized: binding.executableConfigAuthorized,
       timeoutMs: params.timeoutMsPerTool,
       ...(params.readonlyLookupRoots !== undefined && params.readonlyLookupRoots.length > 0

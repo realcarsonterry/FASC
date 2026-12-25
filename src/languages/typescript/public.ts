@@ -20,10 +20,15 @@ import { createTsDeadCodeProvider } from "./verification/tsDeadCodeProvider.js";
 import type { TsDeadCodeProviderOptions } from "./verification/tsDeadCodeProvider.js";
 import { createTsDepcruiseCheckProvider } from "./verification/tsDepcruiseCheck.js";
 import type { TsDepcruiseCheckOptions } from "./verification/tsDepcruiseCheck.js";
-import { createTsExternalLintCheckProvider } from "./verification/tsExternalLintCheck.js";
+import {
+  TS_LINT_TOOL_IDS,
+  createTsExternalLintCheckProvider,
+} from "./verification/tsExternalLintCheck.js";
 import type {
   TsExternalLintCheckOptions,
   TsExternalProcessRunner,
+  TsLintToolId,
+  TsLintToolSelection,
 } from "./verification/tsExternalLintCheck.js";
 import type { TsLocalCompilerProcessRunner } from "./verification/tsLocalCompiler.js";
 import { createTypeScriptVerificationSupport } from "./verification/tsVerificationSupport.js";
@@ -94,7 +99,7 @@ export const TYPESCRIPT_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
       id: "gate_external_checks",
       status: "requires_toolchain",
       executionTier: "tier1_exec",
-      requiredTools: ["oxlint", "opengrep", "depcruise"],
+      requiredTools: ["oxlint", "biome", "eslint", "opengrep", "depcruise"],
       notes: "Optional Tier 1 external lint, security, and architecture-rule checks; executable configs require explicit authorization.",
     },
     dead_code_analysis: {
@@ -231,6 +236,7 @@ export function createJavaScriptLanguageAdapter(): LanguageAdapter {
 
 export {
   JAVASCRIPT_LANGUAGE_ID,
+  TS_LINT_TOOL_IDS,
   TYPESCRIPT_LANGUAGE_ID,
   createJavaScriptProjectDetector,
   createJavaScriptStaticAnalysisProvider,
@@ -250,6 +256,8 @@ export type {
   TsDepcruiseCheckOptions,
   TsExternalLintCheckOptions,
   TsExternalProcessRunner,
+  TsLintToolId,
+  TsLintToolSelection,
   TsLocalCompilerProcessRunner,
   TypeScriptVerificationSupportOptions,
 };
