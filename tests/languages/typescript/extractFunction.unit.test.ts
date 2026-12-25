@@ -519,4 +519,127 @@ describe("TypeScript restricted extractFunction (unit matrix)", () => {
     // Zero disk writes across all rejected cases
     expect(computeContentFingerprint(fs.readFileSync(unsafeAbs, "utf8"))).toBe(beforeUnsafeFp);
   });
+
+  it("rejects decorated classes/methods, overloaded methods, and dynamic this[key]/Reflect/Proxy/Object.defineProperty usage fail-closed", async () => {
+    const classUnsafeSource = [
+      "function Sealed(_target: unknown): void {}",
+      "function Tracked(_target: unknown, _key: string, _desc: PropertyDescriptor): void {}",
+      "function Checked(_target: unknown, _key: string, _idx: number): void {}",
+      "",
+      "@Sealed",
+      "export class DecoratedClass {",
+      "  compute(x: number): number {",
+      "    const y = x + 1;",
+      "    return y;",
+      "  }",
+      "}",
+      "",
+      "export class GuardedClass {",
+      "  @Tracked",
+      "  decoratedMethod(x: number): number {",
+      "    const y = x * 2;",
+      "    return y;",
+      "  }",
+      "",
+      "  decoratedParam(@Checked x: number): number {",
+      "    const y = x * 3;",
+      "    return y;",
+      "  }",
+      "",
+      "  overloaded(x: number): number;",
+      "  overloaded(x: string): string;",
+      "  overloaded(x: number | string): number | string {",
+      "    return x;",
+      "  }",
+      "",
+      "  dynamicThis(key: string): unknown {",
+      "    const val = (this as unknown as Record<string, unknown>)[key];",
+      "    return val;",
+      "  }",
+      "",
+      "  rawDynamicThis(key: 'tag'): string {",
+      "    const val = this[key];",
+      "    return val;",
+      "  }",
+      "  readonly tag = 'ok';",
+      "",
+      "  useReflect(obj: Record<string, number>, k: string): unknown {",
+      "    const out = Reflect.get(obj, k);",
+      "    return out;",
+      "  }",
+      "",
+      "  useProxy(obj: Record<string, number>): Record<string, number> {",
+      "    const wrapped = new Proxy(obj, {});",
+      "    return wrapped;",
+      "  }",
+      "",
+      "  useDefineProp(obj: Record<string, number>): Record<string, number> {",
+      "    Object.defineProperty(obj, 'x', { value: 1 });",
+      "    return obj;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+
+    const ws = createTempTsWorkspace({ "src/classUnsafe.ts": classUnsafeSource });
+    const fileAbs = path.join(ws, "src/classUnsafe.ts");
+    const beforeFp = computeContentFingerprint(classUnsafeSource);
+
+    const cases: readonly {
+      readonly label: string;
+      readonly input: Parameters<NonNullable<typeof provider.planExtractFunction>>[0];
+      readonly expectedCode: string;
+    }[] = [
+      {
+        label: "decorated class",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|DecoratedClass", methodName: "compute", newFunctionName: "dc1", startLine: 8, endLine: 9 },
+        expectedCode: "UNSUPPORTED_DECORATOR",
+      },
+      {
+        label: "decorated method",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "decoratedMethod", newFunctionName: "dc2", startLine: 16, endLine: 17 },
+        expectedCode: "UNSUPPORTED_DECORATOR",
+      },
+      {
+        label: "decorated method parameter",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "decoratedParam", newFunctionName: "dc3", startLine: 21, endLine: 22 },
+        expectedCode: "UNSUPPORTED_DECORATOR",
+      },
+      {
+        label: "overloaded method",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "overloaded", newFunctionName: "dc4", startLine: 28, endLine: 28 },
+        expectedCode: "UNSUPPORTED_FUNCTION_OVERLOAD",
+      },
+      {
+        label: "dynamic this[key] access",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "rawDynamicThis", newFunctionName: "dc5", startLine: 37, endLine: 38 },
+        expectedCode: "UNSAFE_DYNAMIC_USAGE",
+      },
+      {
+        label: "Reflect.get dynamic reflection",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "useReflect", newFunctionName: "dc6", startLine: 43, endLine: 44 },
+        expectedCode: "UNSAFE_DYNAMIC_USAGE",
+      },
+      {
+        label: "new Proxy dynamic construction",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "useProxy", newFunctionName: "dc7", startLine: 48, endLine: 49 },
+        expectedCode: "UNSAFE_DYNAMIC_USAGE",
+      },
+      {
+        label: "Object.defineProperty mutation",
+        input: { workspaceRoot: ws, symbolId: "sym:v1|src/classUnsafe.ts|class|GuardedClass", methodName: "useDefineProp", newFunctionName: "dc8", startLine: 53, endLine: 54 },
+        expectedCode: "UNSAFE_DYNAMIC_USAGE",
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await provider.planExtractFunction!(c.input);
+      expect(res.ok, `${c.label}: expected ${c.expectedCode}, got ${JSON.stringify(res)}`).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code, `${c.label}: ${res.error.message}`).toBe(c.expectedCode);
+      }
+    }
+
+    expect(computeContentFingerprint(fs.readFileSync(fileAbs, "utf8"))).toBe(beforeFp);
+  });
 });

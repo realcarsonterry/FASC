@@ -9,8 +9,10 @@
 | 能力 | TypeScript | Python | Go | 说明 |
 |---|---|---|---|---|
 | `apply_verified_patch`（`refactor` / `lock_behavior`） | `supported` | `supported` | `supported` | 受控多文件补丁 + 爆炸半径/指纹校验 + 写后语法校验（TS 语法解析 / Python Tree-sitter WASM + AST 块级缩进校验 / Go Tree-sitter WASM 语法校验）+ 失败本地逆序回滚 + 4 门禁 Worktree 事务 |
-| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `unsupported` | Python / Go 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED`，请统一使用 `apply_verified_patch` |
+| `moveSymbol`（原生原子 AST 移动） | `supported` | `unsupported` | `unsupported` | 支持顶层函数/接口/类型/单 `const` 变量，及 opt-in 独占私有闭包（`closure`）与普通类迁移（`allowPlainClass`）；Python / Go 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED` |
 | `renameSymbol`（原生语义重命名） | `supported` | `unsupported` | `unsupported` | Python / Go 调用直接 fail-closed 返回 `CAPABILITY_UNSUPPORTED`，请统一使用 `apply_verified_patch` |
+| `extractFunction`（受限原生语句块提取） | `supported` | `unsupported` | `unsupported` | 仅支持单入口连续语句、显式输入、0 或 1 个可表达输出、无 `this`/`super`/装饰器/动态反射/跨块跳转/闭包写回；支持 `--verify-complexity-drop` |
+| `compositeChangeset`（单 Worktree 原子组合重构：`extract_function` / `split_module` / `decouple_class`） | `supported` | `supported`（仅 `verifiedPatch` 子步） | `supported`（仅 `verifiedPatch` 子步） | 在单一受锁 Worktree 内按 DAG 顺序组合 `extractFunction` / `moveSymbol` / `renameSymbol` / `verifiedPatch` 并配对基线驱动 `StructuralGoal`；严禁与 `lock_behavior` / 测试文件编辑混批（`CHANGESET_CONFLICT`） |
 
 ---
 
@@ -99,7 +101,106 @@
 
 ---
 
-## 4. 诚实边界说明
+## 4. 受限结构拆分与组合式微重构（`extract_function` / `split_module` / `decouple_class`）
 
-- `src/languages/typescript/transforms/` 仅覆盖上述显式列出的 TypeScript 顶层声明与静态可证明安全场景；其他复杂 TS 重构与全部 Python / Go 重构均通过 `apply_verified_patch` 在 4 门禁 Worktree 事务保护下执行。
+> 所有结构拆分与组合变更均在单一受锁 Git Worktree 事务内执行，最终统一跑完完整必需门禁并配对基线驱动 `StructuralGoal` 验证（严格忽略调用方自报 baseline）。任何行为测试锁定（`lock_behavior`）必须作为**独立前置事务**完成，严禁与生产重构混在同一 `compositeChangeset`（否则预检直接返回 `CHANGESET_CONFLICT`）。
+
+### 4.1 `extract_function`（受限原生函数提取）
+
+- **支持范围**：顶层函数、单初始化器箭头/函数表达式、或非装饰/非重载类方法内的**单入口连续顶层语句**；显式输入参数由 TS 类型检查器推导（拒绝隐式 `any` / 不可表达类型 / 捕获外层泛型参数）；支持 `void`、单一活输出变量（`const`/`let`/既有局部变量）或尾部 `single_return`；完整保留局部风格（BOM/CRLF/引号/分号/缩进）与归属明确的注释。
+- **真实 CLI 示例**：
+  ```bash
+  fasc refactor extract . \
+    --symbol "sym:v1|src/pricing.ts|function|calculateOrderTotal" \
+    --name computeDiscount \
+    --start-line 9 --end-line 16 \
+    --verify-complexity-drop \
+    --allow-exec --json
+  ```
+- **Fail-Closed 不支持边界**：
+  - 跨块 `break`/`continue`、非尾部早返回或裸 `return;`、`yield`、`await`、多于 1 个活输出、嵌套闭包写外层变量、写模块级变量、`this`/`super`/`arguments`/`new.target` → `UNSAFE_CONTROL_FLOW`
+  - 动态 `this[key]`、`Reflect.*`、`new Proxy(...)`、`new Function(...)`、动态 `import()`、`Object.defineProperty` / `Object.setPrototypeOf` → `UNSAFE_DYNAMIC_USAGE`
+  - 装饰类/装饰方法/装饰参数 → `UNSUPPORTED_DECORATOR`；方法或函数重载 → `UNSUPPORTED_FUNCTION_OVERLOAD`
+  - 非连续/跨语句半截行范围 → `INVALID_EXTRACT_RANGE`；不可表达或退化为 `any` 的类型 → `EXTRACT_TYPE_INFERENCE_FAILED`；归属不明注释 → `COMMENT_OWNERSHIP_UNCLEAR`
+
+### 4.2 `split_module`（高内聚模块拆分与破环）
+
+- **推荐工作流**：先只读调用 `fasc slice` / MCP `get_refactor_slice` 获取 `advice.cohesiveClusters`、`cycleBreakHints` 与 `closureCandidates`（零写入），再用单 Worktree `compositeChangeset`（`intent: "split_module"`）组合 `moveSymbol`（可选 `closure: { includePrivateDependencies: true, maxSymbols }`）与兼容重导出补丁，并附加 `StructuralGoal(metric: "cycle_count" | "cross_boundary_edges")`。
+- **真实 CLI / MCP 计划文件示例（`fasc refactor composite . --plan-file split.json --allow-exec --json` 或 MCP `apply_safe_refactor_step` 传入 `operation: "compositeChangeset"`）**：
+  ```json
+  {
+    "intent": "split_module",
+    "steps": [
+      {
+        "stepId": "extract-label-module",
+        "transform": {
+          "kind": "moveSymbol",
+          "symbolId": "sym:v1|src/billing/monolith.ts|function|formatShipmentLabel",
+          "targetFile": "src/billing/shipmentLabel.ts",
+          "preserveReExport": false,
+          "closure": { "includePrivateDependencies": true, "maxSymbols": 5 }
+        }
+      }
+    ],
+    "structuralGoal": {
+      "intent": "split_module",
+      "target": "sym:v1|src/billing/monolith.ts|function|formatShipmentLabel",
+      "metric": "cycle_count"
+    }
+  }
+  ```
+- **Fail-Closed 不支持边界**：新引入静态依赖环 → `CYCLE_INTRODUCED`；共享私有依赖 → `SHARED_PRIVATE_DEPENDENCY`；模块级可变状态 → `MODULE_MUTABLE_STATE_BLOCKED`；未真正降环或纯改名/纯搬迁 → `STRUCTURAL_GOAL_UNMET`；删除行为致生产有效行数骤降（<25%）→ `STRUCTURAL_GOAL_UNMET`。
+
+### 4.3 `decouple_class`（保守式无状态类职责提取）
+
+- **支持范围（严格保守）**：首批**仅提取类中的无状态职责**（不读写 `this.<field>`、不调用 `super`、无装饰器/反射/隐式副作用的方法或纯计算子逻辑）到纯辅助函数/独立模块；原类方法保留为极薄委托或保持原公共签名，外部调用方与 Public API 零破坏。
+- **强制两事务纪律**：当行为测试不足时，必须先独立执行 `mode: "lock_behavior"` 事务锁定表征测试，再执行独立的 `decouple_class` 生产变更事务；将两者混在同一 `compositeChangeset` 将被直接拒绝（`CHANGESET_CONFLICT`）。
+- **真实 CLI / MCP 计划文件示例**：
+  ```json
+  {
+    "intent": "decouple_class",
+    "steps": [
+      {
+        "stepId": "extract-stateless-discount",
+        "transform": {
+          "kind": "extractFunction",
+          "symbolId": "sym:v1|src/billing/orderBillingEngine.ts|class|OrderBillingEngine",
+          "methodName": "evaluatePricing",
+          "newFunctionName": "computeOrderDiscount",
+          "startLine": 18,
+          "endLine": 32
+        }
+      },
+      {
+        "stepId": "move-stateless-discount-module",
+        "dependsOn": ["extract-stateless-discount"],
+        "transform": {
+          "kind": "moveSymbol",
+          "symbolId": "sym:v1|src/billing/orderBillingEngine.ts|function|computeOrderDiscount",
+          "targetFile": "src/billing/pricingPolicy.ts",
+          "preserveReExport": false
+        }
+      }
+    ],
+    "structuralGoal": {
+      "intent": "decouple_class",
+      "target": "sym:v1|src/billing/orderBillingEngine.ts|class|OrderBillingEngine",
+      "metric": "max_complexity",
+      "extractedSymbols": [
+        "sym:v1|src/billing/pricingPolicy.ts|function|computeOrderDiscount"
+      ]
+    }
+  }
+  ```
+- **Fail-Closed 不支持边界**：
+  - 读写 `this.<field>` 或调用 `super` 的有状态/继承方法 → `UNSAFE_CONTROL_FLOW`
+  - 装饰类/装饰方法/装饰参数 → `UNSUPPORTED_DECORATOR`；动态 `this[key]` / `Reflect.*` / `new Proxy(...)` / `Object.defineProperty` → `UNSAFE_DYNAMIC_USAGE`
+  - 仅把整个类换文件名（纯搬迁）却声明 `decouple_class` 降复杂度 → `STRUCTURAL_GOAL_UNMET` 拦截回滚
+  - 破坏类公开方法签名或收窄可见性 → `PublicApiGate`（`BREAKING_PUBLIC_API_CHANGE`）拦截回滚
+
+---
+
+## 5. 诚实边界说明
+
+- `src/languages/typescript/transforms/` 仅覆盖上述显式列出的 TypeScript 顶层声明、受限语句提取与静态可证明安全场景；其他复杂 TS 重构与全部 Python / Go 重构均通过 `apply_verified_patch` 或 `compositeChangeset` 在 4 门禁 Worktree 事务保护下执行。
 - 写模块严禁被业务/入口层直接运行期导入（`no-direct-write-module-runtime-import`），所有落盘能力只能经 `composition/` 注入到受 Sandbox 保护的事务工作流中。

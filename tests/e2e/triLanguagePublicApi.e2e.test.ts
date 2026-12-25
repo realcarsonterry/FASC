@@ -236,24 +236,30 @@ function requireUnit(
 }
 
 describe("Three-language synthetic mixed repo Public API verification (R2)", () => {
-  it("discovers TS, Python, and Go units independently and verifies standalone Public API capture", async () => {
-    const root = createTriLanguageMonorepo();
-    const app = createApplication({ storageMode: "memory" });
-    try {
-      const discovered = await app.discoverWorkspace({ targetPath: root });
-      expect(discovered.ok, JSON.stringify(discovered)).toBe(true);
-      if (!discovered.ok) return;
+  for (const [lang, expectedRoot] of [
+    ["typescript", "web-ts"],
+    ["python", "svc-py"],
+    ["go", "core-go"],
+  ] as const) {
+    it(`discovers TS, Python, and Go units independently and verifies standalone Public API capture (${lang})`, async () => {
+      const root = createTriLanguageMonorepo();
+      const app = createApplication({ storageMode: "memory" });
+      try {
+        const discovered = await app.discoverWorkspace({ targetPath: root });
+        expect(discovered.ok, JSON.stringify(discovered)).toBe(true);
+        if (!discovered.ok) return;
 
-      const byLang = new Map(discovered.value.projects.map((unit) => [unit.language, unit]));
-      const tsUnit = requireUnit(byLang, "typescript", "web-ts");
-      const pyUnit = requireUnit(byLang, "python", "svc-py");
-      const goUnit = requireUnit(byLang, "go", "core-go");
+        const byLang = new Map(discovered.value.projects.map((unit) => [unit.language, unit]));
+        requireUnit(byLang, "typescript", "web-ts");
+        requireUnit(byLang, "python", "svc-py");
+        requireUnit(byLang, "go", "core-go");
 
-      await verifyStandaloneUnits(app, root, [tsUnit, pyUnit, goUnit]);
-    } finally {
-      await app.dispose();
-    }
-  });
+        await verifyStandaloneUnits(app, root, [requireUnit(byLang, lang, expectedRoot)]);
+      } finally {
+        await app.dispose();
+      }
+    });
+  }
 
   it("enforces frozen Public API contracts independently across TS, Python, and Go", async () => {
     const root = createTriLanguageMonorepo();
