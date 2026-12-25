@@ -22,6 +22,8 @@ import type {
   GoBuildSelection,
 } from "./runtime/buildConstraints.js";
 import { GO_LANGUAGE_ID } from "./runtime/goModParser.js";
+import { createGoNativeTransformProvider } from "./transforms/goNativeTransformProvider.js";
+import type { GoNativeTransformOptions } from "./transforms/goNativeTransformProvider.js";
 import {
   GO_PUBLIC_API_LIMITATION,
   captureGoPublicApiSnapshot,
@@ -72,8 +74,10 @@ export const GO_CAPABILITY_MATRIX: LanguageCapabilityMatrix = {
     },
     native_rename_symbol: {
       id: "native_rename_symbol",
-      status: "unsupported",
+      status: "partial",
       executionTier: "tier0_static",
+      notes:
+        "Tier 0 Tree-sitter static semantic rename for statically provable Go symbols within active build constraints (intra-package, _test.go / pkg_test, import aliases, receiver-typed methods, local shadowing protection); unprovable receivers, implicit interface satisfaction, reflection/cgo/dot-imports, and unresolved build tags fail closed.",
     },
     gate_typecheck: {
       id: "gate_typecheck",
@@ -148,7 +152,12 @@ export function createGoLanguageAdapter(
     syntaxAndPatch: createGoPatchSupport(runtime),
     verification: createGoVerificationSupport(options?.verification),
     worktreeDependency: createGoWorktreeDependencyProvider(options?.env),
-    nativeTransform: null,
+    nativeTransform: createGoNativeTransformProvider(
+      runtime,
+      options?.buildConditions !== undefined
+        ? { buildConditions: options.buildConditions }
+        : undefined,
+    ),
     tier1Extensions: {
       externalChecks: [createGoLintCheckProvider(options?.lint)],
       deadCode: createGoDeadCodeProvider(options?.deadCode),
@@ -171,6 +180,7 @@ export {
   GO_PUBLIC_API_LIMITATION,
   createGoDeadCodeProvider,
   createGoLintCheckProvider,
+  createGoNativeTransformProvider,
   createGoPatchSupport,
   createGoProjectDetector,
   createGoStaticAnalysisProvider,
@@ -189,6 +199,7 @@ export type {
   GoBuildSelection,
   GoDeadCodeProviderOptions,
   GoLintCheckOptions,
+  GoNativeTransformOptions,
   GoProcessRunner,
   GoVerificationSupportOptions,
 };

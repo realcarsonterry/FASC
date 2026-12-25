@@ -21,7 +21,7 @@ src/
 │   ├── registry/           # 零全局状态语言注册表工厂与能力查询校验（仅依赖 shared/ 与 contracts/public.ts）
 │   ├── typescript/         # TypeScript 完整语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 │   ├── python/             # Python 完整控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
-│   └── go/                 # Go 双粒度控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/）
+│   └── go/                 # Go 双粒度控制平面语言包（runtime/ + detector/ + analysis/ + patchSupport/ + verification/ + transforms/）
 ├── integrations/           # 跨语言只读外部工具集成子包（仅经 <pkg>/public.ts 由 composition/ 装配）
 │   └── opengrep/           # Opengrep / Semgrep 本地安全规则只读检查器（零联网、零目标仓缓存污染）
 ├── modules/                # 7 个高内聚业务模块（跨模块仅允许经由 public.ts 访问；全语言无关）
@@ -171,7 +171,8 @@ flowchart LR
 | `symbols_and_references` | `supported` | `partial` | `partial` | `tier0_static` |
 | `refactor_slice` | `supported` | `supported` | `supported` | `tier0_static` |
 | `verified_patch` | `supported` | `supported` | `supported` | `tier0_static` |
-| `native_move_symbol` / `native_rename_symbol` | `supported` | `unsupported` | `unsupported` | `tier0_static` |
+| `native_move_symbol` | `supported` | `unsupported` | `unsupported` | `tier0_static` |
+| `native_rename_symbol` | `supported` | `unsupported` | `partial`（Tier 0 静态保守语义重命名；未决接收者/接口隐式实现/反射/cgo/dot-import/未决构建标签 fail-closed） | `tier0_static` |
 | `gate_typecheck` | `supported` (`builtin_session`) | `requires_toolchain` (`pyright`/`mypy`) | `requires_toolchain` (`go vet`) | TS `tier0_static` / Py & Go `tier1_exec` |
 | `gate_public_api` | `supported` | `supported`（AST 签名局限写入 `limitations`） | `supported`（大写导出 AST 规范化签名） | `tier0_static` |
 | `gate_architecture_fitness` | `supported` | `supported` | `supported` | `tier0_static` |
