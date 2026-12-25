@@ -193,6 +193,8 @@ async function runMainWorkspaceInspection(
   allowApplicationAlternativeVerification: boolean,
   cleanupDiagnostics: CleanupDiagnostic[],
 ) {
+  const effectiveStructuralGoal =
+    input.structuralGoal ?? step.fitnessContext?.structuralGoal;
   return inspectMainWorkspaceInSingleSession(
     ports,
     {
@@ -212,6 +214,7 @@ async function runMainWorkspaceInspection(
         ? { executionAuthorization: input.executionAuthorization }
         : {}),
       ...(input.typecheckEngine !== undefined ? { typecheckEngine: input.typecheckEngine } : {}),
+      ...(effectiveStructuralGoal !== undefined ? { structuralGoal: effectiveStructuralGoal } : {}),
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
     },
     cleanupDiagnostics,

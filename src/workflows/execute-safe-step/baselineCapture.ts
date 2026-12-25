@@ -4,14 +4,16 @@ import type {
 } from "../../languages/contracts/public.js";
 import type {
   AnalysisError,
-  ArchitectureFitnessSnapshot,
   PublicApiSnapshot,
   TypeDiagnosticsReport,
 } from "../../modules/analysis/public.js";
 import type {
   ExecutionAuthorization,
   GateProviderError,
+  StructuralGoalRequest,
+  VerificationArchitectureFitnessSnapshot,
 } from "../../modules/verification/public.js";
+import { enrichFitnessWithSymbolMetrics } from "./symbolMetricsCapture.js";
 import type { Result } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type {
@@ -42,7 +44,7 @@ export interface BaselineEvidence {
   readonly diagnostics: Result<TypeDiagnosticsReport, GateProviderError>;
   readonly typecheckSource?: SelectedTypecheckSource;
   readonly publicApi: Result<PublicApiSnapshot, AnalysisError>;
-  readonly architectureFitness: ArchitectureFitnessSnapshot;
+  readonly architectureFitness: VerificationArchitectureFitnessSnapshot;
   readonly externalChecks?: ExternalChecksBaselinePlan;
 }
 
@@ -60,6 +62,7 @@ export interface MainWorkspaceInspectionInput {
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: ExecutionAuthorization;
   readonly typecheckEngine?: TypecheckEnginePreference;
+  readonly structuralGoal?: StructuralGoalRequest;
   readonly signal?: AbortSignal;
 }
 
@@ -111,6 +114,12 @@ async function captureBaselineFromSession(
         failure: { code: fitnessResult.error.code, message: fitnessResult.error.message },
       };
     }
+    const enrichedFitness = await enrichFitnessWithSymbolMetrics({
+      session,
+      snapshot: fitnessResult.value,
+      structuralGoal: input.structuralGoal,
+      affectedFiles: input.step.affectedFiles,
+    });
     const providers = ports.getExternalCheckProviders?.(input.projectUnit.language) ?? [];
     const externalChecks = await prepareAndCollectBaselineExternalChecks({
       providers,
@@ -128,7 +137,7 @@ async function captureBaselineFromSession(
         diagnostics,
         typecheckSource,
         publicApi,
-        architectureFitness: fitnessResult.value,
+        architectureFitness: enrichedFitness,
         externalChecks,
       },
     };

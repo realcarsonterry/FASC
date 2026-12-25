@@ -19,7 +19,9 @@ import type {
   ArchitectureFitnessSnapshot,
   CapturePublicApiInput,
   DependencyGraphReport,
+  ExtractRefactorSliceInput,
   PublicApiSnapshot,
+  RefactorSliceReport,
   TypeDiagnosticsReport,
   UnknownScanReport,
 } from "../../modules/analysis/public.js";
@@ -44,6 +46,7 @@ import type {
   ProcessRunnerPort,
   ProjectTestCommandResolverPort,
   RunVerificationPipelineInput,
+  StructuralGoalRequest,
   VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
@@ -95,6 +98,7 @@ export interface SafeRefactorOpenSessionInput {
 export interface PreparedChangeStepFitnessContext {
   readonly mode?: "refactor" | "lock_behavior";
   readonly patchIntent?: string;
+  readonly structuralGoal?: StructuralGoalRequest;
 }
 
 export interface PreparedChangeStep {
@@ -153,6 +157,9 @@ export interface SafeRefactorAnalysisSessionPort {
   capturePublicApi(input?: CapturePublicApiInput): Promise<Result<PublicApiSnapshot, AnalysisError>>;
   collectTypeDiagnostics(): Promise<Result<TypeDiagnosticsReport, AnalysisError>>;
   captureArchitectureFitness(): Promise<Result<ArchitectureFitnessSnapshot, AnalysisError>>;
+  extractRefactorSlice?(
+    input: ExtractRefactorSliceInput,
+  ): Promise<Result<RefactorSliceReport, AnalysisError>>;
   dispose(): Promise<void>;
 }
 
@@ -237,6 +244,10 @@ export interface ExecuteSafeRefactorPorts {
     excludeRelativeDirs?: readonly string[],
   ): CandidateDriftTrackerPort;
   readPassEnvValuesForRedaction?(keys: readonly string[]): readonly string[];
+  readFileFingerprint?(input: {
+    readonly workspaceRootPath: string;
+    readonly filePath: WorkspacePath;
+  }): Result<string | null, { readonly code: string; readonly message: string }>;
   readonly generateEvidenceId?: () => string;
   readonly now?: () => Date;
 }

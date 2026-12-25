@@ -26,10 +26,16 @@ import type {
   ApplicationAlternativeVerificationKind,
   ExecutionAuthorization as VerificationExecutionAuthorization,
   ManagedServiceProfile,
+  StructuralGoalRequest,
   TestTarget,
   VerificationPolicy,
   VerificationReport,
 } from "../../modules/verification/public.js";
+import type {
+  CompositeChangesetPlan,
+  CompositeChangesetReceipt,
+  CompositeChangesetRequest,
+} from "./compositeChangeTypes.js";
 import type {
   WorkspaceDescriptor,
   WorkspaceErrorCode,
@@ -63,7 +69,8 @@ export type SafeRefactorTransformRequest =
       readonly intent: PatchIntent;
       readonly operations: readonly PatchFileOperationInput[];
       readonly policy?: Partial<PatchBlastRadiusPolicy>;
-    };
+    }
+  | CompositeChangesetRequest;
 
 export type UnknownApprovalScope =
   | {
@@ -112,6 +119,7 @@ export interface ExecuteSafeRefactorStepInput {
   readonly dependencyStrategy?: WorktreeDependencyStrategy;
   readonly dependencyInstallTimeoutMs?: number;
   readonly verificationPolicy?: VerificationPolicy;
+  readonly structuralGoal?: StructuralGoalRequest;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   /** Protection-scope request; mutually exclusive with `publicApiEntryFiles`. */
   readonly publicApiScope?: ApiScopeRequest;
@@ -130,6 +138,9 @@ export interface ExecuteSafeRefactorStepInput {
 export type WorkflowSpecificRefactorErrorCode =
   | ProjectUnitResolutionErrorCode
   | "CAPABILITY_UNSUPPORTED"
+  | "CHANGESET_CONFLICT"
+  | "STRUCTURAL_GOAL_UNMET"
+  | "REQUEST_CANCELLED"
   | "CROSS_PROJECT_PATCH_BLOCKED"
   | "CONTRACT_IMPACT_WARNING"
   | "GIT_REQUIRED_FOR_TRANSACTION"
@@ -161,8 +172,11 @@ export type SafeRefactorErrorCode =
   | PatchingErrorCode
   | SandboxErrorCode;
 
-export type SafeRefactorPlanPayload = TransformPlan | VerifiedPatchPlan;
-export type SafeRefactorReceiptPayload = TransformReceipt | VerifiedPatchReceipt;
+export type SafeRefactorPlanPayload = TransformPlan | VerifiedPatchPlan | CompositeChangesetPlan;
+export type SafeRefactorReceiptPayload =
+  | TransformReceipt
+  | VerifiedPatchReceipt
+  | CompositeChangesetReceipt;
 
 export interface SafeRefactorFailureDetail {
   readonly code: SafeRefactorErrorCode;

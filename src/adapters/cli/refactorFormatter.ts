@@ -84,6 +84,11 @@ export function formatSafeRefactorOutcomeText(outcome: SafeRefactorOutcome): str
         );
       }
       lines.push(`Planned Files: ${outcome.plan.fileChanges.map((c) => `${c.action}:${c.file}`).join(", ")}`);
+    } else if (outcome.plan.operation === "compositeChangeset") {
+      lines.push(
+        `Plan: compositeChangeset (${outcome.plan.intent}, ${String(outcome.plan.steps.length)} steps, ${String(outcome.plan.affectedFiles.length)} files) | fingerprint=${outcome.plan.planFingerprint}`,
+      );
+      lines.push(`Planned Steps: ${outcome.plan.orderedStepIds.join(" -> ")}`);
     } else {
       const { blastRadiusSummary: br } = outcome.plan;
       lines.push(

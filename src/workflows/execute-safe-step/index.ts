@@ -19,6 +19,19 @@ export type {
   SafeRefactorPlanPayload,
   SafeRefactorReceiptPayload,
 } from "./changeAdapter.js";
+export { planCompositeChangeset } from "./compositeChangePlan.js";
+export type { ResolvedCompositePlan } from "./compositeChangePlan.js";
+export type {
+  CompositeAppliedFileRecord,
+  CompositeChangeStepInput,
+  CompositeChangesetPlan,
+  CompositeChangesetReceipt,
+  CompositeChangesetRequest,
+  CompositeIntent,
+  CompositeStepExecutionRecord,
+  CompositeStepPlanEntry,
+  CompositeSubStepTransform,
+} from "./compositeChangeTypes.js";
 export { executeSafeRefactorStep } from "./executeSafeRefactorStep.js";
 export type {
   CandidateServiceError,

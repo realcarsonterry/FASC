@@ -57,10 +57,14 @@ function readExpectedBeforeFingerprint(op: PatchFileOperationInput): string | un
   }
 }
 
-export function extractTransformTargetPaths(
-  input: ExecuteSafeRefactorStepInput,
+function extractSingleTransformPaths(
+  transform:
+    | ExecuteSafeRefactorStepInput["transform"]
+    | Extract<ExecuteSafeRefactorStepInput["transform"], { readonly kind: "compositeChangeset" }>["steps"][number]["transform"],
 ): readonly TargetPathEntry[] {
-  const { transform } = input;
+  if (transform.kind === "compositeChangeset") {
+    return transform.steps.flatMap((step) => extractSingleTransformPaths(step.transform));
+  }
   if (transform.kind === "verifiedPatch") {
     const entries: TargetPathEntry[] = [];
     for (const op of transform.operations) {
@@ -83,6 +87,12 @@ export function extractTransformTargetPaths(
     if (target !== null) entries.push({ path: target });
   }
   return entries;
+}
+
+export function extractTransformTargetPaths(
+  input: ExecuteSafeRefactorStepInput,
+): readonly TargetPathEntry[] {
+  return extractSingleTransformPaths(input.transform);
 }
 
 function isContractAssetApproved(

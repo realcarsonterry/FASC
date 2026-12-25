@@ -16,7 +16,12 @@ export const MAX_EVIDENCE_LIST_LIMIT = 100;
 
 export type EvidenceEvictionPolicy = "fifo" | "lru";
 
-export type EvidenceOperationKind = "moveSymbol" | "renameSymbol" | "verifiedPatch" | "rollback";
+export type EvidenceOperationKind =
+  | "moveSymbol"
+  | "renameSymbol"
+  | "verifiedPatch"
+  | "compositeChangeset"
+  | "rollback";
 
 export type EvidenceOutcomeStatus =
   | "dry_run_ready"

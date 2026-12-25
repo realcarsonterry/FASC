@@ -31,6 +31,23 @@ function defaultEvidenceId(): string {
   return `evd_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 }
 
+function pickCandidateExecutionOptions(input: ExecuteSafeRefactorStepInput): Partial<RunCandidateInput> {
+  return {
+    ...(input.requireFullToolchain !== undefined ? { requireFullToolchain: input.requireFullToolchain } : {}),
+    ...(input.verificationPolicy !== undefined ? { policy: input.verificationPolicy } : {}),
+    ...(input.structuralGoal !== undefined ? { structuralGoal: input.structuralGoal } : {}),
+    ...(input.publicApiEntryFiles !== undefined ? { publicApiEntryFiles: input.publicApiEntryFiles } : {}),
+    ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
+    ...(input.executionAuthorization !== undefined ? { executionAuthorization: input.executionAuthorization } : {}),
+    ...(input.passEnv !== undefined ? { passEnv: input.passEnv } : {}),
+    ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
+    ...(input.serviceProfile !== undefined ? { serviceProfile: input.serviceProfile } : {}),
+    ...(input.alternativeVerification !== undefined ? { alternativeVerification: input.alternativeVerification } : {}),
+    ...(input.dependencyInstallTimeoutMs !== undefined ? { dependencyInstallTimeoutMs: input.dependencyInstallTimeoutMs } : {}),
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+  };
+}
+
 function buildCandidateInput(
   input: ExecuteSafeRefactorStepInput,
   tx: SafeRefactorTransactionPort,
@@ -49,27 +66,7 @@ function buildCandidateInput(
     ...(approvedDeleteFingerprints !== undefined ? { approvedDeleteFingerprints } : {}),
     ...(requiredDeleteApprovalPaths !== undefined ? { requiredDeleteApprovalPaths } : {}),
     ...(languageDependencyContext !== undefined ? { languageDependencyContext } : {}),
-    ...(input.requireFullToolchain !== undefined
-      ? { requireFullToolchain: input.requireFullToolchain }
-      : {}),
-    ...(input.verificationPolicy !== undefined ? { policy: input.verificationPolicy } : {}),
-    ...(input.publicApiEntryFiles !== undefined
-      ? { publicApiEntryFiles: input.publicApiEntryFiles }
-      : {}),
-    ...(input.publicApiScope !== undefined ? { publicApiScope: input.publicApiScope } : {}),
-    ...(input.executionAuthorization !== undefined
-      ? { executionAuthorization: input.executionAuthorization }
-      : {}),
-    ...(input.passEnv !== undefined ? { passEnv: input.passEnv } : {}),
-    ...(input.testTarget !== undefined ? { testTarget: input.testTarget } : {}),
-    ...(input.serviceProfile !== undefined ? { serviceProfile: input.serviceProfile } : {}),
-    ...(input.alternativeVerification !== undefined
-      ? { alternativeVerification: input.alternativeVerification }
-      : {}),
-    ...(input.dependencyInstallTimeoutMs !== undefined
-      ? { dependencyInstallTimeoutMs: input.dependencyInstallTimeoutMs }
-      : {}),
-    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...pickCandidateExecutionOptions(input),
   };
 }
 
@@ -78,14 +75,19 @@ function buildCommitMeta(
   input: ExecuteSafeRefactorStepInput,
   projectUnit: ProjectUnitDescriptor,
   step: PreparedChangeStep,
+  appliedPaths?: readonly import("../../shared/workspacePath.js").WorkspacePath[],
 ): CommitMetadataInput {
   const verificationProvider = ports.getVerificationProvider?.(projectUnit.language) ?? null;
   const lockBehaviorTestRequirement =
     verificationProvider?.describeLockBehaviorTestRequirement(projectUnit) ??
     ports.lockBehaviorTestRequirement;
+  const stagedPaths =
+    appliedPaths !== undefined && appliedPaths.length > 0
+      ? [...new Set([...step.affectedFiles, ...appliedPaths])]
+      : step.affectedFiles;
 
   return {
-    stagedPaths: step.affectedFiles,
+    stagedPaths,
     defaultCommitMessage: step.defaultCommitMessage,
     ...(step.requireTestScript === true ? { requireTestScript: true } : {}),
     ...(lockBehaviorTestRequirement !== undefined ? { lockBehaviorTestRequirement } : {}),
@@ -148,11 +150,14 @@ async function executeCandidateAndFinalize(params: {
   );
 
   const candidate = await runCandidateSafely(ports, candidateInput, meta.cleanupDiagnostics);
+  const appliedPaths = candidate.ok
+    ? candidate.rawReceipt.appliedFiles.map((entry) => entry.path)
+    : undefined;
   const finalization = candidate.ok
     ? await finalizeAfterVerification(
         tx,
         candidate.gateReport,
-        buildCommitMeta(ports, meta.input, params.projectUnit, execution.step),
+        buildCommitMeta(ports, meta.input, params.projectUnit, execution.step, appliedPaths),
         meta.cleanupDiagnostics,
       )
     : await finalizeAfterExecutionFailure(tx, candidate.failure, meta.cleanupDiagnostics);

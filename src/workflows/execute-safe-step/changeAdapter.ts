@@ -12,6 +12,10 @@ import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { EVIDENCE_SCHEMA_VERSION } from "../evidence/index.js";
 import type { EvidenceReceiptSummary, EvidenceTargetSummary } from "../evidence/index.js";
 import {
+  buildCompositeFallbackTarget,
+  prepareCompositeChangesetExecution,
+} from "./compositeChangeExecutor.js";
+import {
   buildVerifiedPatchFallbackTarget,
   prepareVerifiedPatchExecution,
 } from "./patchExecutorAdapter.js";
@@ -150,6 +154,9 @@ export function adaptTransformPlanToPreparedStep(
 }
 
 function buildFallbackEvidenceTarget(input: ExecuteSafeRefactorStepInput): EvidenceTargetSummary {
+  if (input.transform.kind === "compositeChangeset") {
+    return buildCompositeFallbackTarget(input.transform);
+  }
   if (input.transform.kind === "verifiedPatch") {
     return buildVerifiedPatchFallbackTarget(input.transform);
   }
@@ -273,6 +280,21 @@ export function createRefactoringChangeAdapter(
     buildFallbackTarget: buildFallbackEvidenceTarget,
     async prepare(input, projectUnit) {
       const capabilities = ports.getLanguageCapabilities?.(projectUnit.language);
+      if (input.transform.kind === "compositeChangeset") {
+        if (capabilities?.capabilities.verified_patch.status === "unsupported") {
+          return err({
+            code: "CAPABILITY_UNSUPPORTED",
+            message: `Language '${projectUnit.language}' does not support composite write transactions (read-only capability only).`,
+          });
+        }
+        return prepareCompositeChangesetExecution(
+          ports,
+          input,
+          input.transform,
+          projectUnit,
+          resolveNativeTransformProvider(ports, projectUnit),
+        );
+      }
       if (input.transform.kind === "verifiedPatch") {
         if (capabilities?.capabilities.verified_patch.status === "unsupported") {
           return err({

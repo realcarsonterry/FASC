@@ -17,10 +17,12 @@ import type {
   ProjectTestCommandResolverPort,
   PublicApiProviderPort,
   RunVerificationPipelineInput,
+  StructuralGoalRequest,
   TestTarget,
   TypeDiagnosticsProviderPort,
   VerificationPolicy,
 } from "../../modules/verification/public.js";
+import { enrichFitnessWithSymbolMetrics } from "./symbolMetricsCapture.js";
 import { err, ok } from "../../shared/result.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import type { BaselineEvidence } from "./baselineCapture.js";
@@ -44,6 +46,7 @@ export interface RunCandidateInput {
   readonly languageDependencyContext?: WorktreeDependencyContextSummary;
   readonly requireFullToolchain?: boolean;
   readonly policy?: VerificationPolicy;
+  readonly structuralGoal?: StructuralGoalRequest;
   readonly publicApiEntryFiles?: readonly WorkspacePath[];
   readonly publicApiScope?: ApiScopeRequest;
   readonly executionAuthorization?: VerificationExecutionAuthorization;
@@ -83,6 +86,43 @@ function resolvePublicApiPolicy(
   };
 }
 
+function resolveTestFileMatcher(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+  basePolicy: VerificationPolicy,
+): ((filePath: WorkspacePath) => boolean) | undefined {
+  if (basePolicy.architectureFitness.isTestFilePath !== undefined) {
+    return basePolicy.architectureFitness.isTestFilePath;
+  }
+  const syntaxSupport = ports.getSyntaxSupport?.(input.projectUnit.language) ?? ports.syntaxSupport;
+  return syntaxSupport !== undefined
+    ? (filePath: WorkspacePath) => syntaxSupport.isTestFilePath(filePath, input.projectUnit.rootPath)
+    : undefined;
+}
+
+function resolveArchitectureFitnessPolicy(
+  ports: ExecuteSafeRefactorPorts,
+  input: RunCandidateInput,
+  basePolicy: VerificationPolicy,
+): VerificationPolicy["architectureFitness"] {
+  const fitnessContext = input.execution.step.fitnessContext;
+  const isTestFilePath = resolveTestFileMatcher(ports, input, basePolicy);
+  const structuralGoal =
+    input.structuralGoal ??
+    fitnessContext?.structuralGoal ??
+    basePolicy.architectureFitness.structuralGoal;
+  return {
+    ...basePolicy.architectureFitness,
+    touchedFiles: input.execution.step.affectedFiles,
+    requireCycleReduction:
+      basePolicy.architectureFitness.requireCycleReduction || fitnessContext?.patchIntent === "break_cycle",
+    ...(structuralGoal !== undefined ? { structuralGoal } : {}),
+    ...(isTestFilePath !== undefined ? { isTestFilePath } : {}),
+    ...(fitnessContext?.mode !== undefined ? { mode: fitnessContext.mode } : {}),
+    ...(fitnessContext?.patchIntent !== undefined ? { patchIntent: fitnessContext.patchIntent } : {}),
+  };
+}
+
 export function buildEffectiveVerificationPolicy(
   ports: ExecuteSafeRefactorPorts,
   input: RunCandidateInput,
@@ -91,30 +131,10 @@ export function buildEffectiveVerificationPolicy(
     input.execution.step.verificationPolicyOverride ??
     input.policy ??
     DEFAULT_REFACTOR_VERIFICATION_POLICY;
-  const fitnessContext = input.execution.step.fitnessContext;
-  const syntaxSupport = ports.getSyntaxSupport?.(input.projectUnit.language) ?? ports.syntaxSupport;
-  const isTestFilePath =
-    basePolicy.architectureFitness.isTestFilePath ??
-    (syntaxSupport !== undefined
-      ? (filePath: WorkspacePath) =>
-          syntaxSupport.isTestFilePath(filePath, input.projectUnit.rootPath)
-      : undefined);
-
   return {
     ...basePolicy,
     publicApi: resolvePublicApiPolicy(input, basePolicy),
-    architectureFitness: {
-      ...basePolicy.architectureFitness,
-      touchedFiles: input.execution.step.affectedFiles,
-      requireCycleReduction:
-        basePolicy.architectureFitness.requireCycleReduction ||
-        fitnessContext?.patchIntent === "break_cycle",
-      ...(isTestFilePath !== undefined ? { isTestFilePath } : {}),
-      ...(fitnessContext?.mode !== undefined ? { mode: fitnessContext.mode } : {}),
-      ...(fitnessContext?.patchIntent !== undefined
-        ? { patchIntent: fitnessContext.patchIntent }
-        : {}),
-    },
+    architectureFitness: resolveArchitectureFitnessPolicy(ports, input, basePolicy),
   };
 }
 
@@ -254,7 +274,17 @@ function buildStaticCandidateProviders(
     } satisfies PublicApiProviderPort,
     architectureFitnessProvider: {
       captureBaseline: () => ok(input.baseline.architectureFitness),
-      captureCandidate: () => candidateSession.captureArchitectureFitness(),
+      async captureCandidate() {
+        const res = await candidateSession.captureArchitectureFitness();
+        if (!res.ok) return res;
+        const enriched = await enrichFitnessWithSymbolMetrics({
+          session: candidateSession,
+          snapshot: res.value,
+          structuralGoal: effectivePolicy.architectureFitness.structuralGoal,
+          affectedFiles: input.execution.step.affectedFiles,
+        });
+        return ok(enriched);
+      },
     } satisfies ArchitectureFitnessProviderPort,
     ...(externalChecksProvider !== undefined ? { externalChecksProvider } : {}),
   };

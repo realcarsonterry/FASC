@@ -196,18 +196,23 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
   const projectDetectors = adapters.map((adapter) => adapter.detector);
   const fallbackEmptyToTsconfigNotFound =
     adapters.length === 1 && adapters[0]?.languageId === "typescript";
-
   const inspectWs = (req: InspectWorkspaceInput) =>
     inspectWorkspace({ ...req, projectDetectors: req.projectDetectors ?? projectDetectors });
   const openSession = createRegistrySessionOpener(registry);
   const langAccessors = createLanguagePortAccessors(registry);
   const candidateServiceBindings = createCandidateServicePortBindings();
+  const patchFingerprintPort = createPatchFingerprintPort();
   const cacheOpt = analysisSnapshotCache !== undefined ? { analysisSnapshotCache } : {};
   const sharedReadPorts = {
     inspectWorkspace: inspectWs,
     openAnalysisSession: openSession,
     fallbackEmptyToTsconfigNotFound,
     analysisContextFingerprint: createAnalysisContextFingerprintResolver(registry),
+  };
+  const sharedContractAndEvolution = {
+    discoverContracts: discoverWorkspaceContracts,
+    gitEvolution: createGitEvolutionPort(),
+    sarifIngestion: { ingestSarifFiles },
   };
 
   return {
@@ -221,19 +226,11 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
     assessPorts: {
       ...sharedReadPorts,
       ...cacheOpt,
-      discoverContracts: discoverWorkspaceContracts,
-      gitEvolution: createGitEvolutionPort(),
-      sarifIngestion: { ingestSarifFiles },
+      ...sharedContractAndEvolution,
       getDeadCodeProvider: langAccessors.getDeadCodeProvider,
     },
     inspectSymbolsPorts: sharedReadPorts,
-    planPorts: {
-      ...sharedReadPorts,
-      ...cacheOpt,
-      discoverContracts: discoverWorkspaceContracts,
-      gitEvolution: createGitEvolutionPort(),
-      sarifIngestion: { ingestSarifFiles },
-    },
+    planPorts: { ...sharedReadPorts, ...cacheOpt, ...sharedContractAndEvolution },
     verifyPorts: {
       ...sharedReadPorts,
       runVerificationPipeline,
@@ -254,10 +251,11 @@ export function createWorkflowPorts(input: CreateWorkflowPortsInput): WiredWorkf
       evidenceStore,
       processRunner: DEFAULT_PROCESS_RUNNER,
       ...candidateServiceBindings,
+      readFileFingerprint: patchFingerprintPort.readFingerprint,
     },
     maintenancePorts: { inspectWorkspace: inspectWs, sandboxManager },
     rollbackPorts: { inspectWorkspace: inspectWs, sandboxManager, evidenceStore, ...cacheOpt },
-    patchFingerprintPort: createPatchFingerprintPort(),
+    patchFingerprintPort,
     analysisContextFingerprintDigest: deriveAnalysisContextFingerprintDigest(adapters),
   };
 }
