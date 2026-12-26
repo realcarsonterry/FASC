@@ -204,7 +204,10 @@ async function killWindowsProcessTree(
     return;
   }
 
-  const envResult = buildSanitizedProcessEnv();
+  const envResult = buildSanitizedProcessEnv({
+    extraAllowedKeys: ["LOCALAPPDATA"],
+    envOverrides: { PSModulePath: "" },
+  });
   const helperEnv = envResult.ok ? envResult.value : {};
   const config = resolveWindowsKillConfig(options);
 
@@ -263,15 +266,16 @@ async function killWindowsProcessTree(
 function killPosixProcessTree(child: ChildProcess, pid: number): Promise<void> {
   return new Promise((resolve) => {
     // Child is spawned with `detached: true` on POSIX so `-pid` targets its entire process group.
+    // Do NOT unref this 150ms timer: in standalone CLI runs (e.g. managed-service teardown), it can
+    // be the last active handle on the event loop, so unreffing lets Node exit(0) before stdout flush.
     safeKillPid(-pid, "SIGTERM");
     safeKillChild(child, "SIGTERM");
 
-    const timer = setTimeout(() => {
+    setTimeout(() => {
       safeKillPid(-pid, "SIGKILL");
       safeKillChild(child, "SIGKILL");
       resolve();
     }, POSIX_SIGKILL_GRACE_MS);
-    timer.unref();
   });
 }
 

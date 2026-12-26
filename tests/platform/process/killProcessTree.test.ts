@@ -502,6 +502,7 @@ describe("platform/process killProcessTree", () => {
     expect(isPidAlive(leafPid)).toBe(true);
 
     let powershellRan = false;
+    let powershellHelperResult: WindowsKillHelperResult | undefined;
     await killProcessTree(child, {
       platform: "win32",
       runWindowsHelper: async (request) => {
@@ -518,11 +519,13 @@ describe("platform/process killProcessTree", () => {
           };
         }
         powershellRan = true;
-        return runWindowsKillHelper(request);
+        powershellHelperResult = await runWindowsKillHelper(request);
+        return powershellHelperResult;
       },
     });
 
     expect(powershellRan).toBe(true);
+    expect(powershellHelperResult?.timedOut, JSON.stringify(powershellHelperResult)).toBe(false);
     expect(isPidAlive(leafPid)).toBe(false);
     expect(isPidAlive(midPid)).toBe(false);
     expect(() => fs.rmSync(lockedDir, { recursive: true, force: true })).not.toThrow();
