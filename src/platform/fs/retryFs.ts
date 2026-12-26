@@ -47,11 +47,13 @@ export function defaultRetrySleep(delayMs: number, signal?: AbortSignal): Promis
       clearTimeout(timer);
       reject(createAbortError(signal as AbortSignal));
     };
+    // Do NOT unref this retry timer: retryFsAsync actively awaits it (e.g. during post-commit
+    // worktree cleanup while the lock heartbeat is unref'd). Unreffing lets Node exit(0)
+    // prematurely with empty stdout and an unreleased write lock before retries complete.
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
       resolve();
     }, delayMs);
-    timer.unref();
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }

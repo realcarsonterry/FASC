@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   deleteFileInBoundary,
@@ -128,6 +130,33 @@ describe("platform/fs/retryFs", () => {
     ).rejects.toThrow("user cancelled");
 
     expect(attempts).toBe(1);
+  });
+
+  it("keeps the Node event loop alive during real defaultRetrySleep so CLI cleanup cannot exit early with empty stdout", () => {
+    const retryModuleUrl = pathToFileURL(
+      path.resolve(process.cwd(), "src/platform/fs/retryFs.ts"),
+    ).href;
+    const script = [
+      `import { retryFsAsync } from ${JSON.stringify(retryModuleUrl)};`,
+      // Mirror the repo write lock heartbeat, which is intentionally unref'd.
+      `const heartbeat = setInterval(() => {}, 5000); heartbeat.unref();`,
+      `let attempts = 0;`,
+      `const result = await retryFsAsync(() => {`,
+      `  attempts += 1;`,
+      `  if (attempts < 3) { const e = new Error("locked"); e.code = "EBUSY"; throw e; }`,
+      `  return "recovered";`,
+      `}, { delaysMs: [25, 25] });`,
+      `process.stdout.write(JSON.stringify({ attempts, result }));`,
+    ].join("\n");
+
+    const run = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", script],
+      { encoding: "utf8", timeout: 15_000 },
+    );
+
+    expect(run.status).toBe(0);
+    expect(run.stdout.trim()).toBe(JSON.stringify({ attempts: 3, result: "recovered" }));
   });
 });
 

@@ -1,12 +1,23 @@
 import type {
   UnifiedEscapeHatchFinding,
   UnifiedFileComplexityMetrics,
+  UnifiedSourcePosition,
+  UnifiedUnknownCategory,
 } from "../../../languages/contracts/public.js";
 import type { SymbolId, SymbolKind } from "../../../shared/symbolId.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 
 export type VerificationEscapeHatchFinding = UnifiedEscapeHatchFinding;
 export type VerificationFileComplexityMetrics = UnifiedFileComplexityMetrics;
+
+export interface VerificationBlockingUnknownFinding {
+  readonly id: string;
+  readonly category: UnifiedUnknownCategory;
+  readonly rawCategory: string;
+  readonly file: WorkspacePath;
+  readonly position: UnifiedSourcePosition;
+  readonly reason: string;
+}
 
 export interface VerificationDependencyCycle {
   readonly id: string;
@@ -64,6 +75,7 @@ export interface VerificationArchitectureFitnessSnapshot {
   readonly fileComplexity: readonly VerificationFileComplexityMetrics[];
   readonly dependencyEdges?: readonly VerificationDependencyEdge[];
   readonly symbolMetrics?: readonly VerificationSymbolComplexityMetric[];
+  readonly blockingUnknowns?: readonly VerificationBlockingUnknownFinding[];
 }
 
 export interface ArchitectureFitnessGatePolicy {
@@ -73,6 +85,7 @@ export interface ArchitectureFitnessGatePolicy {
   readonly isTestFilePath?: (filePath: WorkspacePath) => boolean;
   readonly forbidNewCycles: boolean;
   readonly forbidNewEscapeHatches: boolean;
+  readonly forbidNewBlockingUnknowns?: boolean;
   readonly requireCycleReduction: boolean;
   readonly structuralGoal?: StructuralGoalRequest;
   readonly maxEffectiveLines: number;
@@ -84,6 +97,7 @@ export const DEFAULT_ARCHITECTURE_FITNESS_POLICY: ArchitectureFitnessGatePolicy 
   touchedFiles: [],
   forbidNewCycles: true,
   forbidNewEscapeHatches: true,
+  forbidNewBlockingUnknowns: true,
   requireCycleReduction: false,
   maxEffectiveLines: 350,
   maxFunctionLines: 70,
@@ -91,6 +105,7 @@ export const DEFAULT_ARCHITECTURE_FITNESS_POLICY: ArchitectureFitnessGatePolicy 
 };
 
 export type ArchitectureFitnessViolationCode =
+  | "BLOCKING_UNKNOWN_ADDED"
   | "ANTI_CHEAT_ESCAPE_HATCH_ADDED"
   | "CYCLE_REGRESSION"
   | "CYCLE_NOT_REDUCED"

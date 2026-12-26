@@ -13,6 +13,7 @@ export type {
   EscapeHatchCategory,
   EscapeHatchFinding,
   FileComplexityMetrics,
+  FitnessBlockingUnknownFinding,
 } from "./domain/fitnessTypes.js";
 export {
   DEFAULT_SYMBOL_LIST_LIMIT,

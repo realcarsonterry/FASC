@@ -2,6 +2,8 @@ import type {
   StandardEscapeHatchCategory,
   UnifiedEscapeHatchFinding,
   UnifiedFileComplexityMetrics,
+  UnifiedSourcePosition,
+  UnifiedUnknownCategory,
 } from "../../../languages/contracts/public.js";
 import type { WorkspacePath } from "../../../shared/workspacePath.js";
 import type { DependencyCycle } from "./types.js";
@@ -11,6 +13,15 @@ export type EscapeHatchCategory = StandardEscapeHatchCategory;
 export type EscapeHatchFinding = UnifiedEscapeHatchFinding;
 
 export type FileComplexityMetrics = UnifiedFileComplexityMetrics;
+
+export interface FitnessBlockingUnknownFinding {
+  readonly id: string;
+  readonly category: UnifiedUnknownCategory;
+  readonly rawCategory: string;
+  readonly file: WorkspacePath;
+  readonly position: UnifiedSourcePosition;
+  readonly reason: string;
+}
 
 export interface FitnessDependencyEdge {
   readonly from: WorkspacePath;
@@ -23,4 +34,5 @@ export interface ArchitectureFitnessSnapshot {
   readonly escapeHatches: readonly EscapeHatchFinding[];
   readonly fileComplexity: readonly FileComplexityMetrics[];
   readonly dependencyEdges?: readonly FitnessDependencyEdge[];
+  readonly blockingUnknowns?: readonly FitnessBlockingUnknownFinding[];
 }

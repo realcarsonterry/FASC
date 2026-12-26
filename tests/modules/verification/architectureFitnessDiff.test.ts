@@ -465,4 +465,54 @@ describe("verification/domain/architectureFitnessDiff", () => {
     const capped = buildActionableFeedback(gates, 2);
     expect(capped).toHaveLength(2);
   });
+
+  it("blocks net-new blocking unknowns (e.g. eval_call) while allowing unchanged pre-existing blocking unknowns", () => {
+    const baseSnapshot: VerificationArchitectureFitnessSnapshot = {
+      cycleCount: 0,
+      cycles: [],
+      escapeHatches: [],
+      fileComplexity: [makeMetrics("src/internal.ts", 20)],
+      blockingUnknowns: [],
+    };
+    const candWithNewEval: VerificationArchitectureFitnessSnapshot = {
+      ...baseSnapshot,
+      blockingUnknowns: [
+        {
+          id: "eval_call:src/internal.ts:4:10",
+          category: "dynamic_execution",
+          rawCategory: "eval_call",
+          file: ws("src/internal.ts"),
+          position: { line: 4, column: 10 },
+          reason: "Direct eval() invocation executes dynamically constructed code.",
+        },
+      ],
+    };
+
+    const blocked = evaluateArchitectureFitnessDiff(baseSnapshot, candWithNewEval, {
+      ...DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+      touchedFiles: [ws("src/internal.ts")],
+    });
+    expect(blocked.passed).toBe(false);
+    expect(blocked.primaryReasonCode).toBe("BLOCKING_UNKNOWN_ADDED");
+    expect(blocked.violations).toHaveLength(1);
+    expect(blocked.violations[0]?.file).toBe(ws("src/internal.ts"));
+    expect(blocked.violations[0]?.line).toBe(4);
+
+    // Pre-existing blocking unknown with zero net increase is NOT flagged as BLOCKING_UNKNOWN_ADDED
+    // (preflight approvalVerifier handles baseline blocking unknowns with fingerprint-bound approval).
+    const unchanged = evaluateArchitectureFitnessDiff(candWithNewEval, candWithNewEval, {
+      ...DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+      touchedFiles: [ws("src/internal.ts")],
+    });
+    expect(unchanged.passed).toBe(true);
+    expect(unchanged.violations).toHaveLength(0);
+
+    // Policy opt-out is respected when forbidNewBlockingUnknowns is explicitly false.
+    const optedOut = evaluateArchitectureFitnessDiff(baseSnapshot, candWithNewEval, {
+      ...DEFAULT_ARCHITECTURE_FITNESS_POLICY,
+      touchedFiles: [ws("src/internal.ts")],
+      forbidNewBlockingUnknowns: false,
+    });
+    expect(optedOut.passed).toBe(true);
+  });
 });

@@ -250,6 +250,29 @@ async function runExtractSlice(
   return ok(assembleRefactorSliceReport(sliced.value, knownCycles));
 }
 
+function buildArchitectureFitnessSnapshot(
+  facts: RawProjectAnalysisFacts,
+  graph: DependencyGraphReport,
+): ArchitectureFitnessSnapshot {
+  return {
+    cycleCount: graph.cycles.length,
+    cycles: graph.cycles,
+    escapeHatches: facts.escapeHatches,
+    fileComplexity: facts.fileComplexity,
+    dependencyEdges: graph.edges.map((edge) => ({ from: edge.from, to: edge.to })),
+    blockingUnknowns: facts.unknowns
+      .filter((item) => item.severity === "blocking")
+      .map((item) => ({
+        id: item.id,
+        category: item.category,
+        rawCategory: item.rawCategory ?? item.category,
+        file: item.file,
+        position: item.position,
+        reason: item.reason,
+      })),
+  };
+}
+
 export function createAnalysisSession(rawSession: LanguageAnalysisFactsSession): AnalysisSession {
   const state: SessionState = { disposed: false, cachedFacts: null, cachedGraph: null };
 
@@ -295,13 +318,7 @@ export function createAnalysisSession(rawSession: LanguageAnalysisFactsSession):
       if (!facts.ok) return facts;
       const graph = precomputedGraph !== undefined ? ok(precomputedGraph) : await loadGraph(rawSession, state);
       if (!graph.ok) return graph;
-      return ok({
-        cycleCount: graph.value.cycles.length,
-        cycles: graph.value.cycles,
-        escapeHatches: facts.value.escapeHatches,
-        fileComplexity: facts.value.fileComplexity,
-        dependencyEdges: graph.value.edges.map((edge) => ({ from: edge.from, to: edge.to })),
-      });
+      return ok(buildArchitectureFitnessSnapshot(facts.value, graph.value));
     },
     async discoverRelatedTests() {
       const facts = await loadFacts(rawSession, state);

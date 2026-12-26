@@ -411,4 +411,77 @@ describe("workflows/execute-safe-step ArchitectureFitnessGate E2E", () => {
       expect(runGit(repoDir, ["worktree", "list", "--porcelain"]).split("worktree ").length - 1).toBe(1);
     }
   }, 30_000);
+
+  it("blocks and rolls back a patch that introduces a net-new blocking unknown (eval) in a clean file", async () => {
+    const initialHelper = [
+      "export function sum(a: number, b: number): number {",
+      "  return a + b;",
+      "}",
+      "",
+    ].join("\n");
+
+    const { repoDir, managedTempRoot, baseSha } = createTempFitnessGitRepo({
+      "src/index.ts": 'export { sum } from "./helper.ts";\n',
+      "src/helper.ts": initialHelper,
+      "tests/helper.test.ts": [
+        'import assert from "node:assert/strict";',
+        'import test from "node:test";',
+        'import { sum } from "../src/index.ts";',
+        "",
+        'test("sum adds two numbers", () => {',
+        "  assert.equal(sum(2, 3), 5);",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const app = createApplication({ sandboxOptions: { managedTempRoot } });
+    try {
+      const outcome = await app.executeSafeRefactorStep({
+        targetPath: repoDir,
+        transform: {
+          kind: "verifiedPatch",
+          mode: "refactor",
+          intent: "general_refactor",
+          operations: [
+            {
+              kind: "replace_full",
+              path: "src/helper.ts",
+              expectedBeforeFingerprint: computeContentFingerprint(initialHelper),
+              content: [
+                "export function dynamicEval(code: string): unknown {",
+                "  return eval(code);",
+                "}",
+                "export function sum(a: number, b: number): number {",
+                "  return a + b;",
+                "}",
+                "",
+              ].join("\n"),
+            },
+          ],
+        },
+        executionAuthorization: {
+          granted: true,
+          scope: "project_test_execution",
+          grantedBy: "test:blocking-unknown-added",
+        },
+      });
+
+      expect(outcome.status).toBe("rolled_back");
+      if (outcome.status === "rolled_back" && outcome.gateReport !== null) {
+        const fitnessGate = outcome.gateReport.gates.find((g) => g.gateId === "architecture_fitness");
+        expect(fitnessGate?.status).toBe("failed");
+        expect(fitnessGate?.reasonCode).toBe("BLOCKING_UNKNOWN_ADDED");
+        expect(
+          outcome.gateReport.actionableFeedback.some(
+            (item) => item.code === "BLOCKING_UNKNOWN_ADDED",
+          ),
+        ).toBe(true);
+      }
+      expect(runGit(repoDir, ["rev-parse", "HEAD"])).toBe(baseSha);
+      expect(fs.readFileSync(path.join(repoDir, "src/helper.ts"), "utf8")).toBe(initialHelper);
+    } finally {
+      await app.dispose();
+    }
+  }, 30_000);
 });

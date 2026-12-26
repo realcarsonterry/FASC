@@ -9,6 +9,7 @@ import type {
   VerificationArchitectureFitnessSnapshot,
   VerificationEscapeHatchFinding,
 } from "./architectureFitnessTypes.js";
+import { evaluateBlockingUnknownAdditions } from "./blockingUnknownFitnessDiff.js";
 import { evaluateProductionComplexity } from "./complexityFitnessDiff.js";
 import { evaluateStructuralGoal } from "./structuralGoalEvaluator.js";
 
@@ -18,6 +19,7 @@ const LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES: ReadonlySet<StandardEscapeHatchCategor
 ]);
 
 const VIOLATION_PRIORITY: readonly ArchitectureFitnessViolationCode[] = [
+  "BLOCKING_UNKNOWN_ADDED",
   "ANTI_CHEAT_ESCAPE_HATCH_ADDED",
   "CYCLE_REGRESSION",
   "CYCLE_NOT_REDUCED",
@@ -58,6 +60,11 @@ function resolveFilePartition(
     }
   }
   for (const item of [...baseline.escapeHatches, ...candidate.escapeHatches]) {
+    if (!isTestFile(item.file)) {
+      allProd.add(item.file);
+    }
+  }
+  for (const item of [...(baseline.blockingUnknowns ?? []), ...(candidate.blockingUnknowns ?? [])]) {
     if (!isTestFile(item.file)) {
       allProd.add(item.file);
     }
@@ -202,6 +209,38 @@ function selectPrimaryReasonCode(
   return "PASSED";
 }
 
+function evaluateAllEscapeHatches(params: {
+  readonly baseline: VerificationArchitectureFitnessSnapshot;
+  readonly candidate: VerificationArchitectureFitnessSnapshot;
+  readonly partition: FilePartition;
+  readonly policy: ArchitectureFitnessGatePolicy;
+  readonly deltas: Record<string, number>;
+  readonly violations: ArchitectureFitnessViolation[];
+}): void {
+  if (!params.policy.forbidNewEscapeHatches) {
+    return;
+  }
+  checkEscapeHatchesForScope({
+    baseline: params.baseline,
+    candidate: params.candidate,
+    files: params.partition.prodFiles,
+    scopeLabel: "touched production file(s)",
+    deltas: params.deltas,
+    violations: params.violations,
+  });
+  if (params.policy.mode === "lock_behavior") {
+    checkEscapeHatchesForScope({
+      baseline: params.baseline,
+      candidate: params.candidate,
+      files: params.partition.testFiles,
+      allowedCategories: LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES,
+      scopeLabel: "touched test file(s)",
+      deltas: params.deltas,
+      violations: params.violations,
+    });
+  }
+}
+
 export function evaluateArchitectureFitnessDiff(
   baseline: VerificationArchitectureFitnessSnapshot,
   candidate: VerificationArchitectureFitnessSnapshot,
@@ -212,27 +251,17 @@ export function evaluateArchitectureFitnessDiff(
   const violations: ArchitectureFitnessViolation[] = [];
   const warnings: string[] = [];
 
-  if (policy.forbidNewEscapeHatches) {
-    checkEscapeHatchesForScope({
+  if (policy.forbidNewBlockingUnknowns !== false) {
+    evaluateBlockingUnknownAdditions({
       baseline,
       candidate,
       files: partition.prodFiles,
       scopeLabel: "touched production file(s)",
-      deltas,
       violations,
     });
-    if (policy.mode === "lock_behavior") {
-      checkEscapeHatchesForScope({
-        baseline,
-        candidate,
-        files: partition.testFiles,
-        allowedCategories: LOCK_BEHAVIOR_FORBIDDEN_CATEGORIES,
-        scopeLabel: "touched test file(s)",
-        deltas,
-        violations,
-      });
-    }
   }
+
+  evaluateAllEscapeHatches({ baseline, candidate, partition, policy, deltas, violations });
 
   evaluateCycles(baseline, candidate, policy, violations);
 

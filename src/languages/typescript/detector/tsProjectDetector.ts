@@ -19,9 +19,14 @@ import type {
   ProjectDetectorPort,
   ProjectUnitDescriptor,
 } from "../../contracts/public.js";
+import {
+  DEFAULT_TSCONFIG_FILENAME,
+  isReadableRegularFile,
+  PACKAGE_MANIFEST_FILENAME,
+  selectSubdirectoryTsConfigName,
+  shouldScanSubdirectoryTsProjects,
+} from "./tsConfigDiscovery.js";
 
-const DEFAULT_TSCONFIG_FILENAME = "tsconfig.json";
-const PACKAGE_MANIFEST_FILENAME = "package.json";
 const MAX_DETECT_DEPTH = 4;
 const MAX_DETECT_DIRS = 1_000;
 const IGNORED_SCAN_DIRS = new Set([
@@ -50,20 +55,6 @@ function initTypeScriptLanguageId(): LanguageId {
 
 export const TYPESCRIPT_LANGUAGE_ID: LanguageId = initTypeScriptLanguageId();
 
-function isReadableRegularFile(absolutePath: string): boolean {
-  if (!fs.existsSync(absolutePath)) {
-    return false;
-  }
-  try {
-    const stats = fs.statSync(absolutePath);
-    if (!stats.isFile()) return false;
-    fs.accessSync(absolutePath, fs.constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function deriveProjectRootPath(configWorkspacePath: WorkspacePath): ProjectRootPath {
   const dir = path.posix.dirname(configWorkspacePath);
   if (dir === "." || dir === "") return ".";
@@ -80,19 +71,6 @@ function probeManifestPath(
   const resolved = boundary.resolveInside(joined.value);
   if (!resolved.ok) return null;
   return isReadableRegularFile(resolved.value.absolutePath) ? resolved.value.workspacePath : null;
-}
-
-function rootPackageDeclaresWorkspaces(boundary: WorkspaceBoundary): boolean {
-  const resolved = boundary.resolveInside(PACKAGE_MANIFEST_FILENAME);
-  if (!resolved.ok || !isReadableRegularFile(resolved.value.absolutePath)) return false;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(resolved.value.absolutePath, "utf8")) as {
-      workspaces?: unknown;
-    };
-    return Array.isArray(parsed.workspaces) || (typeof parsed.workspaces === "object" && parsed.workspaces !== null);
-  } catch {
-    return false;
-  }
 }
 
 function buildDisplayName(rootPath: ProjectRootPath, variant: string | undefined): string {
@@ -211,8 +189,9 @@ function scanSubdirectoryTsProjects(
     entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
     let foundHere = false;
-    if (current.depth > 0 && entries.some((entry) => entry.name === DEFAULT_TSCONFIG_FILENAME)) {
-      const resolved = wsBoundary.resolveInside(path.join(current.dirAbs, DEFAULT_TSCONFIG_FILENAME));
+    const subConfigName = current.depth > 0 ? selectSubdirectoryTsConfigName(entries) : null;
+    if (subConfigName !== null) {
+      const resolved = wsBoundary.resolveInside(path.join(current.dirAbs, subConfigName));
       if (!resolved.ok && resolved.error.code === "SYMLINK_ESCAPE") {
         return err(makePortError("PROJECT_DETECTION_FAILED", resolved.error.message, "SYMLINK_ESCAPE"));
       }
@@ -271,7 +250,7 @@ async function detectTypeScriptProjects(
     const unit = buildUnitForConfig(wsBoundary, rootConfig.value.workspacePath);
     if (!unit.ok) return unit;
     seedUnits.push(unit.value);
-    if (!rootPackageDeclaresWorkspaces(wsBoundary)) {
+    if (!shouldScanSubdirectoryTsProjects(wsBoundary)) {
       return ok(seedUnits);
     }
   }

@@ -19,6 +19,7 @@ import type {
   ProjectUnitDescriptor,
 } from "../../contracts/public.js";
 import { JAVASCRIPT_LANGUAGE_ID } from "../runtime/managedJsProject.js";
+import { hasAnyTsConfigInDir } from "./tsConfigDiscovery.js";
 
 const PACKAGE_MANIFEST_FILENAME = "package.json";
 const MAX_DETECT_DEPTH = 4;
@@ -135,8 +136,7 @@ function hasSubPackageManifest(
 }
 
 function hasTsConfigInDir(boundary: WorkspaceBoundary, dirAbs: string): boolean {
-  const resolved = boundary.resolveInside(path.join(dirAbs, "tsconfig.json"));
-  return resolved.ok && isReadableFile(resolved.value.absolutePath);
+  return hasAnyTsConfigInDir(boundary, dirAbs);
 }
 
 function enqueueChildDir(

@@ -95,6 +95,7 @@ export type {
   TypeCheckDiffResult,
   TypeCheckGateDetails,
   VerificationArchitectureFitnessSnapshot,
+  VerificationBlockingUnknownFinding,
   VerificationCompilerFingerprint,
   VerificationDecision,
   VerificationDependencyCycle,
