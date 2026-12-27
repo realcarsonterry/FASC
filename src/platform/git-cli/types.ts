@@ -168,7 +168,20 @@ export interface ResolvedGitClientOptions {
   readonly maxOutputBytes: number;
 }
 
+export interface GitTreeChange {
+  readonly path: string;
+  readonly beforeMode: string;
+  readonly afterMode: string;
+  readonly before: string;
+  readonly after: string;
+}
+
 export interface GitClient {
+  readStagedDelta(cwd: string, base: string, signal?: AbortSignal):
+    Promise<Result<{ tree: string; changes: readonly GitTreeChange[] }, GitCliError>>;
+  readBlobText(cwd: string, id: string, signal?: AbortSignal): Promise<Result<string, GitCliError>>;
+  readCommitIdentity(cwd: string, id: string, signal?: AbortSignal):
+    Promise<Result<{ tree: string; parent: string }, GitCliError>>;
   resolveRepoRoot(
     cwd: string,
     signal?: AbortSignal,

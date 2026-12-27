@@ -30,7 +30,8 @@ function read(boundary: WorkspaceBoundary, file: WorkspacePath): Result<string |
     const stat = fs.lstatSync(absolutePath, { throwIfNoEntry: false });
     if (!stat) return ok(null);
     if (!stat.isFile() || stat.size > DEFAULT_DIFF_BUDGET.maxBytes) return err(unavailable(file));
-    return ok(fs.readFileSync(absolutePath, "utf8"));
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(absolutePath));
+    return text.includes("\0") ? err(unavailable(file)) : ok(text);
   } catch {
     return err(unavailable(file));
   }

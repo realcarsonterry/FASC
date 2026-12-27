@@ -6,6 +6,7 @@ import {
   deleteApprovalScopeWireSchema,
   patchOperationsSchema,
   patchPolicySchema,
+  verificationModeSchema,
 } from "../../contracts/public.js";
 import {
   alternativeVerificationSchema,
@@ -70,6 +71,7 @@ export const applyVerifiedPatchWireSchema = z.strictObject({
   allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: z.string().optional(),
+  verificationMode: verificationModeSchema.optional(),
   requireFullToolchain: z.boolean().optional(),
   passEnv: passEnvWireSchema,
   testTarget: testTargetWireSchema.optional(),
@@ -128,6 +130,7 @@ export const applyVerifiedPatchArgsSchema = z
   allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
+  verificationMode: verificationModeSchema.optional(),
   requireFullToolchain: z.boolean().optional(),
   passEnv: passEnvStrictSchema,
   testTarget: testTargetStrictSchema.optional(),

@@ -387,6 +387,10 @@ CLI/MCP 共享 compositeChangeset 审批范围（项目、revision、planFingerp
 
 patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。每个工作树独立保存首次修改前内容，按步骤和验证完成后复核相对初始版本的净行差分。默认为不同写入文件计数，包括原生计划附带的消费者。已审批范围扩张和预算或读取失败终止事务。
 
+组合工作流把已计量的路径和前后指纹经 `CommitTransactionInput.measuredFiles` 传给 sandbox。暂存后，sandbox 通过 platform/git-cli 的 `readStagedDelta` 和 `readBlobText` 核对相对事务基点的完整 Git 树差分。仅接受普通文件，拒绝未经计量的路径、权限变化、含 NUL 或无法可靠解码的内容。文本指纹沿用 UTF-8 BOM 和 CRLF 归一化规则。临时提交后，`readCommitIdentity` 再核对树和唯一父提交。核对失败返回 `VERIFIED_CANDIDATE_MISMATCH`，由工作流回滚。快进使用已检查的提交 SHA。
+
+该检查复用现有模块依赖。Git 对象读取受输出限额约束。没有传入计量清单的单步事务仍沿用原有验证范围。仓库锁约束遵循锁协议的写入方，无法隔离任意外部进程。
+
 ### R4.4
 
 适应度按强连通分量判定，候选成员须属于同一基线分量，Go 优先使用包身份。环总数限制和要求减少环的策略继续生效。
@@ -394,6 +398,8 @@ patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。
 ### R4.5
 
 CLI `--require-full-toolchain` 与 MCP `requireFullToolchain` 只保留既有必需门禁的强制性，不授予执行权限。默认策略兼容。静态预检列出初始必需项，实际验证和 Evidence 的 `policyDisclosure` 列出有效必需项与降级项。
+
+入口契约 `resolveVerificationMode` 统一解析 CLI `--verification-mode standard|strict` 与 MCP `verificationMode`。默认 standard，strict 等价于将原工具链开关置为 true。两种写法同时出现必须一致，未知值或冲突在调用工作流前拒绝。CLI 覆盖 verify、patch 与重构命令，MCP 覆盖 apply_verified_patch 和 apply_safe_refactor_step。
 
 ### R4.6
 

@@ -1,5 +1,6 @@
 import type {
   CommitOutcome,
+  CommitTransactionInput,
   ManualRecoveryInfo,
   SandboxTransactionState,
   SandboxTransactionStatus,
@@ -13,7 +14,7 @@ import type { CleanupDiagnostic } from "../evidence/index.js";
 import type { SafeRefactorTransactionPort } from "./ports.js";
 import type { SafeRefactorErrorCode, SafeRefactorFailureDetail } from "./types.js";
 
-export interface CommitMetadataInput {
+export interface CommitMetadataInput extends Pick<CommitTransactionInput, "measuredFiles"> {
   readonly stagedPaths: readonly WorkspacePath[];
   readonly defaultCommitMessage: string;
   readonly commitMessage?: string;
@@ -238,6 +239,7 @@ export async function finalizeAfterVerification(
   try {
     const commitResult = await tx.commit({
       stagedPaths: commitMeta.stagedPaths,
+      ...(commitMeta.measuredFiles ? { measuredFiles: commitMeta.measuredFiles } : {}),
       commitMessage,
       ...(commitMeta.authorName !== undefined ? { authorName: commitMeta.authorName } : {}),
       ...(commitMeta.authorEmail !== undefined ? { authorEmail: commitMeta.authorEmail } : {}),

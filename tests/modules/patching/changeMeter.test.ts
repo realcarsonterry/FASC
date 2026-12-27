@@ -64,3 +64,10 @@ it("rechecks after initial measurement", () => {
   write(a,"one\ntwo");
   expect(meter.measure().ok).toBe(false);
 });
+
+it.each([[0, 97], [195, 40]])("refuses binary and malformed UTF-8 input (%i, %i)", (first, second) => {
+  const meter = createChangeMeter(root, 1, 10);
+  expect(meter.capture([a]).ok).toBe(true);
+  fs.writeFileSync(path.join(root, a), Buffer.from([first, second]));
+  expect(meter.measure()).toMatchObject({ ok: false, error: { code: "CHANGESET_DIFF_UNAVAILABLE" } });
+});

@@ -1,3 +1,4 @@
+import { checkCommitIdentity, checkMeasuredIndex } from "./measuredCommit.js";
 import { createWorkspaceBoundary } from "../../platform/fs/workspaceBoundary.js";
 import type { GitClient, GitCliError } from "../../platform/git-cli/types.js";
 import { err, ok } from "../../shared/result.js";
@@ -212,6 +213,7 @@ async function finalizeMergedTransaction(
 }
 
 async function finishFastForwardMerge(
+  verifiedSha: string,
   params: CreateSandboxTransactionParams,
   signal?: AbortSignal,
 ): Promise<Result<CommitOutcome, SandboxError>> {
@@ -242,7 +244,7 @@ async function finishFastForwardMerge(
 
   const mergeResult = await params.gitClient.mergeFastForwardOnly({
     cwd: params.canonicalRepoRoot,
-    sourceBranch: params.identity.tempBranch,
+    sourceBranch: verifiedSha,
     ...(signal !== undefined ? { signal } : {}),
   });
 
@@ -311,6 +313,8 @@ export async function executeCommitWorkflow(
     return err(mapGitCommitError(stageResult.error));
   }
 
+  const checked = await checkMeasuredIndex(params, input);
+  if (!checked.ok) return checked;
   const commitResult = await params.gitClient.commit({
     cwd: params.worktreePath,
     message: input.commitMessage,
@@ -322,5 +326,8 @@ export async function executeCommitWorkflow(
     return err(mapGitCommitError(commitResult.error));
   }
 
-  return finishFastForwardMerge(params, input.signal);
+  const sha = commitResult.value.sha;
+  const verified = await checkCommitIdentity(params, sha, checked.value, input.signal);
+  if (!verified.ok) return verified;
+  return finishFastForwardMerge(sha, params, input.signal);
 }

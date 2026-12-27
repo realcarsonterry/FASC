@@ -39,3 +39,41 @@ describe("R4.5 full toolchain selection", () => {
     });
   }
 });
+
+describe("verification mode compatibility", () => {
+  it.each(["strict", "standard"] as const)("CLI accepts %s without execution permissions", mode => {
+    const command = attachCliTestExecutionOptions(new Command().exitOverride(), {
+      includeAlternativeVerification: true,
+    });
+    command.configureOutput({ writeErr: vi.fn() }).parse(["--verification-mode", mode], { from: "user" });
+    const parsed = parseCliTestExecutionOptions(command.opts(), undefined, {
+      writeStdout: vi.fn(), writeStderr: vi.fn(),
+    });
+    expect(parsed && toWorkflowTestExecutionFields(parsed)).toEqual(
+      mode === "strict" ? { requireFullToolchain: true } : {},
+    );
+  });
+  it("rejects conflicting or unknown CLI modes", () => {
+    const io = {writeStdout: vi.fn(), writeStderr: vi.fn()};
+    for (const verificationMode of ["standard", "unsafe"]) {
+      expect(parseCliTestExecutionOptions({verificationMode, requireFullToolchain:true}, undefined, io)).toBeNull();
+    }
+  });
+  for (const [name, wire, strict, fields] of [
+    ["patch", applyVerifiedPatchWireSchema, applyVerifiedPatchArgsSchema,
+      { operations: [{ kind: "create", path: "src/a.ts", content: "export {};" }] }],
+    ["rename", applySafeRefactorWireSchema, applySafeRefactorArgsSchema,
+      { operation: "renameSymbol", symbolId: "symbol", newName: "next" }],
+  ] as const) {
+    it("MCP validates and resolves named modes for " + name, () => {
+      const input = { workspacePath: ".", ...fields };
+      for (const verificationMode of ["strict", "standard"]) {
+        const request = { ...input, verificationMode };
+        const args = strict.parse(wire.parse(request));
+        expect(buildTestExecutionInput(args)).toEqual({requireFullToolchain:verificationMode === "strict"});
+        expect(strict.safeParse({...request, requireFullToolchain:verificationMode !== "strict"}).success).toBe(false);
+      }
+      expect(wire.safeParse({...input, verificationMode:"unsafe"}).success).toBe(false);
+    });
+  }
+});

@@ -78,6 +78,8 @@ export {
   passEnvWireSchema,
   testTargetStrictSchema,
   testTargetWireSchema,
+  resolveVerificationMode,
+  verificationModeSchema,
   validateAlternativeVerificationCombination,
 } from "./testExecutionArgs.js";
 export type {

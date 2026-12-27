@@ -10,11 +10,13 @@ import {
   normalizeManagedServiceProfile,
   parsePassEnvCliArgs,
   parseTestTargetCliArgs,
+  resolveVerificationMode,
   validateAlternativeVerificationCombination,
 } from "../contracts/public.js";
 import type { CliIo } from "./types.js";
 
 export interface RawCliTestExecutionOptions {
+  readonly verificationMode?: string | undefined;
   readonly requireFullToolchain?: boolean | undefined;
   readonly passEnv?: readonly string[] | undefined;
   readonly testTarget?: string | undefined;
@@ -76,6 +78,11 @@ export function parseCliTestExecutionOptions(
   publicApiMode: string | undefined,
   io: CliIo,
 ): ParsedCliTestExecutionOptions | null {
+  const mode = resolveVerificationMode(raw.verificationMode, raw.requireFullToolchain);
+  if (!mode.ok) {
+    io.writeStderr(`Error [INVALID_ARGUMENTS]: ${mode.error}\n`);
+    return null;
+  }
   const passEnvResult = parsePassEnvCliArgs(raw.passEnv);
   if (!passEnvResult.ok) {
     io.writeStderr(`Error [INVALID_ARGUMENTS]: ${passEnvResult.error}\n`);
@@ -113,7 +120,7 @@ export function parseCliTestExecutionOptions(
   }
 
   return {
-    requireFullToolchain: raw.requireFullToolchain === true,
+    requireFullToolchain: mode.value === true,
     passEnv: passEnvResult.value,
     ...(targetResult.value !== undefined ? { testTarget: targetResult.value } : {}),
     ...(serviceProfile !== undefined ? { serviceProfile } : {}),
@@ -148,6 +155,7 @@ export function attachCliTestExecutionOptions(
   options: { readonly includeAlternativeVerification: boolean },
 ): Command {
   command
+    .option("--verification-mode <mode>", "standard (default) or strict. Strict keeps required gates mandatory without granting execution")
     .option("--require-full-toolchain", "Keep unavailable required gates mandatory without granting execution")
     .option(
       "--pass-env <keys>",

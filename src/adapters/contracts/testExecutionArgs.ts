@@ -2,6 +2,22 @@ import { z } from "zod";
 import { err, ok } from "../../shared/result.js";
 import type { Result } from "../../shared/result.js";
 
+export const verificationModeSchema = z.enum(["standard", "strict"]);
+
+export function resolveVerificationMode(
+  mode: string | undefined,
+  legacy: boolean | undefined,
+): Result<boolean | undefined, string> {
+  if (mode === undefined) return ok(legacy);
+  const parsed = verificationModeSchema.safeParse(mode);
+  if (!parsed.success) return err("Verification mode must be standard or strict.");
+  const strict = parsed.data === "strict";
+  if (legacy !== undefined && legacy !== strict) {
+    return err("Verification mode conflicts with the full toolchain flag.");
+  }
+  return ok(strict);
+}
+
 const ENV_KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SHELL_META_PATTERN = /[;&|`$<>()\r\n\0]/;
 const MAX_PASS_ENV_KEYS = 32;

@@ -157,7 +157,11 @@ async function executeCandidateAndFinalize(params: {
     ? await finalizeAfterVerification(
         tx,
         candidate.gateReport,
-        buildCommitMeta(ports, meta.input, params.projectUnit, execution.step, appliedPaths),
+        {
+          ...buildCommitMeta(ports, meta.input, params.projectUnit, execution.step, appliedPaths),
+          ...(candidate.rawReceipt.operation === "compositeChangeset"
+            ? { measuredFiles: candidate.rawReceipt.appliedFiles } : {}),
+        },
         meta.cleanupDiagnostics,
       )
     : await finalizeAfterExecutionFailure(tx, candidate.failure, meta.cleanupDiagnostics);

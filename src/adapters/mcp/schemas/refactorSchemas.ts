@@ -5,6 +5,7 @@ import {
   compositeChangesetWireSchema,
   structuralGoalStrictSchema,
   structuralGoalWireSchema,
+  verificationModeSchema,
 } from "../../contracts/public.js";
 import {
   REFACTOR_OPERATIONS,
@@ -170,6 +171,7 @@ export const applySafeRefactorWireSchema = z.strictObject({
   allowManagedServiceExecution: z.boolean().optional(),
   typecheckEngine: z.enum(["builtin", "local"]).optional(),
   testExecutionReason: z.string().optional(),
+  verificationMode: verificationModeSchema.optional(),
   requireFullToolchain: z.boolean().optional(),
   passEnv: passEnvWireSchema,
   testTarget: testTargetWireSchema.optional(),
@@ -304,6 +306,7 @@ export const applySafeRefactorArgsSchema = z
     allowManagedServiceExecution: z.boolean().optional(),
     typecheckEngine: z.enum(["builtin", "local"]).optional(),
     testExecutionReason: nonEmptyTrimmedString("testExecutionReason").optional(),
+    verificationMode: verificationModeSchema.optional(),
     requireFullToolchain: z.boolean().optional(),
     passEnv: passEnvStrictSchema,
     testTarget: testTargetStrictSchema.optional(),

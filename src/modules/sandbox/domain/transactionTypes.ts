@@ -152,6 +152,7 @@ export type NonDirtySandboxErrorCode =
   | "LOCK_COORDINATION_UNAVAILABLE"
   | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "DEPENDENCY_RESOLUTION_UNAVAILABLE"
+  | "VERIFIED_CANDIDATE_MISMATCH"
   | "INVALID_STAGED_PATHS"
   | "NOTHING_TO_COMMIT"
   | "INVALID_TRANSACTION_STATE"
@@ -181,6 +182,11 @@ export interface BeginTransactionInput {
 }
 
 export interface CommitTransactionInput {
+  readonly measuredFiles?: readonly {
+    readonly path: WorkspacePath;
+    readonly beforeFingerprint: string | null;
+    readonly afterFingerprint: string | null;
+  }[];
   readonly stagedPaths: readonly WorkspacePath[];
   readonly commitMessage: string;
   readonly authorName?: string;

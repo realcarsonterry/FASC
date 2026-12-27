@@ -1,3 +1,4 @@
+import { computeContentFingerprint } from "../../../src/platform/fs/atomicWrite.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -438,4 +439,79 @@ describe("modules/sandbox integration (temporary real Git repos)", () => {
 
     await tx.rollback();
   });
+});
+
+// A verified composite must never merge an index that diverges from its measured change set.
+describe("measured commit binding", () => {
+  it("binds creates and deletes to the recorded Git tree", async () => {
+    const repo = await createTempGitRepo();
+    const manager = createSandboxManager({ managedTempRoot: repo.managedTempRoot });
+    const begun = await manager.begin({ workspacePath: repo.repoDir });
+    if (!begun.ok) throw new Error(begun.error.message);
+    const tx = begun.value;
+    tx.markExecuting();
+    const removed = mustWorkspacePath("src/index.ts");
+    const added = mustWorkspacePath("src/new file.ts");
+    const next = "export const version = 2;\n";
+    fs.unlinkSync(path.join(tx.worktreePath, removed));
+    fs.writeFileSync(path.join(tx.worktreePath, added), next);
+    tx.markVerified();
+    const result = await tx.commit({
+      stagedPaths: [added, removed],
+      measuredFiles: [
+        { path: removed, beforeFingerprint: computeContentFingerprint("export const version = 1;\n"), afterFingerprint: null },
+        { path: added, beforeFingerprint: null, afterFingerprint: computeContentFingerprint(next) },
+      ],
+      commitMessage: "change entry",
+    });
+    if (!result.ok) await tx.rollback();
+    expect(result).toMatchObject({ ok: true, value: { kind: "committed" } });
+    expect(fs.existsSync(path.join(repo.repoDir, removed))).toBe(false);
+    expect(fs.readFileSync(path.join(repo.repoDir, added), "utf8")).toBe(next);
+  });
+
+  it.each(["extra", "changed", "after-stage", "ok"] as const)(
+    "compares the staged paths, blobs and committed tree (%s)", async scenario => {
+      const repo = await createTempGitRepo();
+      const git = createGitClient();
+      const manager = createSandboxManagerWithGitClient({
+        ...git,
+        async commit(input) {
+          if (scenario === "after-stage") {
+            fs.writeFileSync(path.join(input.cwd, "README.md"), "unexpected");
+            await runGitInRepo(input.cwd, ["add", "README.md"]);
+          }
+          return git.commit(input);
+        },
+      }, { managedTempRoot: repo.managedTempRoot });
+      const begun = await manager.begin({ workspacePath: repo.repoDir });
+      if (!begun.ok) throw new Error(begun.error.message);
+      const tx = begun.value;
+      tx.markExecuting();
+      const file = mustWorkspacePath("src/index.ts");
+      const next = "export const version = 2;\n";
+      fs.writeFileSync(path.join(tx.worktreePath, file), scenario === "changed" ? "drift" : next);
+      if (scenario === "extra") {
+        fs.writeFileSync(path.join(tx.worktreePath, "README.md"), "unexpected");
+        await runGitInRepo(tx.worktreePath, ["add", "README.md"]);
+      }
+      tx.markVerified();
+      const result = await tx.commit({
+        stagedPaths: [file], commitMessage: "change measured file",
+        measuredFiles: [{ path: file,
+          beforeFingerprint: computeContentFingerprint("export const version = 1;\n"),
+          afterFingerprint: computeContentFingerprint(next) }],
+      });
+      if (scenario === "ok") {
+        expect(result).toMatchObject({ ok:true, value:{ kind:"committed" } });
+        expect(fs.readFileSync(path.join(repo.repoDir,file),"utf8")).toBe(next);
+      } else {
+        if (!result.ok) expect((await tx.rollback()).ok).toBe(true);
+        expect(result).toMatchObject({ok:false,error:{code:"VERIFIED_CANDIDATE_MISMATCH"}});
+        expect(await runGitInRepo(repo.repoDir, ["rev-parse","HEAD"])).toBe(repo.initialSha);
+      }
+      const trees = await runGitInRepo(repo.repoDir, ["worktree", "list", "--porcelain"]);
+      expect(trees.match(/^worktree /gm)).toHaveLength(1);
+    },
+  );
 });

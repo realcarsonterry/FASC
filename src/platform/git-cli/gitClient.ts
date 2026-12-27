@@ -1,3 +1,4 @@
+import { createTreeReader } from "./gitTreeOps.js";
 import { readCommitHistorySummaryImpl } from "./gitEvolutionOps.js";
 import {
   getHeadStateImpl,
@@ -32,6 +33,7 @@ export function createGitClient(clientOptions?: GitClientOptions): GitClient {
   };
 
   return {
+    ...createTreeReader(options),
     resolveRepoRoot: (cwd, signal) => resolveRepoRootImpl(cwd, options, signal),
     getStatus: (cwd, signal) => getStatusImpl(cwd, options, signal),
     getHeadState: (cwd, signal) => getHeadStateImpl(cwd, options, signal),

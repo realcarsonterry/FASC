@@ -5,6 +5,7 @@ import {
   managedServiceProfileSchema,
   normalizeManagedServiceProfile,
   normalizeTestTargetArg,
+  resolveVerificationMode,
   passEnvStrictSchema,
   passEnvWireSchema,
   testTargetStrictSchema,
@@ -101,6 +102,7 @@ export {
 
 export interface TestExecutionMcpFields {
   readonly publicApiMode?: PublicApiScopeMode | undefined;
+  readonly verificationMode?: string | undefined;
   readonly requireFullToolchain?: boolean | undefined;
   readonly passEnv?: readonly string[] | undefined;
   readonly testTarget?: {
@@ -116,6 +118,8 @@ export function validateTestExecutionFields(
   data: TestExecutionMcpFields,
   ctx: z.RefinementCtx,
 ): void {
+  const mode = resolveVerificationMode(data.verificationMode, data.requireFullToolchain);
+  if (!mode.ok) ctx.addIssue({ code: "custom", path: ["verificationMode"], message: mode.error });
   const altIssue = validateAlternativeVerificationCombination(
     data.publicApiMode,
     data.alternativeVerification,
@@ -143,8 +147,10 @@ export function buildTestExecutionInput(fields: TestExecutionMcpFields): {
   readonly serviceProfile?: ManagedServiceProfileContract;
   readonly alternativeVerification?: AlternativeVerificationKindArg;
 } {
+  const mode = resolveVerificationMode(fields.verificationMode, fields.requireFullToolchain);
+  if (!mode.ok) throw new Error(mode.error);
   return {
-    ...(fields.requireFullToolchain !== undefined ? { requireFullToolchain: fields.requireFullToolchain } : {}),
+    ...(mode.value !== undefined ? { requireFullToolchain: mode.value } : {}),
     ...(fields.passEnv !== undefined && fields.passEnv.length > 0 ? { passEnv: fields.passEnv } : {}),
     ...(fields.testTarget !== undefined ? { testTarget: normalizeTestTargetArg(fields.testTarget) } : {}),
     ...(fields.serviceProfile !== undefined
