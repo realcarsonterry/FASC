@@ -203,6 +203,11 @@ describe("verification/domain/capabilityPolicy", () => {
     });
 
     expect(report.decision).toBe("safe_to_commit");
+    expect(report).toMatchObject({ policyDisclosure: {
+      originallyRequired: ["typecheck", "public_api", "architecture_fitness", "project_tests"],
+      effectivelyRequired: ["public_api", "architecture_fitness"],
+      degradedGates: ["typecheck", "project_tests"], degraded: true, requireFullToolchain: false,
+    } });
     const typecheckGate = report.gates.find((g) => g.gateId === "typecheck");
     const testGate = report.gates.find((g) => g.gateId === "project_tests");
     expect(typecheckGate?.status).toBe("skipped");
@@ -263,6 +268,10 @@ describe("verification/domain/capabilityPolicy", () => {
     });
 
     expect(report.decision).toBe("inconclusive");
+    expect(report).toMatchObject({ policyDisclosure: {
+      degradedGates: [], degraded: false, requireFullToolchain: true,
+      effectivelyRequired: expect.arrayContaining(["typecheck"]),
+    } });
     const typecheckGate = report.gates.find((g) => g.gateId === "typecheck");
     expect(typecheckGate?.status).toBe("skipped");
     expect(typecheckGate?.reasonCode).toBe("TOOL_NOT_AVAILABLE");

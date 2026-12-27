@@ -4,6 +4,7 @@ export {
 } from "./domain/actionableFeedback.js";
 export {
   aggregateVerificationDecision,
+  getRequiredEnabledGates,
   isCandidateBuildAuthorized,
   isDependencyInstallAuthorized,
   isExecutableConfigAuthorized,

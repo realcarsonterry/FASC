@@ -390,3 +390,7 @@ patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。
 ### R4.4
 
 适应度按强连通分量判定，候选成员须属于同一基线分量，Go 优先使用包身份。环总数限制和要求减少环的策略继续生效。
+
+### R4.5
+
+CLI `--require-full-toolchain` 与 MCP `requireFullToolchain` 只保留既有必需门禁的强制性，不授予执行权限。默认策略兼容。静态预检列出初始必需项，实际验证和 Evidence 的 `policyDisclosure` 列出有效必需项与降级项。

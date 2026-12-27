@@ -15,6 +15,7 @@ import {
 import type { CliIo } from "./types.js";
 
 export interface RawCliTestExecutionOptions {
+  readonly requireFullToolchain?: boolean | undefined;
   readonly passEnv?: readonly string[] | undefined;
   readonly testTarget?: string | undefined;
   readonly serviceProfileId?: string | undefined;
@@ -26,6 +27,7 @@ export interface RawCliTestExecutionOptions {
 }
 
 export interface ParsedCliTestExecutionOptions {
+  readonly requireFullToolchain: boolean;
   readonly passEnv: readonly string[];
   readonly testTarget?: TestTarget;
   readonly serviceProfile?: ManagedServiceProfile;
@@ -111,6 +113,7 @@ export function parseCliTestExecutionOptions(
   }
 
   return {
+    requireFullToolchain: raw.requireFullToolchain === true,
     passEnv: passEnvResult.value,
     ...(targetResult.value !== undefined ? { testTarget: targetResult.value } : {}),
     ...(serviceProfile !== undefined ? { serviceProfile } : {}),
@@ -123,12 +126,14 @@ export function parseCliTestExecutionOptions(
 }
 
 export function toWorkflowTestExecutionFields(parsed: ParsedCliTestExecutionOptions): {
+  readonly requireFullToolchain?: boolean;
   readonly passEnv?: readonly string[];
   readonly testTarget?: TestTarget;
   readonly serviceProfile?: ManagedServiceProfile;
   readonly alternativeVerification?: ApplicationAlternativeVerificationKind;
 } {
   return {
+    ...(parsed.requireFullToolchain ? { requireFullToolchain: true } : {}),
     ...(parsed.passEnv.length > 0 ? { passEnv: parsed.passEnv } : {}),
     ...(parsed.testTarget !== undefined ? { testTarget: parsed.testTarget } : {}),
     ...(parsed.serviceProfile !== undefined ? { serviceProfile: parsed.serviceProfile } : {}),
@@ -143,6 +148,7 @@ export function attachCliTestExecutionOptions(
   options: { readonly includeAlternativeVerification: boolean },
 ): Command {
   command
+    .option("--require-full-toolchain", "Keep unavailable required gates mandatory without granting execution")
     .option(
       "--pass-env <keys>",
       "Allowlisted host environment variable key(s) to pass through (comma-separated or repeatable; key names only)",

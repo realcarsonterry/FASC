@@ -63,6 +63,11 @@ export interface StaticTestClassificationSummary {
 }
 
 export interface ProjectVerificationPreflightPlan {
+  readonly policyDisclosure: {
+    readonly originallyRequired: readonly VerificationGateId[];
+    readonly effectivelyRequired: null;
+    readonly resolution: "pending_runtime";
+  };
   readonly projectId: ProjectUnitId;
   readonly language: LanguageId;
   readonly rootPath: ProjectRootPath;

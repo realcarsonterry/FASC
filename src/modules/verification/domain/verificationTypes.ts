@@ -1,3 +1,4 @@
+import type { PolicyDisclosure, VerificationGateId } from "./verificationGates.js";
 import type {
   ApiCoverage,
   ApiScopeMode,
@@ -80,12 +81,7 @@ export type VerificationPublicApiExportEntry = UnifiedPublicApiExportEntry;
 export type VerificationCompilerFingerprint = UnifiedAnalyzerConfigFingerprint;
 export type VerificationPublicApiSnapshot = UnifiedPublicApiSnapshot;
 
-export type VerificationGateId =
-  | "typecheck"
-  | "public_api"
-  | "architecture_fitness"
-  | "external_checks"
-  | "project_tests";
+export type { VerificationGateId } from "./verificationGates.js";
 
 export type GateStatus = "passed" | "failed" | "skipped" | "needs_approval" | "inconclusive";
 export type VerificationDecision =
@@ -367,6 +363,7 @@ export interface VerificationReportSummary {
 }
 
 export interface VerificationReport {
+  readonly policyDisclosure?: PolicyDisclosure;
   readonly schemaVersion: "1.0";
   readonly decision: VerificationDecision;
   readonly decisionReason: string;

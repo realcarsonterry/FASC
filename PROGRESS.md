@@ -2155,3 +2155,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 ## R4.4 · 循环成员校验
 
 新增回归在修复前 7 项失败。修复后差分与端到端适应度套件 24/24 通过，typecheck 和定向 ESLint 通过。
+
+## R4.5 · 严格工具链与策略披露
+
+CLI、MCP、预检、能力策略套件先有 9 项失败，修复后 15/15 通过。首次定向 lint 指出函数超长，提取策略披露后定向 ESLint 和 typecheck 通过。

@@ -1,3 +1,4 @@
+import { ALL_GATE_IDS } from "./verificationGates.js";
 import type {
   CapabilityEntry,
   CapabilityId,
@@ -38,13 +39,7 @@ const GATE_CAPABILITY_MAP: Readonly<Record<VerificationGateId, CapabilityId>> = 
   project_tests: "gate_project_tests",
 };
 
-const ALL_GATE_IDS: readonly VerificationGateId[] = [
-  "typecheck",
-  "public_api",
-  "architecture_fitness",
-  "external_checks",
-  "project_tests",
-];
+
 
 function getProbeForGate(
   gateId: VerificationGateId,

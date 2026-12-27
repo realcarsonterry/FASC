@@ -97,6 +97,10 @@ function assertExplainGatesProjectPlan(cliReport: DoctorWorkspaceReport): void {
   expect(cliReport.gatePlan).toBeDefined();
   expect(cliReport.gatePlan?.tier).toBe("tier0_static");
   const cliProject = cliReport.gatePlan?.projects[0];
+  expect(cliProject).toMatchObject({ policyDisclosure: {
+    originallyRequired: ["typecheck", "public_api", "architecture_fitness", "project_tests"],
+    effectivelyRequired: null, resolution: "pending_runtime",
+  } });
   expect(cliProject?.dependencyPlan.capabilities.staticResolution.status).toBe("available");
   expect(cliProject?.dependencyPlan.capabilities.runtimeResolution.status).toBe("partial");
   expect(cliProject?.toolchainPlan.localToolchainDetected).toBe(true);

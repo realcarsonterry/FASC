@@ -3,7 +3,7 @@ import type {
   ProjectUnitDescriptor,
 } from "../../languages/contracts/public.js";
 import type { WorktreeDependencyStrategy } from "../../modules/sandbox/public.js";
-import { DEFAULT_REFACTOR_VERIFICATION_POLICY } from "../../modules/verification/public.js";
+import { DEFAULT_REFACTOR_VERIFICATION_POLICY, getRequiredEnabledGates } from "../../modules/verification/public.js";
 import type {
   ExecutionAuthorization,
   VerificationPolicy,
@@ -178,6 +178,11 @@ export async function buildProjectVerificationPreflightPlan(
     gates,
   );
   return {
+    policyDisclosure: {
+      originallyRequired: getRequiredEnabledGates(policy),
+      effectivelyRequired: null,
+      resolution: "pending_runtime",
+    },
     projectId: params.projectUnit.projectId,
     language: params.projectUnit.language,
     rootPath: params.projectUnit.rootPath,

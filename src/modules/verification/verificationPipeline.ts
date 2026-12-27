@@ -1,5 +1,5 @@
 import { buildActionableFeedback } from "./domain/actionableFeedback.js";
-import { aggregateVerificationDecision } from "./domain/aggregateDecision.js";
+import { aggregateVerificationDecision, getRequiredEnabledGates } from "./domain/aggregateDecision.js";
 import { resolveEffectiveVerificationPolicy } from "./domain/capabilityPolicy.js";
 import {
   DEFAULT_REFACTOR_VERIFICATION_POLICY,
@@ -18,13 +18,7 @@ import { buildSyntheticGateReport } from "./gateFallbacks.js";
 
 export type { RunVerificationPipelineInput } from "./gateDispatcher.js";
 
-const GATE_EXECUTION_ORDER: readonly VerificationGateId[] = [
-  "typecheck",
-  "public_api",
-  "architecture_fitness",
-  "external_checks",
-  "project_tests",
-];
+import { ALL_GATE_IDS } from "./domain/verificationGates.js";
 
 interface GateSkipNotice {
   readonly reasonCode: "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE";
@@ -102,6 +96,15 @@ function extractReportProvenance(gates: readonly VerificationGateReport[]) {
   return undefined;
 }
 
+function describePolicy(input: RunVerificationPipelineInput, effectivelyRequired: readonly VerificationGateId[]) {
+  const originallyRequired = getRequiredEnabledGates(input.policy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY);
+  const degradedGates = originallyRequired.filter(id => !effectivelyRequired.includes(id));
+  return {
+    originallyRequired, effectivelyRequired, degradedGates, degraded: degradedGates.length > 0,
+    requireFullToolchain: input.policyResolutionOptions?.requireFullToolchain === true,
+  };
+}
+
 export async function runVerificationPipeline(
   input: RunVerificationPipelineInput,
 ): Promise<VerificationReport> {
@@ -109,7 +112,7 @@ export async function runVerificationPipeline(
   const reports: VerificationGateReport[] = [];
   let failedGateId: VerificationGateId | null = null;
 
-  for (const gateId of GATE_EXECUTION_ORDER) {
+  for (const gateId of ALL_GATE_IDS) {
     if (!policy.gates[gateId].enabled) {
       continue;
     }
@@ -160,6 +163,7 @@ export async function runVerificationPipeline(
   const provenance = extractReportProvenance(reports);
   return {
     schemaVersion: "1.0",
+    policyDisclosure: describePolicy(input, aggregation.requiredGates),
     decision: aggregation.decision,
     decisionReason: aggregation.reason,
     policy,

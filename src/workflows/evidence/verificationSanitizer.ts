@@ -320,6 +320,7 @@ export function sanitizeVerificationReport(
     decision: report.decision,
     decisionReason: sanitizeTextForEvidence(report.decisionReason, context),
     policy: report.policy,
+    ...(report.policyDisclosure ? { policyDisclosure: report.policyDisclosure } : {}),
     gates: report.gates.map((gate) => sanitizeGateReport(gate, context)),
     summary: { ...report.summary },
     actionableFeedback: sanitizeActionableFeedback(report.actionableFeedback, context),

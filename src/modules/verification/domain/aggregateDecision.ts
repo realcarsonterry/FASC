@@ -8,13 +8,7 @@ import type {
   VerificationPolicy,
 } from "./verificationTypes.js";
 
-const ALL_GATE_IDS: readonly VerificationGateId[] = [
-  "typecheck",
-  "public_api",
-  "architecture_fitness",
-  "external_checks",
-  "project_tests",
-];
+import { ALL_GATE_IDS } from "./verificationGates.js";
 
 function collectAuthorizationScopes(
   authorization: ExecutionAuthorization | undefined,
@@ -93,7 +87,7 @@ export function isExecutableConfigAuthorized(
   );
 }
 
-function getRequiredEnabledGates(policy: VerificationPolicy): readonly VerificationGateId[] {
+export function getRequiredEnabledGates(policy: VerificationPolicy): readonly VerificationGateId[] {
   return ALL_GATE_IDS.filter(
     (gateId) => policy.gates[gateId].enabled && policy.gates[gateId].required,
   );

@@ -77,9 +77,7 @@ function buildVerifyWorkspaceInput(
     ...(scopeArgs.entryFiles !== undefined ? { publicApiEntryFiles: scopeArgs.entryFiles } : {}),
     ...(scopeArgs.scope !== undefined ? { publicApiScope: scopeArgs.scope } : {}),
     ...(args.typecheckEngine !== undefined ? { typecheckEngine: args.typecheckEngine } : {}),
-    ...(testFields.passEnv !== undefined ? { passEnv: testFields.passEnv } : {}),
-    ...(testFields.testTarget !== undefined ? { testTarget: testFields.testTarget } : {}),
-    ...(testFields.serviceProfile !== undefined ? { serviceProfile: testFields.serviceProfile } : {}),
+    ...testFields,
     ...(authorization !== undefined ? { authorization } : {}),
   };
 }

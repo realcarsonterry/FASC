@@ -101,6 +101,7 @@ export {
 
 export interface TestExecutionMcpFields {
   readonly publicApiMode?: PublicApiScopeMode | undefined;
+  readonly requireFullToolchain?: boolean | undefined;
   readonly passEnv?: readonly string[] | undefined;
   readonly testTarget?: {
     readonly kind: "self-contained" | "managed-service" | "external-service";
@@ -136,12 +137,14 @@ export function validateTestExecutionFields(
 }
 
 export function buildTestExecutionInput(fields: TestExecutionMcpFields): {
+  readonly requireFullToolchain?: boolean;
   readonly passEnv?: readonly string[];
   readonly testTarget?: TestTargetContract;
   readonly serviceProfile?: ManagedServiceProfileContract;
   readonly alternativeVerification?: AlternativeVerificationKindArg;
 } {
   return {
+    ...(fields.requireFullToolchain !== undefined ? { requireFullToolchain: fields.requireFullToolchain } : {}),
     ...(fields.passEnv !== undefined && fields.passEnv.length > 0 ? { passEnv: fields.passEnv } : {}),
     ...(fields.testTarget !== undefined ? { testTarget: normalizeTestTargetArg(fields.testTarget) } : {}),
     ...(fields.serviceProfile !== undefined
