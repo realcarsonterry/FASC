@@ -197,6 +197,11 @@ function summarizeCompositeStepsAndBudget(params: {
   return ok({ stepEntries, affectedFiles, deletedFiles, totalEstimatedChangedLines });
 }
 
+function canonicalFields(_key: string, value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+}
+
 export function planCompositeChangeset(params: {
   readonly workspaceRoot: string;
   readonly projectUnit: ProjectUnitDescriptor;
@@ -204,18 +209,22 @@ export function planCompositeChangeset(params: {
   readonly readFileFingerprint?: ReadWorkspaceFileFingerprintFn;
   readonly isTestFilePath?: (filePath: WorkspacePath) => boolean;
 }): Result<ResolvedCompositePlan, SafeRefactorFailureDetail> {
-  const { workspaceRoot, projectUnit, request, isTestFilePath } = params;
+  const { workspaceRoot, projectUnit, isTestFilePath } = params;
+  // Detach the authorized operations from mutable request objects before any async work.
+  const request = structuredClone(params.request);
   const orderedRes = validateAndOrderSteps(request.steps, isTestFilePath);
   if (!orderedRes.ok) return orderedRes;
   const mergedRes = mergeOrRejectSameFileSteps(orderedRes.value, buildAncestorMap(orderedRes.value));
   if (!mergedRes.ok) return mergedRes;
 
   const { executableSteps, mergedSameFileCount, mergedFromByStepId } = mergedRes.value;
+  const maxTotalFiles = Math.min(request.maxTotalFiles ?? DEFAULT_COMPOSITE_MAX_FILES, ABSOLUTE_COMPOSITE_MAX_FILES);
+  const maxTotalChangedLines = Math.min(request.maxTotalChangedLines ?? DEFAULT_COMPOSITE_MAX_CHANGED_LINES, ABSOLUTE_COMPOSITE_MAX_CHANGED_LINES);
   const summaryRes = summarizeCompositeStepsAndBudget({
     executableSteps,
     mergedFromByStepId,
-    maxFiles: Math.min(request.maxTotalFiles ?? DEFAULT_COMPOSITE_MAX_FILES, ABSOLUTE_COMPOSITE_MAX_FILES),
-    maxLines: Math.min(request.maxTotalChangedLines ?? DEFAULT_COMPOSITE_MAX_CHANGED_LINES, ABSOLUTE_COMPOSITE_MAX_CHANGED_LINES),
+    maxFiles: maxTotalFiles,
+    maxLines: maxTotalChangedLines,
   });
   if (!summaryRes.ok) return summaryRes;
 
@@ -233,6 +242,8 @@ export function planCompositeChangeset(params: {
     projectId: projectUnit.projectId,
     ...(tsconfigPath !== undefined ? { tsconfigPath } : {}),
     intent: request.intent,
+    maxTotalFiles,
+    maxTotalChangedLines,
     orderedStepIds: executableSteps.map((s) => s.stepId),
     steps: summaryRes.value.stepEntries,
     affectedFiles: summaryRes.value.affectedFiles,
@@ -246,6 +257,11 @@ export function planCompositeChangeset(params: {
       "Composite changeset prohibits mixing lock_behavior test creation with production refactoring.",
     ],
   };
-  const planFingerprint = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  // Bind pre-merge dependencies and post-merge operations. Keep source text out of the receipt.
+  const identity = {
+    version: "composite-approval-v2", payload, orderedSteps: orderedRes.value, executableSteps,
+  };
+  const planFingerprint = crypto.createHash("sha256")
+    .update(JSON.stringify(identity, canonicalFields)).digest("hex");
   return ok({ plan: { ...payload, planFingerprint }, executableSteps });
 }

@@ -21,6 +21,7 @@ export type {
   StructuralGoalMetricContract,
 } from "./compositeChangesetArgs.js";
 export {
+  compositeApprovalScopeSchema,
   deleteApprovalScopeStrictSchema,
   deleteApprovalScopeWireSchema,
 } from "./approvalArgs.js";

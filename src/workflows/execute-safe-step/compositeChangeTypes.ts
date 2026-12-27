@@ -79,6 +79,8 @@ export interface CompositeStepPlanEntry {
 }
 
 export interface CompositeChangesetPlan {
+  readonly maxTotalFiles: number;
+  readonly maxTotalChangedLines: number;
   readonly schemaVersion: "1.0";
   readonly operation: "compositeChangeset";
   readonly projectId: ProjectUnitId;

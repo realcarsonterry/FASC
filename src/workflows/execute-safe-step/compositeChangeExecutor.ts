@@ -99,9 +99,10 @@ function projectCompositeReceiptSummary(receipt: CompositeChangesetReceipt): Evi
   };
 }
 
-function buildPreparedCompositeStep(
+export function buildPreparedCompositeStep(
   plan: CompositeChangesetPlan,
   projectUnit: ProjectUnitDescriptor,
+  revision: string | undefined,
 ): PreparedChangeStep {
   return {
     operationKind: "compositeChangeset",
@@ -121,7 +122,8 @@ function buildPreparedCompositeStep(
       summaryLabel: `compositeChangeset (${plan.intent}, ${String(plan.steps.length)} steps, ${String(plan.affectedFiles.length)} files)`,
     },
     matchesApprovalScope: (scope) =>
-      scope.operation === "verifiedPatch" && scope.planFingerprint === plan.planFingerprint,
+      scope.operation === "compositeChangeset" && scope.projectId === plan.projectId &&
+      scope.revision === revision && scope.planFingerprint === plan.planFingerprint,
     describeScope: () => `compositeChangeset (${plan.intent}) ${plan.orderedStepIds.join(" -> ")}`,
     rawPlan: plan,
     fitnessContext: {
@@ -220,7 +222,7 @@ export function prepareCompositeChangesetExecution(
   if (!planned.ok) return planned;
   const { plan, executableSteps } = planned.value;
   return ok({
-    step: buildPreparedCompositeStep(plan, projectUnit),
+    step: buildPreparedCompositeStep(plan, projectUnit, input.expectedRevision),
     applyInWorktree: (worktreeRoot, options) =>
       runCompositeStepsInWorktree({
         ports,

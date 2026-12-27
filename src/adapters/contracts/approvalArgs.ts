@@ -32,3 +32,10 @@ export const deleteApprovalScopeStrictSchema = z.strictObject({
     .array(z.string().trim().min(1, "Approval scope.riskReasons entries must be non-empty."))
     .min(1, "Approval scope.riskReasons must contain at least one risk reason."),
 });
+
+export const compositeApprovalScopeSchema = z.strictObject({
+  operation: z.literal("compositeChangeset"),
+  projectId: z.string().trim().min(1),
+  revision: z.string().trim().min(1),
+  planFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+});

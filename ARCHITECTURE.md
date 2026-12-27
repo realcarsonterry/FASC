@@ -378,3 +378,7 @@ flowchart LR
 ### R4.1
 
 写工作流携带预检时读到的 SHA 和分支。Sandbox 取得仓库锁后在分配工作树前重新核对，漂移返回 REVISION_MISMATCH 并释放锁。底层独立事务仍可不指定预检基点。
+
+### R4.2
+
+CLI/MCP 共享 compositeChangeset 审批范围（项目、revision、planFingerprint）。身份 v2 包含合并前后完整步骤和生效总预算，执行使用分离副本。旧 verifiedPatch 审批不再匹配组合步骤，沿用 APPROVAL_SCOPE_MISMATCH。

@@ -82,6 +82,12 @@ export type SafeRefactorTransformRequest =
 
 export type UnknownApprovalScope =
   | {
+      readonly operation: "compositeChangeset";
+      readonly projectId: string;
+      readonly revision: string;
+      readonly planFingerprint: string;
+    }
+  | {
       readonly operation: "moveSymbol";
       readonly symbolId: string;
       readonly sourceFile: WorkspacePath;

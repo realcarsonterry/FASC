@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  compositeApprovalScopeSchema,
   compositeChangesetStrictSchema,
   compositeChangesetWireSchema,
   structuralGoalStrictSchema,
@@ -104,7 +105,7 @@ const approvalScopeWireSchema = z.strictObject({
 const approvalRecordWireSchema = z.strictObject({
   unknownId: z.string(),
   sourceFingerprint: z.string(),
-  scope: approvalScopeWireSchema,
+  scope: z.union([approvalScopeWireSchema, compositeApprovalScopeSchema]),
   approvedBy: z.string(),
   reason: z.string(),
   approvedAt: z.string().optional(),
@@ -130,6 +131,7 @@ const approvedUnknownStrictSchema = z.strictObject({
   scope: z.discriminatedUnion("operation", [
     moveApprovalScopeSchema,
     renameApprovalScopeSchema,
+    compositeApprovalScopeSchema,
   ]),
   approvedBy: nonEmptyTrimmedString("approvedBy"),
   reason: nonEmptyTrimmedString("reason"),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createWorkspacePath } from "../../shared/workspacePath.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 import {
+  compositeApprovalScopeSchema,
   deleteApprovalScopeStrictSchema,
   graphViewSchema,
   unknownsLimitSchema,
@@ -130,6 +131,7 @@ export const unknownApprovalRecordSchema = z.object({
   scope: z.discriminatedUnion("operation", [
     moveApprovalScopeSchema,
     renameApprovalScopeSchema,
+    compositeApprovalScopeSchema,
     verifiedPatchApprovalScopeSchema,
     deleteApprovalScopeStrictSchema,
   ]),

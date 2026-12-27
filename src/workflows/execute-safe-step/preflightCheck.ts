@@ -292,7 +292,9 @@ export async function runPreflightCheck(
     return buildBlockedPreflight(validated.workspace, null, validated.failure, validated.limitations);
   }
 
-  const prepared = await changeAdapter.prepare(input, validated.projectUnit);
+  const prepared = await changeAdapter.prepare({
+    ...input, expectedRevision: validated.workspace.revision.value,
+  }, validated.projectUnit);
   if (!prepared.ok) {
     return buildBlockedPreflight(
       validated.workspace,

@@ -2143,3 +2143,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 ## R4.1 · 锁内基点复核
 
 两个真实 Git 竞态先失败（进入验证后才回滚），修复后跨进程锁套件 5/5 通过。typecheck 与 lint:arch 通过。lint 首次报告复杂度 17，提取基点映射后受影响文件 ESLint 通过。R4 各切片执行定向验证，全量门禁集中在最终集成阶段。
+
+## R4.2 · 组合审批
+
+新增回归初跑 6 失败、1 通过。引入独立 scope 和规范化操作记录后 8/8 通过，包括源请求变异、旧审批、错误项目及版本。typecheck 和定向 ESLint 通过，未对外输出操作正文。
