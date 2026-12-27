@@ -210,6 +210,7 @@ async function planNativeSubStep(
 
 export async function executeNativeSubStep(params: {
   readonly provider: NativeTransformProviderPort | null;
+  readonly capture: (files: readonly WorkspacePath[]) => Result<void, SafeRefactorFailureDetail>;
   readonly projectUnit: ProjectUnitDescriptor;
   readonly step: CompositeChangeStepInput;
   readonly worktreeRoot: string;
@@ -226,6 +227,8 @@ export async function executeNativeSubStep(params: {
   const planRes = await planNativeSubStep(provider, projectUnit, step, worktreeRoot);
   if (!planRes.ok) return planRes;
 
+  const captured = params.capture(planRes.value.fileChanges.map((item) => item.file));
+  if (!captured.ok) return captured;
   const applied = await provider.applyTransformPlan({
     workspaceRoot: worktreeRoot,
     plan: planRes.value,
@@ -235,7 +238,13 @@ export async function executeNativeSubStep(params: {
   });
   if (!applied.ok) return err({ code: applied.error.code, message: applied.error.message });
 
-  for (const f of applied.value.appliedFiles) mutatedInComposite.add(f.path);
+  const declared = new Set(planRes.value.fileChanges.map((change) => change.file));
+  for (const f of applied.value.appliedFiles) {
+    if (!declared.has(f.path)) {
+      return err({code:"CHANGESET_SCOPE_EXPANDED", message:`Native change to unplanned file '${f.path}'.`});
+    }
+    mutatedInComposite.add(f.path);
+  }
   return ok({
     stepId: step.stepId,
     kind: step.transform.kind,

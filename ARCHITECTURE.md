@@ -382,3 +382,7 @@ flowchart LR
 ### R4.2
 
 CLI/MCP 共享 compositeChangeset 审批范围（项目、revision、planFingerprint）。身份 v2 包含合并前后完整步骤和生效总预算，执行使用分离副本。旧 verifiedPatch 审批不再匹配组合步骤，沿用 APPROVAL_SCOPE_MISMATCH。
+
+### R4.3
+
+patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。每个工作树独立保存首次修改前内容，按步骤和验证完成后复核相对初始版本的净行差分。默认为不同写入文件计数，包括原生计划附带的消费者。已审批范围扩张和预算或读取失败终止事务。

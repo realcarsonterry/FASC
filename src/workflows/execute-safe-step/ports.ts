@@ -27,6 +27,7 @@ import type {
 } from "../../modules/analysis/public.js";
 import type {
   ApplyVerifiedPatchInput,
+  ChangeMeter,
   PatchingError,
   PlanVerifiedPatchInput,
   VerifiedPatchPlan,
@@ -122,11 +123,13 @@ export interface PreparedChangeStep {
 }
 
 export interface AppliedChangeResult {
+  recheckBudget?(): Result<void, SafeRefactorFailureDetail>;
   readonly rawReceipt: SafeRefactorReceiptPayload;
   readonly evidenceReceipt: EvidenceReceiptSummary;
 }
 
 export interface ApplyInWorktreeOptions {
+  readonly blockingFiles?: ReadonlySet<WorkspacePath>;
   readonly readonlyDependencyLookupRoots?: readonly string[];
   readonly approvedDeleteFingerprints?: Readonly<Record<WorkspacePath, string>>;
   readonly requiredDeleteApprovalPaths?: readonly WorkspacePath[];
@@ -215,6 +218,7 @@ export interface ExecuteSafeRefactorPorts {
   ):
     | Promise<Result<TransformReceipt, RefactoringError>>
     | Result<TransformReceipt, RefactoringError>;
+  createChangeMeter?(root: string, maxFiles: number, maxLines: number): ChangeMeter;
   planVerifiedPatch?(input: PlanVerifiedPatchInput): Result<VerifiedPatchPlan, PatchingError>;
   applyVerifiedPatch?(
     input: ApplyVerifiedPatchInput,

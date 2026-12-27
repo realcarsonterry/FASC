@@ -267,6 +267,7 @@ export async function runCandidateInWorktree(
 
   const lookupRoots = input.transaction.dependencyContext.readonlyDependencyLookupRoots;
   const applyOptions = {
+    blockingFiles: new Set(input.baseline.architectureFitness.blockingUnknowns?.map(item => item.file) ?? []),
     ...(lookupRoots.length > 0 ? { readonlyDependencyLookupRoots: lookupRoots } : {}),
     ...(input.approvedDeleteFingerprints !== undefined
       ? { approvedDeleteFingerprints: input.approvedDeleteFingerprints }
@@ -309,5 +310,9 @@ export async function runCandidateInWorktree(
     appliedFiles,
     cleanupDiagnostics,
   );
+  if (gateReport.decision === "safe_to_commit") {
+    const recheck = applyResult.value.recheckBudget?.();
+    if (recheck && !recheck.ok) return { ok: false, rawReceipt, evidenceReceipt, failure: recheck.error };
+  }
   return { ok: true, rawReceipt, evidenceReceipt, gateReport };
 }

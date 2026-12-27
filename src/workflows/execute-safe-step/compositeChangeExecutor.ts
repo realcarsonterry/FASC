@@ -8,9 +8,9 @@ import type { WorkspacePath } from "../../shared/workspacePath.js";
 import { EVIDENCE_SCHEMA_VERSION } from "../evidence/index.js";
 import type { EvidenceReceiptSummary, EvidenceTargetSummary } from "../evidence/index.js";
 import { planCompositeChangeset } from "./compositeChangePlan.js";
-import type { ReadWorkspaceFileFingerprintFn } from "./compositeChangePlan.js";
+import { isPathInsideProjectRoot } from "../../shared/languageId.js";
+import type { ChangeMeter } from "../../modules/patching/public.js";
 import type {
-  CompositeAppliedFileRecord,
   CompositeChangeStepInput,
   CompositeChangesetPlan,
   CompositeChangesetReceipt,
@@ -43,39 +43,19 @@ export function buildCompositeFallbackTarget(
   };
 }
 
-function buildAggregatedAppliedFiles(
-  plan: CompositeChangesetPlan,
-  worktreeRoot: string,
-  records: readonly CompositeStepExecutionRecord[],
-  readFileFingerprint: ReadWorkspaceFileFingerprintFn | undefined,
-): readonly CompositeAppliedFileRecord[] {
-  const touched = new Set<WorkspacePath>(plan.affectedFiles);
-  const lastAfterByPath = new Map<WorkspacePath, string | null>();
-  for (const rec of records) {
-    for (const f of rec.rawReceipt.appliedFiles) {
-      touched.add(f.path);
-      lastAfterByPath.set(f.path, f.afterFingerprint);
+function captureNativeFiles(
+  params: CompositeRun,
+  meter: ChangeMeter,
+  files: readonly WorkspacePath[],
+): Result<void, SafeRefactorFailureDetail> {
+  for (const file of files) {
+    if (params.plan.affectedFiles.includes(file)) continue;
+    if (params.approvalBound || params.options?.blockingFiles?.has(file) ||
+        !isPathInsideProjectRoot(file, params.projectUnit.rootPath)) {
+      return err({code:"CHANGESET_SCOPE_EXPANDED", message:`Unapproved composite consumer '${file}'.`});
     }
   }
-  const files: CompositeAppliedFileRecord[] = [];
-  for (const file of [...touched].sort()) {
-    const before = plan.expectedFileFingerprints[file] ?? null;
-    const diskAfter =
-      readFileFingerprint !== undefined
-        ? (() => {
-            const fp = readFileFingerprint({ workspaceRootPath: worktreeRoot, filePath: file });
-            return fp.ok ? fp.value : null;
-          })()
-        : (lastAfterByPath.get(file) ?? null);
-    const action: "create" | "modify" | "delete" =
-      before === null && diskAfter !== null
-        ? "create"
-        : diskAfter === null
-          ? "delete"
-          : "modify";
-    files.push({ path: file, action, beforeFingerprint: before, afterFingerprint: diskAfter });
-  }
-  return files;
+  return meter.capture(files);
 }
 
 function projectCompositeReceiptSummary(receipt: CompositeChangesetReceipt): EvidenceReceiptSummary {
@@ -93,6 +73,7 @@ function projectCompositeReceiptSummary(receipt: CompositeChangesetReceipt): Evi
     syntaxVerified: receipt.syntaxVerified,
     details: {
       intent: receipt.intent,
+      totalChangedLines: receipt.totalChangedLines,
       stepCount: receipt.stepReceipts.length,
       stepIds: receipt.stepReceipts.map((s) => s.stepId).join(","),
     },
@@ -135,7 +116,8 @@ export function buildPreparedCompositeStep(
   };
 }
 
-async function runCompositeStepsInWorktree(params: {
+interface CompositeRun {
+  readonly approvalBound: boolean;
   readonly ports: ExecuteSafeRefactorPorts;
   readonly projectUnit: ProjectUnitDescriptor;
   readonly nativeProvider: NativeTransformProviderPort | null;
@@ -144,7 +126,9 @@ async function runCompositeStepsInWorktree(params: {
   readonly worktreeRoot: string;
   readonly signal?: AbortSignal;
   readonly options?: ApplyInWorktreeOptions;
-}): Promise<Result<AppliedChangeResult, SafeRefactorFailureDetail>> {
+}
+
+async function runCompositeStepsInWorktree(params: CompositeRun): Promise<Result<AppliedChangeResult, SafeRefactorFailureDetail>> {
   const { ports, projectUnit, nativeProvider, plan, executableSteps, worktreeRoot, signal, options } = params;
   const baselineCheck = verifyFrozenBaselineFingerprints(
     worktreeRoot,
@@ -153,6 +137,10 @@ async function runCompositeStepsInWorktree(params: {
   );
   if (!baselineCheck.ok) return baselineCheck;
 
+  const meter = ports.createChangeMeter?.(worktreeRoot, plan.maxTotalFiles, plan.maxTotalChangedLines);
+  if (!meter) return err({code:"CHANGESET_DIFF_UNAVAILABLE", message:"No composite metering port."});
+  const initial = meter.capture(plan.affectedFiles);
+  if (!initial.ok) return initial;
   const records: CompositeStepExecutionRecord[] = [];
   const mutatedInComposite = new Set<WorkspacePath>();
   for (const subStep of executableSteps) {
@@ -172,6 +160,7 @@ async function runCompositeStepsInWorktree(params: {
           })
         : await executeNativeSubStep({
             provider: nativeProvider,
+            capture: files => captureNativeFiles(params, meter, files),
             projectUnit,
             step: subStep,
             worktreeRoot,
@@ -182,22 +171,42 @@ async function runCompositeStepsInWorktree(params: {
       return err({ code: execRes.error.code, message: `Composite step '${subStep.stepId}' failed: ${execRes.error.message}` });
     }
     records.push(execRes.value);
+    const measured = meter.measure();
+    if (!measured.ok) return measured;
   }
   if (signal?.aborted === true) {
     return err({ code: "REQUEST_CANCELLED", message: "Composite changeset cancelled after final step." });
   }
-  const appliedFiles = buildAggregatedAppliedFiles(plan, worktreeRoot, records, ports.readFileFingerprint);
+  return finishComposite(plan, records, meter);
+}
+
+function finishComposite(
+  plan: CompositeChangesetPlan, records: CompositeStepExecutionRecord[], meter: ChangeMeter,
+): Result<AppliedChangeResult, SafeRefactorFailureDetail> {
+  const measured = meter.measure();
+  if (!measured.ok) return measured;
+  const appliedFiles = measured.value;
   const rawReceipt: CompositeChangesetReceipt = {
     schemaVersion: "1.0",
     operation: "compositeChangeset",
     planFingerprint: plan.planFingerprint,
     intent: plan.intent,
+    totalChangedLines: appliedFiles.reduce((n, item) => n + item.changedLines, 0),
     stepReceipts: records,
     appliedFiles,
     untouchedFilesCount: records[records.length - 1]?.rawReceipt.untouchedFilesCount ?? 0,
     syntaxVerified: records.every((r) => r.syntaxVerified),
   };
-  return ok({ rawReceipt, evidenceReceipt: projectCompositeReceiptSummary(rawReceipt) });
+  return ok({
+    rawReceipt, evidenceReceipt: projectCompositeReceiptSummary(rawReceipt),
+    recheckBudget() {
+      const final = meter.measure();
+      if (!final.ok) return final;
+      return JSON.stringify(final.value) === JSON.stringify(appliedFiles)
+        ? ok(undefined)
+        : err({code:"CANDIDATE_DRIFT", message:"Composite files changed during verification."});
+    },
+  });
 }
 
 export function prepareCompositeChangesetExecution(
@@ -225,6 +234,7 @@ export function prepareCompositeChangesetExecution(
     step: buildPreparedCompositeStep(plan, projectUnit, input.expectedRevision),
     applyInWorktree: (worktreeRoot, options) =>
       runCompositeStepsInWorktree({
+        approvalBound: (input.approvals?.length ?? 0) > 0,
         ports,
         projectUnit,
         nativeProvider,

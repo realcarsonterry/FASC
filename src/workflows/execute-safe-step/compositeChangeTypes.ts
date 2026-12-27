@@ -117,6 +117,7 @@ export interface CompositeChangesetReceipt {
   readonly operation: "compositeChangeset";
   readonly planFingerprint: string;
   readonly intent: CompositeIntent;
+  readonly totalChangedLines: number;
   readonly stepReceipts: readonly CompositeStepExecutionRecord[];
   readonly appliedFiles: readonly CompositeAppliedFileRecord[];
   readonly untouchedFilesCount: number;

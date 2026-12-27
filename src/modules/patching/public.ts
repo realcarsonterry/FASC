@@ -26,3 +26,5 @@ export type {
 } from "./domain/patchTypes.js";
 export { applyVerifiedPatch } from "./patchApplier.js";
 export { planVerifiedPatch } from "./patchPlanner.js";
+export { createChangeMeter } from "./changeMeter.js";
+export type { ChangeMeter } from "./changeMeter.js";

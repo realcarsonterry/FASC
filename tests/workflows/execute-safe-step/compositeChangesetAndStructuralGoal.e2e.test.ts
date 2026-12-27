@@ -1252,3 +1252,29 @@ describe("Task 13 Part 3: Real Git E2E rollback, cancellation, drift & single-vs
     }
   }, 60_000);
 });
+
+it.each([1, 12, 13])("R4.3 charges both additions and removals with a %i-line budget", async (limit) => {
+  const source = Array.from({length:12}, (_,i) => "const value" + String(i) + " = 1;").join("\n");
+  const {repoDir,managedTempRoot,initialSha} = createTempTsGitRepo({
+    "src/index.ts":"export const version = 1;", "src/detail.ts":source,
+  });
+  const app = createApplication({storageMode:"memory",sandboxOptions:{managedTempRoot}});
+  try {
+    const result = await app.executeSafeRefactorStep({
+      targetPath:repoDir,executionAuthorization:EXEC_AUTH,
+      transform:{kind:"compositeChangeset",intent:"refactor",maxTotalChangedLines:limit,
+        steps:[{stepId:"replace",transform:{kind:"verifiedPatch",mode:"refactor",intent:"general_refactor",
+          operations:[{kind:"replace_full",path:"src/detail.ts",expectedBeforeFingerprint:computeContentFingerprint(source),
+            content:"const replacement = 2;"}]}}]},
+    });
+    if (limit === 13) {
+      expect(result.status).toBe("committed");
+    } else {
+      expect(result).toMatchObject({status:"rolled_back",reason:{code:"CHANGESET_ACTUAL_BUDGET_EXCEEDED"}});
+      expect(git(repoDir,["rev-parse","HEAD"])).toBe(initialSha);
+      expect(fs.readFileSync(path.join(repoDir,"src/detail.ts"),"utf8")).toBe(source);
+    }
+    expect(git(repoDir,["status","--porcelain"])).toBe("");
+    expect(git(repoDir,["worktree","list","--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
+  } finally { await app.dispose(); }
+}, 60_000);

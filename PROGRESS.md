@@ -2147,3 +2147,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 ## R4.2 · 组合审批
 
 新增回归初跑 6 失败、1 通过。引入独立 scope 和规范化操作记录后 8/8 通过，包括源请求变异、旧审批、错误项目及版本。typecheck 和定向 ESLint 通过，未对外输出操作正文。
+
+## R4.3 · 真实差分计量
+
+真实 Git 反例在改前 2 失败、1 通过（预算 1、12 均误提交）。修复后 3/3 通过；计量与 splitModule 套件 10/10 通过。typecheck、lint、lint:arch 通过（523 模块，3525 依赖）。
