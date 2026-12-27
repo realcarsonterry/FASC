@@ -1,0 +1,38 @@
+[
+  {
+    "owner": "pmndrs",
+    "repo": "zustand",
+    "language": "typescript",
+    "commitSha": "6fd8b3920fcfeab8d3b977db40e548ff66e5264b"
+  },
+  {
+    "owner": "typestack",
+    "repo": "class-validator",
+    "language": "typescript",
+    "commitSha": "2e1a5c27dbd65b80e27fe96b49bd6e6641fa3603"
+  },
+  {
+    "owner": "go-chi",
+    "repo": "chi",
+    "language": "go",
+    "commitSha": "7a71d40988a63728d8a700c0667325ed29fd3933"
+  },
+  {
+    "owner": "spf13",
+    "repo": "cobra",
+    "language": "go",
+    "commitSha": "7e347144575b042e329f09a3d14110197f6d293a"
+  },
+  {
+    "owner": "psf",
+    "repo": "requests",
+    "language": "python",
+    "commitSha": "76dfda3dbbe33933fa68700320ad889a3b97aa6a"
+  },
+  {
+    "owner": "tiangolo",
+    "repo": "typer",
+    "language": "python",
+    "commitSha": "317e29c5faaa9e6d0607706f5a5c663f9262e473"
+  }
+]

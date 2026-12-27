@@ -2177,3 +2177,43 @@ CLI、MCP、预检、能力策略套件先有 9 项失败，修复后 15/15 通�
 ### R4 最终发布复核 · 2026-12-27
 
 验证版本 `45107f00c42d9cbfe5a3c9d311bb6315fc1f966d`（Windows、Node v24.19.0、npm 11.17.0）。首次完整复核 145/146 套件、788 passed / 1 failed / 1 skipped；唯一失败发生在 Go buildSelectionCache 临时 Git 夹具的 `git commit` 初始化，非业务断言失败。单独复跑 3/3 通过，未修改代码、测试或门禁。第二次完整复核（CI 同等参数 `--coverage --maxWorkers=2 --testTimeout=90000`，仅加 verbose reporter）于 14:18:53 完成，146/146 套件、789 passed / 1 skipped / 0 failed；跳过项是条件式真实外部工具只读 smoke。原 coverage 全局和各关键模块阈值全部通过：Statements 84.36% (23697/28087)，Branches 72.71% (17039/23434)，Functions 92.98% (4093/4402)，Lines 86.62% (22297/25741)。clean、lint:arch（525 modules / 3532 dependencies，无违规）、lint、typecheck、build、CI CLI/demos、MCP stdio、npm pack manifest（2039 文件，Python/Go WASM 资产齐全）全部通过。`git diff --check` 通过；GitHub Actions 的 Node 22 三平台矩阵不等同于本机验证，待远端运行结果确认。保留原 7 份未跟踪文档，不纳入提交。
+
+## R4 复核与真实仓库试评 · 2026-12-27
+
+在 `6b93d0a` 上继续。已核实 `d846942` 的锁内基点校验、`b324f35` 的组合审批、`938b9c4` 的真实差分计量及 `7edde70` 的严格工具链入口，沿用原实现。循环成员、测试计数和缓存的既有修复随全量套件复测。
+
+### 实施与验收顺序
+
+1. **基点与审批**。复查从工作流预检到 sandbox 持锁分配工作树的分支与 SHA 传递。切换分支或推进 HEAD 必须使预检失效，不能创建候选提交。重放不同内容、顺序、预算或项目的组合审批必须被拒绝。
+2. **预算与提交**。净行差分按增加行数加删除行数计费。12 行替换成 1 行，预算 1 和 12 均应回滚，13 应允许提交。针对验证完成后到合并之间的窗口，新增 Git 暂存树、内容指纹和提交父节点复核。真实仓库覆盖额外暂存文件、同路径内容漂移、检查后改索引、正常修改、创建与删除。失败要求原 HEAD 不变、无遗留工作树。无效 UTF-8 和含 NUL 的内容必须拒绝计量。
+3. **入口一致性**。CLI 和 MCP 同用 standard / strict 契约并兼容原布尔开关。错误值与参数冲突必须在执行前被拒绝，严格度不能代替执行授权。真实 CLI 的两种错误输入均返回 `INVALID_ARGUMENTS`、退出码 2。
+4. **真实仓库试评**。用独立 Track 3 OSS 样本库 `67d015c` 中固定的三语言各两个项目建立只读对照。下一阶段应先冻结人工核验的依赖边与预期拒绝样本，再在获得目标执行授权的隔离副本上比较可提交、应拦截和回滚任务。逐项记录误放行、误拦截、残留文件、环境不可用和耗时，任何误放行或回滚污染都应先补回归并修复。本轮未进行外部仓库写入评测。
+
+### 只读试评复现
+
+`benchmarks/pilot.lock.json` 固定 6 个上游 SHA。将各项目按 repo 字段放在同一目录下，使用干净、无额外依赖的独立检出。基线为 `89d9896`，候选为 Git 树 `8528743ba6d90c6d68870e37328c638fe108ca27`。分别使用两个版本已构建的 CLI，报告必须是检出目录之外的新文件。命令中的构建标识由调用者提供，报告中的 cliSha256 只标识入口文件。
+
+```sh
+node benchmarks/pilot.mjs "$CHECKOUTS" "$BASE_CLI" baseline.json 89d9896
+node benchmarks/pilot.mjs "$CHECKOUTS" "$CANDIDATE_CLI" candidate.json "$BUILD_ID" baseline.json
+```
+
+每项调用前后核对 SHA 和 Git 状态，独立临时状态目录，单次超时 120 秒。discover 必须找到预期语言，analyze 必须给出非空文件图与非负边数。退出码 1 表示执行或输入异常，2 表示成功观测但摘要出现差异，需人工复核。未安装目标依赖或运行目标测试与配置脚本。
+
+| 样本 | discover 项目数 | analyze 文件数 | 依赖边数 | analyze 限制项数 |
+| --- | ---: | ---: | ---: | ---: |
+| pmndrs/zustand | 4 | 43 | 53 | 9 |
+| typestack/class-validator | 2 | 138 | 420 | 9 |
+| go-chi/chi | 3 | 79 | 33 | 9 |
+| spf13/cobra | 1 | 35 | 12 | 4 |
+| psf/requests | 1 | 37 | 106 | 4 |
+| tiangolo/typer | 2 | 677 | 864 | 11 |
+
+Windows x64、Node v24.19.0。基线复跑与候选均为 12/12 OBSERVED，状态、项目、文件、边、限制项数量的差异为 0，未发现 Git 状态漂移。仅比较计数，未核对每条边、忽略文件或行为等价性。该结果不能估计真实改写成功率，也不用于比较性能。
+
+### 集成验收 · `877de7b`
+
+- 修复前在隔离副本的两套定向用例中有 8 项失败，包括 3 项真实 Git 暂存内容或提交树偏移。补齐校验后首轮 6 套定向用例 57/57 通过，随后增加增删文件、无效 UTF-8、NUL 回归。最终集成共比 `6b93d0a` 增加 12 项测试。
+- `npm run lint:arch` 通过，527 个模块、3543 条依赖、0 违规。`npm run lint`、`npm run typecheck`、`npm run build`、`git diff --check` 均通过。
+- `npm test -- --maxWorkers=4 --testTimeout=90000 --reporter=verbose` 首轮 787 通过、14 失败、1 跳过。14 项失败均来自 arch-guard。在普通临时路径和含 `#` 的路径放置同一份跨模块深导入夹具，前者触发 `no-cross-module-deep-import`，后者的依赖目标变成带 `../` 的路径，未命中规则。现有 realpath 处理仍未覆盖这种路径。复跑时仅给进程的 TEMP 与 TMP 指定无 `#` 的独立目录，未修改系统设置、测试断言或依赖规则。若仓库或临时路径含此字符，应额外核查架构门禁是否正确命中。
+- `npm test -- --coverage --maxWorkers=4 --testTimeout=90000 --reporter=verbose` 复跑 146/146 个测试文件通过，801 通过、0 失败、1 条件跳过（真实外部工具只读 smoke），架构用例 20/20 通过。全局和关键模块覆盖率门槛均通过。语句 84.30%，分支 72.70%，函数 92.86%，行 86.58%。未执行其他操作系统的 CI 矩阵。
