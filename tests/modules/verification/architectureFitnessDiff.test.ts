@@ -516,3 +516,41 @@ describe("verification/domain/architectureFitnessDiff", () => {
     expect(optedOut.passed).toBe(true);
   });
 });
+
+describe("R4.4 SCC containment", () => {
+  function graph(groups: string[], asPackages = false, extra = ""): VerificationArchitectureFitnessSnapshot {
+    return {
+      cycleCount:groups.length,escapeHatches:[],fileComplexity:[],
+      cycles:groups.map((group,index)=>({
+        id:String(index),files:[...(asPackages ? "xy" : group),...extra].map(n=>ws(n+".ts")),
+        ...(asPackages ? {packages:[...group]} : {}),
+      })),
+    };
+  }
+  it.each([
+    {name:"replacement",before:["ab"],after:["cd"],pass:false},
+    {name:"expansion",before:["ab"],after:["abc"],pass:false},
+    {name:"merge",before:["ab","cd"],after:["abcd"],pass:false},
+    {name:"partial merge",before:["ab","cd"],after:["ac"],pass:false},
+    {name:"new self loop",before:["ab"],after:["c"],pass:false},
+    {name:"reordered",before:["ab"],after:["ba"],pass:true},
+    {name:"shrink",before:["abc"],after:["ab"],pass:true},
+    {name:"disappear",before:["abc"],after:[],pass:true},
+    {name:"count increase still forbidden",before:["abcd"],after:["ab","cd"],pass:false},
+  ])("$name", ({before,after,pass})=>{
+    const diff=evaluateArchitectureFitnessDiff(graph(before),graph(after),makePolicy({touchedFiles:[]}));
+    expect(diff.passed).toBe(pass);
+    if (!pass) expect(diff.primaryReasonCode).toBe("CYCLE_REGRESSION");
+  });
+  it("uses Go package identity even with unchanged files",()=>{
+    expect(evaluateArchitectureFitnessDiff(graph(["ab"],true),graph(["cd"],true),makePolicy({touchedFiles:[]})).passed).toBe(false);
+  });
+  it("allows file churn inside the same package SCC",()=>{
+    expect(evaluateArchitectureFitnessDiff(graph(["ab"],true),graph(["ba"],true,"z"),makePolicy({touchedFiles:[]})).passed).toBe(true);
+  });
+  it("does not trade a new cycle for an overall count reduction",()=>{
+    expect(evaluateArchitectureFitnessDiff(graph(["ab","cd"]),graph(["ef"]),makePolicy({
+      touchedFiles:[],requireCycleReduction:true,
+    })).primaryReasonCode).toBe("CYCLE_REGRESSION");
+  });
+});

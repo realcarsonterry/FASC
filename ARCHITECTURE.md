@@ -386,3 +386,7 @@ CLI/MCP 共享 compositeChangeset 审批范围（项目、revision、planFingerp
 ### R4.3
 
 patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。每个工作树独立保存首次修改前内容，按步骤和验证完成后复核相对初始版本的净行差分。默认为不同写入文件计数，包括原生计划附带的消费者。已审批范围扩张和预算或读取失败终止事务。
+
+### R4.4
+
+适应度按强连通分量判定，候选成员须属于同一基线分量，Go 优先使用包身份。环总数限制和要求减少环的策略继续生效。

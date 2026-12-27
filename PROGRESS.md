@@ -2151,3 +2151,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 ## R4.3 · 真实差分计量
 
 真实 Git 反例在改前 2 失败、1 通过（预算 1、12 均误提交）。修复后 3/3 通过；计量与 splitModule 套件 10/10 通过。typecheck、lint、lint:arch 通过（523 模块，3525 依赖）。
+
+## R4.4 · 循环成员校验
+
+新增回归在修复前 7 项失败。修复后差分与端到端适应度套件 24/24 通过，typecheck 和定向 ESLint 通过。

@@ -20,6 +20,7 @@ export interface VerificationBlockingUnknownFinding {
 }
 
 export interface VerificationDependencyCycle {
+  readonly packages?: readonly string[];
   readonly id: string;
   readonly files: readonly WorkspacePath[];
 }

@@ -7,6 +7,7 @@ import type {
   ArchitectureFitnessViolation,
   ArchitectureFitnessViolationCode,
   VerificationArchitectureFitnessSnapshot,
+  VerificationDependencyCycle,
   VerificationEscapeHatchFinding,
 } from "./architectureFitnessTypes.js";
 import { evaluateBlockingUnknownAdditions } from "./blockingUnknownFitnessDiff.js";
@@ -167,21 +168,46 @@ function checkEscapeHatchesForScope(params: {
   }
 }
 
+function componentKeys(cycle: VerificationDependencyCycle): string[] {
+  return cycle.packages !== undefined
+    ? cycle.packages.map(pkg => "package:" + pkg)
+    : cycle.files.map(file => "file:" + file);
+}
+
+// Strongly connected components are disjoint. Every candidate component must
+// be a subset of one baseline component, even if the total count decreases.
+function findExpandedComponent(
+  baseline: VerificationArchitectureFitnessSnapshot,
+  candidate: VerificationArchitectureFitnessSnapshot,
+): VerificationDependencyCycle | undefined {
+  const owner = new Map<string, number>();
+  baseline.cycles.forEach((cycle, index) => {
+    for (const key of componentKeys(cycle)) owner.set(key, index);
+  });
+  return candidate.cycles.find(cycle => {
+    const keys = componentKeys(cycle);
+    const first = keys[0];
+    if (first === undefined) return true;
+    const original = owner.get(first);
+    return original === undefined || keys.some(key => owner.get(key) !== original);
+  });
+}
+
 function evaluateCycles(
   baseline: VerificationArchitectureFitnessSnapshot,
   candidate: VerificationArchitectureFitnessSnapshot,
   policy: ArchitectureFitnessGatePolicy,
   violations: ArchitectureFitnessViolation[],
 ): void {
-  if (policy.forbidNewCycles && candidate.cycleCount > baseline.cycleCount) {
-    const baseKeys = new Set(baseline.cycles.map((c) => c.files.join("->")));
-    const newCycle = candidate.cycles.find((c) => !baseKeys.has(c.files.join("->")));
-    const cycleLabel = newCycle !== undefined ? newCycle.files.join(" -> ") : "new SCC cycle";
+  const expanded = policy.forbidNewCycles ? findExpandedComponent(baseline, candidate) : undefined;
+  if (policy.forbidNewCycles && (expanded || candidate.cycleCount > baseline.cycleCount)) {
+    const newCycle = expanded ?? candidate.cycles[0];
+    const cycleLabel = newCycle ? (newCycle.packages ?? newCycle.files).join(", ") : "new SCC cycle";
     violations.push({
       code: "CYCLE_REGRESSION",
       file: newCycle?.files[0] ?? null,
       line: null,
-      message: `Static dependency cycles increased from ${String(baseline.cycleCount)} to ${String(candidate.cycleCount)} (${cycleLabel}).`,
+      message: `New or expanded dependency cycle, or increased count (${baseline.cycleCount} -> ${candidate.cycleCount}). Members: ${cycleLabel}.`,
       suggestedFix: `Break the newly introduced cycle (${cycleLabel}) by extracting shared types/helpers into an acyclic leaf module or inverting the dependency.`,
     });
     return;
