@@ -2173,3 +2173,7 @@ CLI、MCP、预检、能力策略套件先有 9 项失败，修复后 15/15 通�
 上一次全量 CI 参数运行：146 个测试文件、790 项（771 passed / 18 failed / 1 skipped），未达到发布条件。14 个架构负例/正例失败的诊断显示 Windows 沙箱重定向 TEMP 的物理路径与规则 baseDir 不一致；使用真实物理路径执行同一依赖门禁，不改变任何规则。R4.6 后 God Class 旧手写脚本不产生可靠计数，改为显式 node:test（原断言全部保留，四组定价与结账共 5 个测试），并断言真实计数。R4.5 的 policyDisclosure 纳入严格新报告契约，R4 门禁语义与缓存身份变化对应 analyzerVersion 2.3.0，历史 Evidence 的 1.0 格式保留。未降低任何覆盖率或架构限制。
 
 本机 Windows / Node v24.19.0：lint:arch（525 modules / 3532 dependencies，0 violations）、lint、typecheck、build 均通过；arch-guard、schemaDrift、productVersionAndPack、decoupleClass 四套定向共 32/32 通过。最终全量覆盖率和 CLI/MCP/pack 冒烟在独立复核阶段执行。
+
+### R4 最终发布复核 · 2026-12-27
+
+验证版本 `45107f00c42d9cbfe5a3c9d311bb6315fc1f966d`（Windows、Node v24.19.0、npm 11.17.0）。首次完整复核 145/146 套件、788 passed / 1 failed / 1 skipped；唯一失败发生在 Go buildSelectionCache 临时 Git 夹具的 `git commit` 初始化，非业务断言失败。单独复跑 3/3 通过，未修改代码、测试或门禁。第二次完整复核（CI 同等参数 `--coverage --maxWorkers=2 --testTimeout=90000`，仅加 verbose reporter）于 14:18:53 完成，146/146 套件、789 passed / 1 skipped / 0 failed；跳过项是条件式真实外部工具只读 smoke。原 coverage 全局和各关键模块阈值全部通过：Statements 84.36% (23697/28087)，Branches 72.71% (17039/23434)，Functions 92.98% (4093/4402)，Lines 86.62% (22297/25741)。clean、lint:arch（525 modules / 3532 dependencies，无违规）、lint、typecheck、build、CI CLI/demos、MCP stdio、npm pack manifest（2039 文件，Python/Go WASM 资产齐全）全部通过。`git diff --check` 通过；GitHub Actions 的 Node 22 三平台矩阵不等同于本机验证，待远端运行结果确认。保留原 7 份未跟踪文档，不纳入提交。
