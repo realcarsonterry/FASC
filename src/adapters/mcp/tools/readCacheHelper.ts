@@ -1,6 +1,6 @@
 import { err, ok } from "../../../shared/result.js";
 import type { Result } from "../../../shared/result.js";
-import { deriveRevisionFingerprint } from "../readCache.js";
+import { deriveReadFingerprint } from "../readCache.js";
 import type { ReadCacheKey } from "../readCache.js";
 import type { McpToolContext } from "../types.js";
 
@@ -75,7 +75,7 @@ export async function executeCachedRead<T>(
     }
 
     const { descriptor } = doctor.value;
-    const fingerprint = deriveRevisionFingerprint(descriptor.revision);
+    const fingerprint = deriveReadFingerprint(descriptor.revision, params.scope);
     let cacheKey: ReadCacheKey | null = null;
     const projectKey = resolveCacheProjectKey(params, descriptor);
 

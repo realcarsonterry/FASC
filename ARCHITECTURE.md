@@ -398,3 +398,7 @@ CLI `--require-full-toolchain` 与 MCP `requireFullToolchain` 只保留既有必
 ### R4.6
 
 仅按本次受控进程的限长输出提取执行证据，Go 使用 `go test -json -count=1`。显式零执行或全跳过失败。严格模式、lock_behavior、应用替代验证缺少可靠计数时不放行。普通模式仅有退出码时披露 TEST_COUNT_UNVERIFIED。输出摘要依赖运行器如实汇报，不能证明断言有效。
+
+### R4.7
+
+MCP 对未覆盖完整清单和契约的 content-hash 仅复用符号、引用、切片查询。发现、分析、规划和评估旁路整份报告缓存，独立的项目源码快照仍可复用。Git 缓存键同时绑定分支和 SHA，脏树继续旁路。

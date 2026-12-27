@@ -45,9 +45,22 @@ export function deriveRevisionFingerprint(revision: WorkspaceRevision): string |
     if (revision.dirty) {
       return null;
     }
-    return `git:${revision.value}`;
+    const branch = revision.branch === undefined ? "" : ":" + JSON.stringify(revision.branch);
+    return "git:" + revision.value + branch;
   }
   return `content:${revision.value}`;
+}
+
+// Content revisions cover source inputs only. Inventory and contract scans also
+// consume files outside that set, so new operations default to bypassing reuse.
+export function deriveReadFingerprint(revision: WorkspaceRevision, scope: string): string | null {
+  if (revision.kind === "content-hash") {
+    const [operation] = scope.split(":", 1);
+    if (operation !== "listSymbols" && operation !== "findReferences" && operation !== "getRefactorSlice") {
+      return null;
+    }
+  }
+  return deriveRevisionFingerprint(revision);
 }
 
 export function buildCanonicalCacheScope(
