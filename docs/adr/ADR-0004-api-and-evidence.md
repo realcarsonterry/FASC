@@ -163,7 +163,7 @@ interface ProjectSnapshotCacheKey {
 
 1. **不跨 ProjectUnit**：单次事务与单份缓存条目都不跨 `projectId`；
 2. **不跨 revision**：`revisionFingerprint` 变化即视为不同条目；写事务提交后**立刻失效**该工作区条目；
-3. **不跨分析器版本**：`ANALYSIS_SNAPSHOT_ANALYZER_VERSION`（当前 `"2.1.0"`）变化即整体失效，禁止跨版本复用；
+3. **不跨分析器版本**：`ANALYSIS_SNAPSHOT_ANALYZER_VERSION`（R4 当前 `"2.3.0"`）变化即整体失效，禁止跨版本复用；
 4. **不跨配置指纹**：`configFingerprintHash` 变化即视为不同条目；
 5. **缓存缺失可重算**：缓存是纯加速手段，任何读取失败、schema 不匹配、校验失败都必须**丢弃并重算**，不得把「缓存读不到」当作结论。
 
@@ -203,7 +203,9 @@ interface ProjectSnapshotCacheKey {
 | `VerifiedPatchPlan.schemaVersion` / `VerifiedPatchReceipt.schemaVersion` | `"1.0"` | `src/modules/patching/domain/patchTypes.ts` |
 | `EVIDENCE_SCHEMA_VERSION` | `"1.0"` | `src/workflows/evidence/types.ts` |
 | `ANALYSIS_SNAPSHOT_CACHE_SCHEMA_VERSION` | `"1.0"` | `src/platform/storage/analysisSnapshotCache.ts` |
-| `ANALYSIS_SNAPSHOT_ANALYZER_VERSION` | `"2.1.0"` | `src/workflows/shared/analysisSnapshotCachePort.ts` |
+| `ANALYSIS_SNAPSHOT_ANALYZER_VERSION` | `"2.3.0"` | `src/workflows/shared/analysisSnapshotCachePort.ts` |
+
+> R4：门禁语义修正后分析器版本递增至 `2.3.0`，旧快照失效。`VerificationReport.policyDisclosure`、`ProjectTestGateDetails.executionEvidence` 和 `ProjectTestsPolicy.requireTestEvidence` 为 1.0 的显式可选扩展，旧 Evidence 不伪造缺失字段；新实测报告必须含策略披露，执行过的测试须如实记录计数或无法验证计数。
 
 ### 6.2 兼容规则
 

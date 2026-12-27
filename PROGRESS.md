@@ -2167,3 +2167,9 @@ CLI、MCP、预检、能力策略套件先有 9 项失败，修复后 15/15 通�
 ## R4.7 · MCP 读缓存输入覆盖
 
 8 项新增 MCP 回归修复前全部失败，修复后连同守卫、多语言仓库、死代码套件 21/21 通过。全仓 lint:arch（525 模块，3532 依赖）、lint、typecheck 通过。
+
+## R4 集成返修 · 2026-12-27
+
+上一次全量 CI 参数运行：146 个测试文件、790 项（771 passed / 18 failed / 1 skipped），未达到发布条件。14 个架构负例/正例失败的诊断显示 Windows 沙箱重定向 TEMP 的物理路径与规则 baseDir 不一致；使用真实物理路径执行同一依赖门禁，不改变任何规则。R4.6 后 God Class 旧手写脚本不产生可靠计数，改为显式 node:test（原断言全部保留，四组定价与结账共 5 个测试），并断言真实计数。R4.5 的 policyDisclosure 纳入严格新报告契约，R4 门禁语义与缓存身份变化对应 analyzerVersion 2.3.0，历史 Evidence 的 1.0 格式保留。未降低任何覆盖率或架构限制。
+
+本机 Windows / Node v24.19.0：lint:arch（525 modules / 3532 dependencies，0 violations）、lint、typecheck、build 均通过；arch-guard、schemaDrift、productVersionAndPack、decoupleClass 四套定向共 32/32 通过。最终全量覆盖率和 CLI/MCP/pack 冒烟在独立复核阶段执行。

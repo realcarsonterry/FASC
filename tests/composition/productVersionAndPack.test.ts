@@ -118,7 +118,7 @@ describe("product version single source of truth & packaging readiness (34.3 / D
       }
 
       // Independent protocol/analyzer/cache/evidence/SARIF versions remain decoupled from package.json#version
-      expect(ANALYSIS_SNAPSHOT_ANALYZER_VERSION).toBe("2.2.0");
+      expect(ANALYSIS_SNAPSHOT_ANALYZER_VERSION).toBe("2.3.0");
       expect(ANALYSIS_SNAPSHOT_CACHE_SCHEMA_VERSION).toBe("1.0");
       expect(EVIDENCE_SCHEMA_VERSION).toBe("1.0");
       expect(SARIF_SUPPORTED_VERSION).toBe("2.1.0");

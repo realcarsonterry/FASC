@@ -212,50 +212,64 @@ const INDEX_SOURCE = [
 
 const INITIAL_SMOKE_TEST = [
   "import assert from 'node:assert/strict';",
+  "import { test } from 'node:test';",
   "import { OrderBillingEngine } from '../src/index.ts';",
   "",
-  "const engine = new OrderBillingEngine('USD');",
-  "assert.equal(engine.getCurrency(), 'USD');",
+  "test('currency smoke', () => {",
+  "  const engine = new OrderBillingEngine('USD');",
+  "  assert.equal(engine.getCurrency(), 'USD');",
+  "});",
   "",
 ].join("\n");
 
 const LOCKED_BEHAVIOR_TEST = [
   "import assert from 'node:assert/strict';",
+  "import { test } from 'node:test';",
   "import { CheckoutService, OrderBillingEngine } from '../src/index.ts';",
   "",
   "const engine = new OrderBillingEngine('USD');",
-  "assert.deepEqual(",
-  "  engine.evaluatePricing({",
-  "    id: 'ord-1', subtotal: 600, tier: 'vip', region: 'US', isHoliday: true, coupon: 'SAVE10', expressShipping: false,",
-  "  }),",
-  "  { subtotal: 600, discount: 175, tax: 34, shipping: 0, total: 459 },",
-  ");",
-  "assert.deepEqual(",
-  "  engine.evaluatePricing({",
-  "    id: 'ord-2', subtotal: 350, tier: 'gold', region: 'EU', isHoliday: false, coupon: null, expressShipping: true,",
-  "  }),",
-  "  { subtotal: 350, discount: 52.5, tax: 59.5, shipping: 20, total: 377 },",
-  ");",
-  "assert.deepEqual(",
-  "  engine.evaluatePricing({",
-  "    id: 'ord-3', subtotal: 100, tier: 'silver', region: 'JP', isHoliday: true, coupon: null, expressShipping: false,",
-  "  }),",
-  "  { subtotal: 100, discount: 20, tax: 8, shipping: 8, total: 96 },",
-  ");",
-  "assert.deepEqual(",
-  "  engine.evaluatePricing({",
-  "    id: 'ord-4', subtotal: 40, tier: 'bronze', region: 'APAC', isHoliday: false, coupon: 'HALF', expressShipping: false,",
-  "  }),",
-  "  { subtotal: 40, discount: 20, tax: 2.4, shipping: 8, total: 30.4 },",
-  ");",
-  "",
-  "const checkout = new CheckoutService('EUR');",
-  "const inv = checkout.checkout({",
-  "  id: 'ord-5', subtotal: 200, tier: 'vip', region: 'EU', isHoliday: false, coupon: 'SAVE10', expressShipping: false,",
+  "test('pricing scenario 1', () => {",
+  "  assert.deepEqual(",
+  "    engine.evaluatePricing({",
+  "      id: 'ord-1', subtotal: 600, tier: 'vip', region: 'US', isHoliday: true, coupon: 'SAVE10', expressShipping: false,",
+  "    }),",
+  "    { subtotal: 600, discount: 175, tax: 34, shipping: 0, total: 459 },",
+  "  );",
   "});",
-  "assert.equal(inv.currency, 'EUR');",
-  "assert.equal(inv.breakdown.total, 180);",
-  "assert.equal(checkout.countRecorded(), 1);",
+  "test('pricing scenario 2', () => {",
+  "  assert.deepEqual(",
+  "    engine.evaluatePricing({",
+  "      id: 'ord-2', subtotal: 350, tier: 'gold', region: 'EU', isHoliday: false, coupon: null, expressShipping: true,",
+  "    }),",
+  "    { subtotal: 350, discount: 52.5, tax: 59.5, shipping: 20, total: 377 },",
+  "  );",
+  "});",
+  "test('pricing scenario 3', () => {",
+  "  assert.deepEqual(",
+  "    engine.evaluatePricing({",
+  "      id: 'ord-3', subtotal: 100, tier: 'silver', region: 'JP', isHoliday: true, coupon: null, expressShipping: false,",
+  "    }),",
+  "    { subtotal: 100, discount: 20, tax: 8, shipping: 8, total: 96 },",
+  "  );",
+  "});",
+  "test('pricing scenario 4', () => {",
+  "  assert.deepEqual(",
+  "    engine.evaluatePricing({",
+  "      id: 'ord-4', subtotal: 40, tier: 'bronze', region: 'APAC', isHoliday: false, coupon: 'HALF', expressShipping: false,",
+  "    }),",
+  "    { subtotal: 40, discount: 20, tax: 2.4, shipping: 8, total: 30.4 },",
+  "  );",
+  "});",
+  "",
+  "test('checkout records the invoice', () => {",
+  "  const checkout = new CheckoutService('EUR');",
+  "  const inv = checkout.checkout({",
+  "    id: 'ord-5', subtotal: 200, tier: 'vip', region: 'EU', isHoliday: false, coupon: 'SAVE10', expressShipping: false,",
+  "  });",
+  "  assert.equal(inv.currency, 'EUR');",
+  "  assert.equal(inv.breakdown.total, 180);",
+  "  assert.equal(checkout.countRecorded(), 1);",
+  "});",
   "",
 ].join("\n");
 
@@ -279,7 +293,7 @@ function createGodClassRepo(extraFiles?: Readonly<Record<string, string>>): {
         version: "1.0.0",
         type: "module",
         exports: { ".": "./src/index.ts" },
-        scripts: { test: "node --experimental-strip-types test/behavior.test.mjs" },
+        scripts: { test: "node --experimental-strip-types --test --test-reporter=tap test/behavior.test.mjs" },
       },
       null,
       2,
@@ -369,6 +383,7 @@ function assertCommittedDecoupleOutcome(outcome: SafeRefactorOutcome): void {
   expect(typeGate?.status).toBe("passed");
   expect(apiGate?.status).toBe("passed");
   expect(testGate?.status).toBe("passed");
+  expect(testGate?.details).toMatchObject({ executionEvidence: { executedTests: 5, passedTests: 5, failedTests: 0 } });
   expect(fitnessGate?.status).toBe("passed");
   expect(fitnessGate?.details.kind).toBe("architecture_fitness");
   if (fitnessGate?.details.kind === "architecture_fitness") {
@@ -414,6 +429,9 @@ describe("Task 14C: decouple_class (stateless class decoupling) & Task 14 God Cl
         executionAuthorization: EXEC_AUTH,
       });
       expect(lockOutcome.status, JSON.stringify(lockOutcome)).toBe("committed");
+      if (lockOutcome.status !== "committed") throw new Error("Behavior lock did not commit");
+      expect(lockOutcome.gateReport.gates.find(g => g.gateId === "project_tests")?.details)
+        .toMatchObject({ executionEvidence: { executedTests: 5, passedTests: 5, failedTests: 0 } });
 
       // Transaction 2: independent decouple_class composite transaction extracting stateless discount logic
       const decoupleOutcome = await app.executeSafeRefactorStep({
@@ -439,7 +457,7 @@ describe("Task 14C: decouple_class (stateless class decoupling) & Task 14 God Cl
       expect(policyAfter).toContain("// Tier & campaign discount calculation (stateless pure logic)");
 
       // Directly run behavior test script on main repo to double-confirm runtime parity
-      execFileSync(process.execPath, ["--experimental-strip-types", "test/behavior.test.mjs"], {
+      execFileSync(process.execPath, ["--experimental-strip-types", "--test", "--test-reporter=tap", "test/behavior.test.mjs"], {
         cwd: repoDir,
         stdio: ["ignore", "pipe", "pipe"],
       });

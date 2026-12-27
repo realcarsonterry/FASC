@@ -12,7 +12,7 @@ import type {
 import type { WorkspaceDescriptor, WorkspaceRevision } from "../../modules/workspace/public.js";
 import type { WorkspacePath } from "../../shared/workspacePath.js";
 
-export const ANALYSIS_SNAPSHOT_ANALYZER_VERSION = "2.2.0";
+export const ANALYSIS_SNAPSHOT_ANALYZER_VERSION = "2.3.0";
 
 export interface ProjectSnapshotCacheKey {
   readonly workspaceId: string;

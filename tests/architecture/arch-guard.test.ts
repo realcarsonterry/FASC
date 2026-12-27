@@ -84,7 +84,9 @@ function runDepcruise(cwd: string): CommandResult {
       process.execPath,
       [DEPCRUISE_BIN, "src", "--config", DEPCRUISE_CONFIG],
       {
-        cwd,
+        // Keep the rule base aligned with the resolver's physical paths,
+        // including redirected temporary folders.
+        cwd: fs.realpathSync.native(cwd),
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       },
