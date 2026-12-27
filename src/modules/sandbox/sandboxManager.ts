@@ -105,6 +105,7 @@ async function beginTransactionImpl(
       transactionId,
       dependencyContext: dependencyResult.value,
       lockHandle,
+      expectedBase: input.expectedBase,
       ...(input.signal !== undefined ? { signal: input.signal } : {}),
     });
     if (prepared.ok) {
@@ -125,6 +126,7 @@ async function prepareWorktreeUnderLock(params: {
   readonly transactionId: string;
   readonly dependencyContext: WorktreeDependencyContext;
   readonly lockHandle: RepoWriteLockHandle;
+  readonly expectedBase: BeginTransactionInput["expectedBase"];
   readonly signal?: AbortSignal;
 }): Promise<Result<SandboxTransaction, SandboxError>> {
   const readyResult = await verifyMainRepoReadyForBegin(
@@ -134,6 +136,15 @@ async function prepareWorktreeUnderLock(params: {
   );
   if (!readyResult.ok) {
     return readyResult;
+  }
+
+  const expected = params.expectedBase;
+  if (expected && (readyResult.value.sha !== expected.sha ||
+      (expected.branch !== undefined && readyResult.value.branch !== expected.branch))) {
+    return err({
+      code: "REVISION_MISMATCH",
+      message: "Branch or HEAD changed since preflight. Re-plan against the current revision.",
+    });
   }
 
   const identity = createTransactionIdentity(

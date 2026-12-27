@@ -179,6 +179,13 @@ async function executeCandidateAndFinalize(params: {
   });
 }
 
+function expectedBase(revision: WorkspaceDescriptor["revision"]) {
+  return {
+    sha: revision.value,
+    ...(revision.kind === "git" && revision.branch !== undefined ? { branch: revision.branch } : {}),
+  };
+}
+
 async function beginAndRunTransaction(
   ports: ExecuteSafeRefactorPorts,
   meta: ExecutionContextMeta,
@@ -186,6 +193,7 @@ async function beginAndRunTransaction(
   baseline: BaselineEvidence,
 ): Promise<SafeRefactorOutcome> {
   const txResult = await ports.sandboxManager.begin({
+    expectedBase: expectedBase(preflight.workspace.revision),
     workspacePath: meta.input.targetPath,
     ecosystem: preflight.projectUnit.ecosystem,
     projectRootPath: preflight.projectUnit.rootPath,

@@ -18,6 +18,7 @@ export type GitRevisionProbe =
   | {
       readonly ok: true;
       readonly commitHash: string;
+      readonly branch: string | null;
       readonly dirty: boolean;
       readonly topLevelDir: string;
     }
@@ -49,7 +50,7 @@ async function runGitProbeCommand(cwd: string, args: readonly string[]): Promise
   }
 
   const output = result.value;
-  if (output.timedOut || output.aborted) {
+  if (output.timedOut || output.aborted || output.stdoutTruncated) {
     return { ok: false, reason: "git_command_failed" };
   }
   if (output.exitCode !== 0) {
@@ -71,20 +72,22 @@ export async function readGitRevision(cwd: string): Promise<GitRevisionProbe> {
     return topLevel;
   }
 
-  const commitHash = await runGitProbeCommand(cwd, ["rev-parse", "HEAD"]);
-  if (!commitHash.ok) {
-    return commitHash;
-  }
-
-  const statusOutput = await runGitProbeCommand(cwd, ["status", "--porcelain", "--", "."]);
+  const statusOutput = await runGitProbeCommand(cwd, [
+    "status", "--porcelain=v2", "--branch", "--", ".",
+  ]);
   if (!statusOutput.ok) {
     return statusOutput;
   }
 
+  const lines = statusOutput.stdout.split(/\r?\n/);
+  const commitHash = lines[0]?.match(/^# branch\.oid ([0-9a-f]+)$/)?.[1];
+  const branch = lines[1]?.match(/^# branch\.head (.+)$/)?.[1];
+  if (!commitHash || !branch) return { ok: false, reason: "git_command_failed" };
   return {
     ok: true,
-    commitHash: commitHash.stdout,
-    dirty: statusOutput.stdout.length > 0,
+    commitHash,
+    branch: branch === "(detached)" ? null : branch,
+    dirty: lines.some((line) => !line.startsWith("# ")),
     topLevelDir: topLevel.stdout,
   };
 }

@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMcpServerInstance } from "../../../src/adapters/mcp/index.js";
+import { createInMemoryRepoWriteLock } from "../../../src/modules/sandbox/public.js";
 import { createApplication } from "../../../src/composition/createApplication.js";
 import { computeContentFingerprint } from "../../../src/platform/fs/atomicWrite.js";
 import {
@@ -559,4 +560,58 @@ describe("cross-process write lock coordination (M30 30.6 / D-21)", () => {
       await app.dispose();
     }
   }, 60_000);
+});
+
+it.each(["advance", "switch"])("R4.1 rejects %s at the lock boundary", async (change) => {
+  const root = makeTempDir("fasc-revision-");
+  const repo = path.join(root, "repo");
+  initTsGitRepo(repo);
+  const before = fs.readFileSync(path.join(repo, "src/index.ts"), "utf8");
+  const inner = createInMemoryRepoWriteLock();
+  let key = "";
+  let head = "";
+  const app = createApplication({
+    stateRoot: path.join(root, "state"),
+    sandboxOptions: {
+      managedTempRoot: path.join(root, "wt"),
+      repoWriteLock: {
+        ...inner,
+        tryAcquire(id, owner) {
+          key = id;
+          if (change === "advance") {
+            fs.writeFileSync(path.join(repo, "notes.txt"), "another process");
+            runGit(repo, ["add", "notes.txt"]);
+            runGit(repo, ["commit", "-m", "unrelated"]);
+          } else {
+            runGit(repo, ["switch", "-c", "another"]);
+          }
+          head = runGit(repo, ["rev-parse", "HEAD"]);
+          return inner.tryAcquire(id, owner);
+        },
+      },
+    },
+  });
+  try {
+    const result = await app.executeSafeRefactorStep({
+      targetPath: repo,
+      ...(change === "switch" ? { expectedRevision: runGit(repo, ["rev-parse", "HEAD"]) } : {}),
+      transform: {
+        kind: "verifiedPatch", mode: "refactor", intent: "general_refactor",
+        operations: [{ kind: "edit_hunks", path: "src/index.ts",
+          expectedBeforeFingerprint: computeContentFingerprint(before),
+          hunks: [{ oldText: "return 1;", newText: "return 9;" }] }],
+      },
+    });
+    expect(key).not.toBe("");
+    expect(result).toMatchObject({ status: "blocked", reason: { code: "REVISION_MISMATCH" } });
+    expect(runGit(repo, ["rev-parse", "HEAD"])).toBe(head);
+    expect(runGit(repo, ["status", "--porcelain"])).toBe("");
+    expect(runGit(repo, ["worktree", "list", "--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
+    expect(runGit(repo, ["branch", "--format=%(refname:short)"]).split("\n").sort())
+      .toEqual(change === "switch" ? ["another", "main"] : ["main"]);
+    expect(inner.inspect(key).status).toBe("unlocked");
+    expect(fs.readFileSync(path.join(repo, "src/index.ts"), "utf8")).toBe(before);
+  } finally {
+    await app.dispose();
+  }
 });

@@ -99,6 +99,7 @@ export async function computeWorkspaceRevision(
       kind: "git",
       value: gitProbe.commitHash,
       dirty: gitProbe.dirty,
+      branch: gitProbe.branch,
       gitScope,
     };
   }

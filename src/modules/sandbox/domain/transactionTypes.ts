@@ -146,6 +146,7 @@ export interface DirtySubmoduleError {
 export type NonDirtySandboxErrorCode =
   | "INVALID_WORKSPACE"
   | "NOT_A_GIT_REPOSITORY"
+  | "REVISION_MISMATCH"
   | "DETACHED_HEAD_UNSUPPORTED"
   | "REPO_WRITE_LOCKED"
   | "LOCK_COORDINATION_UNAVAILABLE"
@@ -171,6 +172,7 @@ export type SandboxError =
     };
 
 export interface BeginTransactionInput {
+  readonly expectedBase?: { readonly sha: string; readonly branch?: string | null };
   readonly workspacePath: string;
   readonly dependencyStrategy?: WorktreeDependencyStrategy;
   readonly ecosystem?: ProjectEcosystemKind;

@@ -29,6 +29,7 @@ export type WorkspaceRevision =
       readonly kind: "git";
       readonly value: string;
       readonly dirty: boolean;
+      readonly branch?: string | null;
       readonly gitScope: "repo-root" | "subdirectory";
     }
   | {

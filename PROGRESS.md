@@ -2139,3 +2139,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 | `npm run clean` | PASSED | 安全仅删除 `dist/` |
 | `npx tsc --noEmit -p fixtures/messy-monolith/tsconfig.json` | PASSED | 夹具 `src/**/*.ts` 类型检查 0 errors |
 | `npm test --prefix fixtures/messy-monolith` | PASSED | 离线 `node --test`: 5 passed, 0 failed |
+
+## R4.1 · 锁内基点复核
+
+两个真实 Git 竞态先失败（进入验证后才回滚），修复后跨进程锁套件 5/5 通过。typecheck 与 lint:arch 通过。lint 首次报告复杂度 17，提取基点映射后受影响文件 ESLint 通过。R4 各切片执行定向验证，全量门禁集中在最终集成阶段。
