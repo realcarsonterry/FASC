@@ -96,6 +96,14 @@ function extractReportProvenance(gates: readonly VerificationGateReport[]) {
   return undefined;
 }
 
+function requireTestCounts(input: RunVerificationPipelineInput, policy: VerificationPolicy): VerificationPolicy {
+  const options = input.policyResolutionOptions;
+  const required = options?.requireFullToolchain === true || options?.mode === "lock_behavior"
+    || policy.architectureFitness.mode === "lock_behavior"
+    || policy.publicApi.applicationAlternativeVerification === "project_tests";
+  return required ? { ...policy, projectTests: { ...policy.projectTests, requireTestEvidence: true } } : policy;
+}
+
 function describePolicy(input: RunVerificationPipelineInput, effectivelyRequired: readonly VerificationGateId[]) {
   const originallyRequired = getRequiredEnabledGates(input.policy ?? DEFAULT_REFACTOR_VERIFICATION_POLICY);
   const degradedGates = originallyRequired.filter(id => !effectivelyRequired.includes(id));
@@ -108,7 +116,8 @@ function describePolicy(input: RunVerificationPipelineInput, effectivelyRequired
 export async function runVerificationPipeline(
   input: RunVerificationPipelineInput,
 ): Promise<VerificationReport> {
-  const { policy, skipNotices, policyLimitations } = resolvePipelinePolicy(input);
+  const { policy: effective, skipNotices, policyLimitations } = resolvePipelinePolicy(input);
+  const policy = requireTestCounts(input, effective);
   const reports: VerificationGateReport[] = [];
   let failedGateId: VerificationGateId | null = null;
 

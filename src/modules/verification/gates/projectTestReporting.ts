@@ -1,4 +1,6 @@
 import path from "node:path";
+import { readTestExecutionEvidence } from "../domain/testExecutionEvidence.js";
+import type { TestExecutionEvidence } from "../domain/testExecutionEvidence.js";
 import type { ProjectTestCommandSpec } from "../../../languages/contracts/public.js";
 import type {
   CandidateDriftCheckResult,
@@ -86,6 +88,30 @@ export function evaluateFinalTestOutcome(params: {
   };
 }
 
+type TestOutcome = ReturnType<typeof evaluateFinalTestOutcome>;
+
+function enforceEvidence(outcome: TestOutcome, evidence: TestExecutionEvidence, strict: boolean): TestOutcome {
+  if (outcome.status !== "passed") return outcome;
+  if (evidence.evidenceKind === "invalid_report") {
+    return { ...outcome, status: "inconclusive", reasonCode: "TEST_REPORT_INVALID",
+      summary: "Test counts are malformed, incomplete or inconsistent." };
+  }
+  if (evidence.executedTests === 0) {
+    return { ...outcome, status: "failed", reasonCode: "NO_TESTS_EXECUTED",
+      summary: "Test runner reported zero executed tests." };
+  }
+  if (evidence.failedTests) {
+    return { ...outcome, status: "failed", reasonCode: "TEST_REPORT_INVALID",
+      summary: "Test failures were reported despite a successful exit code." };
+  }
+  if (evidence.executedTests !== null) return outcome;
+  const limitation = "TEST_COUNT_UNVERIFIED: Only the exit status is known. No reliable test count was reported.";
+  return {
+    ...outcome, limitations: [...outcome.limitations, limitation],
+    ...(strict ? { status: "inconclusive", reasonCode: "TEST_COUNT_UNVERIFIED", summary: limitation } : {}),
+  };
+}
+
 export function buildExecutedTestReport(params: {
   readonly policy: VerificationPolicy["projectTests"];
   readonly spec: ProjectTestCommandSpec;
@@ -97,7 +123,9 @@ export function buildExecutedTestReport(params: {
   readonly secretValues: readonly string[];
   readonly elapsed: number;
 }): VerificationGateReport {
-  const { policy, spec, output, finalOutcome, sanitizeRoots, secretValues } = params;
+  const { policy, spec, output, sanitizeRoots, secretValues } = params;
+  const executionEvidence = readTestExecutionEvidence(output);
+  const finalOutcome = enforceEvidence(params.finalOutcome, executionEvidence, policy.requireTestEvidence === true);
   return {
     gateId: "project_tests",
     status: finalOutcome.status,
@@ -108,6 +136,7 @@ export function buildExecutedTestReport(params: {
       ? ["Subprocess output exceeded configured byte cap and was truncated."]
       : [],
     details: makeProjectTestDetails({
+      executionEvidence,
       scriptPresent: true,
       testScript: spec.runnerLabel,
       authorized: true,

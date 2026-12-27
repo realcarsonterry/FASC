@@ -394,3 +394,7 @@ patching/public.ts 公开只读 createChangeMeter，通过 composition 注入。
 ### R4.5
 
 CLI `--require-full-toolchain` 与 MCP `requireFullToolchain` 只保留既有必需门禁的强制性，不授予执行权限。默认策略兼容。静态预检列出初始必需项，实际验证和 Evidence 的 `policyDisclosure` 列出有效必需项与降级项。
+
+### R4.6
+
+仅按本次受控进程的限长输出提取执行证据，Go 使用 `go test -json -count=1`。显式零执行或全跳过失败。严格模式、lock_behavior、应用替代验证缺少可靠计数时不放行。普通模式仅有退出码时披露 TEST_COUNT_UNVERIFIED。输出摘要依赖运行器如实汇报，不能证明断言有效。

@@ -1,3 +1,4 @@
+import type { TestExecutionEvidence } from "./testExecutionEvidence.js";
 import type { PolicyDisclosure, VerificationGateId } from "./verificationGates.js";
 import type {
   ApiCoverage,
@@ -109,6 +110,7 @@ export type GateReasonCode =
   | "NO_TEST_RUNNER" | "DEFAULT_PLACEHOLDER" | "INVALID_PROJECT_MANIFEST"
   | "TOOL_NOT_AVAILABLE" | "UNSUPPORTED_BY_LANGUAGE" | "EXECUTION_AUTHORIZATION_REQUIRED"
   | "TEST_EXIT_NON_ZERO" | "TEST_TIMEOUT" | "TEST_ABORTED" | "TEST_RUNNER_UNAVAILABLE"
+  | "NO_TESTS_EXECUTED" | "TEST_COUNT_UNVERIFIED" | "TEST_REPORT_INVALID"
   | "TEST_TARGET_UNVERIFIED" | "CANDIDATE_DRIFT"
   | "WORKSPACE_BOUNDARY_ERROR" | "SHORT_CIRCUITED" | "GATE_UNEXPECTED_ERROR";
 
@@ -149,6 +151,7 @@ export interface VerificationPolicy {
   readonly architectureFitness: ArchitectureFitnessGatePolicy;
   readonly externalChecks: ExternalChecksGatePolicy;
   readonly projectTests: {
+    readonly requireTestEvidence?: boolean;
     readonly timeoutMs: number;
     readonly maxStdoutBytes: number;
     readonly maxStderrBytes: number;
@@ -298,6 +301,7 @@ export interface ProjectTestEnvironmentFingerprint {
 }
 
 export interface ProjectTestGateDetails {
+  readonly executionEvidence?: TestExecutionEvidence;
   readonly kind: "project_tests";
   readonly scriptPresent: boolean;
   readonly testScript: string | null;

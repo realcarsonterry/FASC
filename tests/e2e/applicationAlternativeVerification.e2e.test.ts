@@ -49,7 +49,7 @@ function createApplicationFixtureRepo(): {
     JSON.stringify({
       name: "app-service-no-public-api",
       type: "module",
-      scripts: { test: "node tests/app.test.mjs" },
+      scripts: { test: "node --test tests/app.test.mjs" },
     }),
     "utf8",
   );
@@ -259,6 +259,7 @@ describe("Task 08 E2E (29.5): application-mode alternative verification via real
       expect(pubGate.reasonCode).toBe("PUBLIC_API_APPLICATION_MODE");
       const testGate = commitRes.json.gateReport.gates.find((g: { gateId: string }) => g.gateId === "project_tests");
       expect(testGate.status).toBe("passed");
+      expect(testGate.details.executionEvidence.executedTests).toBeGreaterThan(0);
       expect(testGate.details.provenance.targetBinding).toBe("verified");
       expect(commitRes.stdout).not.toContain(secretVal);
 

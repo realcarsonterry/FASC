@@ -69,6 +69,7 @@ function sanitizeProjectTestDetails(
 ): ProjectTestGateDetails {
   return {
     kind: "project_tests",
+    ...(details.executionEvidence ? { executionEvidence: details.executionEvidence } : {}),
     scriptPresent: details.scriptPresent,
     testScript:
       details.testScript !== null ? sanitizeTextForEvidence(details.testScript, context) : null,

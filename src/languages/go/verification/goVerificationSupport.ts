@@ -135,8 +135,8 @@ async function resolveGoTestCommand(
     kind: "command",
     spec: {
       command: probed.command,
-      args: ["test", "-count=1", "./..."],
-      display: "go test -count=1 ./...",
+      args: ["test", "-json", "-count=1", "./..."],
+      display: "go test -json -count=1 ./...",
       cwdAbs: projectRootAbs,
       runnerLabel: probed.display,
       extraAllowedEnvKeys: GO_ALLOWED_ENV_KEYS,

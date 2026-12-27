@@ -2159,3 +2159,7 @@ npx vitest run tests/regression/regressionBaseline.test.ts -t "ts-mixed-value-an
 ## R4.5 · 严格工具链与策略披露
 
 CLI、MCP、预检、能力策略套件先有 9 项失败，修复后 15/15 通过。首次定向 lint 指出函数超长，提取策略披露后定向 ESLint 和 typecheck 通过。
+
+## R4.6 · 执行计数证据
+
+首轮回归 26 失败、1 通过，包括真实 Node 跳过场景。扩展文本格式后另复现 5 项失败。最终计数、项目测试、Go、应用替代验证、补丁套件 49/49 通过，typecheck 与定向 ESLint 通过。应用夹具改由 node --test 运行同一脚本，新增执行数断言，保留原服务命中与失败回滚断言。
